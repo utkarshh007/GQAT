@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.zip
+data/
+*.db
+.env
+.env.*
+test-results/
+e2e-output/
