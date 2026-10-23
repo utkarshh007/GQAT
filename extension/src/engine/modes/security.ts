@@ -34,7 +34,7 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   const c: Ctx = { s, root, snaps };
   // Reserve a share of the mode's budget for the WSTG deep-security suite (security/tests/*); the built-in v1.1
   // VAPT checks and form payloads run before it, up to `builtinDeadline`.
-  const regBudget = Math.max(0, Math.min(span * 0.45, span - 4000));
+  const regBudget = Math.max(0, Math.min(span * 0.6, span - 4000));
   const builtinDeadline = deadline - regBudget;
   const vapt: [string, (c: Ctx, until: number) => Promise<void>, number][] = [
     ["passive checks", passive, 0.2],

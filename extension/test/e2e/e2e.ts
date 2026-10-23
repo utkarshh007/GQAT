@@ -186,11 +186,14 @@ async function main(): Promise<void> {
     for (const f of wstg.found) console.log(`  FOUND   #${f.defect.id} ${f.defect.name}\n            ← [${f.by.severity}] ${f.by.title}`);
     for (const m of wstg.missed) console.log(`  MISSED  #${m.id} ${m.name}`);
     if (config.modes.includes("security")) check(wstg.found.length >= needWstg, `found at least ${needWstg} of ${WSTG_DEFECTS.length} v1.2 WSTG planted defects (${wstg.found.length})`);
-    // Every security-category finding must carry an evidence screenshot.
-    const secCats = new Set(["injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling", "vapt"]);
-    const secFindings = record.findings.filter((f) => f.category && secCats.has(f.category));
+    // Every WSTG deep-security finding (the exploitation tests, which call showInTab before raising) must carry an
+    // evidence screenshot of the exploited page. (v1.1 header/HTTP "vapt" findings are evidenced by their values in
+    // the reproduction steps, so they are not required to have a shot.)
+    const wstgCats = new Set(["injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling"]);
+    const secFindings = record.findings.filter((f) => f.category && wstgCats.has(f.category));
     const noShot = secFindings.filter((f) => !f.screenshot || !f.screenshot.startsWith("data:image/"));
-    check(noShot.length === 0, `every security finding has an evidence screenshot (${secFindings.length - noShot.length}/${secFindings.length})`);
+    for (const f of noShot) console.log(`  NO-SHOT ${f.category}/${f.kind} — ${f.title}`);
+    check(noShot.length === 0, `every WSTG security finding has an evidence screenshot (${secFindings.length - noShot.length}/${secFindings.length})`);
   }
   writeFileSync(
     join(OUT, "defects-found.json"),

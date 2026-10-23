@@ -77,10 +77,13 @@ type Waiter = { method: string; pred?: (p: any) => boolean; resolve: (p: any) =>
 
 export const VERSION = "1.0.0";
 const MAX_SCREENSHOTS = 120;
+// Security evidence shots (findings raised with `evidence`) get a higher ceiling so none are skipped (see addFinding).
+const MAX_EVIDENCE_SHOTS = 320;
 const REPLAY_HEADER = "X-Netras-Replay";
 
 const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
-const MODE_WEIGHT: Record<Mode, number> = { explore: 3, functional: 3, ui: 2, api: 2, monkey: 2, audit: 4, security: 3 };
+// `security` now runs ~55 checks (v1.1 VAPT plus the WSTG registry), so it earns the largest share of the budget.
+const MODE_WEIGHT: Record<Mode, number> = { explore: 3, functional: 3, ui: 2, api: 2, monkey: 2, audit: 4, security: 7 };
 /** Checks a mode feeds just by running (audit and security mark theirs as each one completes). */
 const MODE_CHECKS: Partial<Record<Mode, CheckId[]>> = { explore: ["broken-links", "buttons"], functional: ["input-validation"], ui: ["responsive"] };
 
@@ -149,6 +152,11 @@ export class Session {
   private screenshots = 0;
   /** The screenshot in flight: captureScreenshot briefly overrides device metrics, so resizes wait for it. */
   private pendingShot: Promise<unknown> = Promise.resolve();
+  /** Evidence screenshots are serialised through this chain so a burst (end of the security mode) never saturates
+   * the debugger; ordinary findings' screenshots stay independent so they don't slow the engine. */
+  private evidenceChain: Promise<unknown> = Promise.resolve();
+  /** Every screenshot capture still in flight; awaited before detach so late findings keep their evidence shot. */
+  private readonly pendingShots = new Set<Promise<unknown>>();
   private timedPages = new Set<string>();
   private judgedPages = new Set<string>();
   private pullingBack = false;
@@ -275,8 +283,10 @@ export class Session {
 
   private async finish(): Promise<RunRecord> {
     this.state = "stopping";
-    this.stopped = true;
     this.unsub();
+    // Let in-flight evidence screenshots finish before the CDP session goes away, so late findings keep their shot.
+    if (this.pendingShots.size) await withTimeout(Promise.allSettled([...this.pendingShots]), 45000, "screenshots").catch(() => {});
+    this.stopped = true;
     await this.cdp.detach().catch(() => {});
     const endedAt = new Date().toISOString();
     const findings = this.store.final();
@@ -736,16 +746,35 @@ export class Session {
     this.say(`[${finding.severity}] ${finding.title}`);
     this.update(true);
     // `evidence` captures a screenshot of the exploited/affected page even for info findings (security proof shots).
-    if ((f.evidence || (f.screenshot !== false && finding.severity !== "info")) && this.screenshots < MAX_SCREENSHOTS && !this.stopped) {
+    // Evidence shots get a higher ceiling and are not starved by earlier modes' screenshots: the security mode runs
+    // last, so every exploitation finding still gets its proof shot even once ordinary findings have filled the cap.
+    const cap = f.evidence ? MAX_EVIDENCE_SHOTS : MAX_SCREENSHOTS;
+    if ((f.evidence || (f.screenshot !== false && finding.severity !== "info")) && this.screenshots < cap && !this.stopped) {
       this.screenshots++;
-      this.pendingShot = withTimeout(this.screenshot(), 8000, "screenshot")
-        .then((s) => {
-          if (s) finding.screenshot = s;
-          this.update();
-        })
-        .catch((e) => {
+      const take = async () => {
+        if (this.stopped) return;
+        try {
+          const s = await withTimeout(this.screenshot(), 8000, "screenshot");
+          if (s) {
+            finding.screenshot = s;
+            this.update();
+          }
+        } catch (e) {
           if (!this.stopped) this.say(`Screenshot for "${finding.title.slice(0, 60)}" skipped: ${(e as Error).message}`);
-        });
+        }
+      };
+      // Evidence shots (security proofs) are chained so an end-of-mode burst doesn't fire dozens of captureScreenshot
+      // calls at once (which saturates the debugger and loses the later ones). Ordinary shots run independently.
+      let shot: Promise<unknown>;
+      if (f.evidence) {
+        shot = this.evidenceChain.catch(() => {}).then(take);
+        this.evidenceChain = shot;
+      } else {
+        shot = take();
+      }
+      shot = shot.finally(() => this.pendingShots.delete(shot));
+      this.pendingShots.add(shot);
+      this.pendingShot = shot;
     }
   }
 

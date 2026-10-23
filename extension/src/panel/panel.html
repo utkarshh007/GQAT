@@ -41,7 +41,7 @@
           <label class="check"><input type="checkbox" name="mode" value="monkey"><span><b>Monkey</b><small>Seeded chaos: random input, keys, navigation, resizes</small></span></label>
           <label class="check"><input type="checkbox" name="mode" value="api"><span><b>Component + API</b><small>Replays recorded API calls with bad input</small></span></label>
           <label class="check"><input type="checkbox" name="mode" value="audit" checked><span><b>Site audit</b><small>Headers, favicon, titles, links, buttons, robots.txt, icons, logo, policies, cookie banner, header/footer, responsive, browsers</small></span></label>
-          <label class="check"><input type="checkbox" name="mode" value="security" checked><span><b>Security (VAPT)</b><small>Input validation and safe vulnerability checks</small></span></label>
+          <label class="check"><input type="checkbox" name="mode" value="security" checked><span><b>Security</b><small>Input validation and safe vulnerability checks</small></span></label>
         </fieldset>
 
         <div class="row">
@@ -60,7 +60,7 @@
           <label class="check"><input type="radio" name="safety" value="safe" checked><span><b>Safe</b> (default)<small>Never deletes, pays, sends, orders, signs out or changes security. Read-only API replays.</small></span></label>
           <label class="check"><input type="radio" name="safety" value="standard"><span><b>Standard</b><small>May submit forms and replay POST/PUT/PATCH. Never DELETE or payments.</small></span></label>
           <label class="check"><input type="radio" name="safety" value="full"><span><b>Full</b><small>Everything. Only for a dedicated test environment.</small></span></label>
-          <p class="hint small">Security (VAPT): some probes (TRACE, form payloads) run only at Standard or Full, and POST/PUT/PATCH probes on API endpoints only at Full.</p>
+          <p class="hint small">Security: some probes (TRACE, form payloads) run only at Standard or Full, and POST/PUT/PATCH probes on API endpoints only at Full.</p>
         </fieldset>
         <div id="full-confirm" class="field danger" hidden>
           <label for="full-confirm-input">Type <code id="full-origin"></code> to confirm full access</label>

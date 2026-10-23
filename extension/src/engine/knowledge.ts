@@ -46,7 +46,7 @@ export const CATEGORY_DESCRIPTIONS: Record<Category, string> = {
   responsive: "Whether the site works on phones and tablets as well as on a desktop computer.",
   browsers: "Whether the site behaves the same when visited as different browsers (Chrome, Firefox, Safari, Edge). It changes the browser's name tag (user agent), not its rendering engine.",
   "input-validation": "Whether forms accept correct information and politely refuse wrong or harmful input.",
-  vapt: "Safe checks for common security weaknesses (vulnerability assessment and penetration testing, VAPT), stopping at proof that a weakness exists.",
+  vapt: "Safe checks for common security weaknesses, stopping at proof that a weakness exists rather than exploiting it.",
   stability: "Crashes, error messages, failed requests and slow or frozen pages.",
   accessibility: "Whether people who use screen readers, keyboards or have low vision can use the site.",
   layout: "Visual problems such as overlapping or cut-off text and content that jumps around while loading.",

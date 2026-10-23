@@ -29,7 +29,7 @@ Requires Chrome 116 or later.
    - **Scope**: the origins the spider may visit, one per line. It is pre-filled with the current tab's origin. The
      spider never navigates outside it (links elsewhere are recorded, not followed) and never replays requests to
      other origins. `https://*.example.com` covers subdomains; `https://example.com/app` limits it to a path.
-   - **Test modes**: Exploratory QA, Functional, UI/UX, Monkey, Component + API, Site audit and Security (VAPT)
+   - **Test modes**: Exploratory QA, Functional, UI/UX, Monkey, Component + API, Site audit and Security
      (see below). Site audit and Security are on by default.
    - **Time budget** in minutes, and the **monkey seed** (the same seed replays the same chaos).
    - **Safety level** (see Safety).
@@ -57,7 +57,7 @@ debugging banner, the run stops and its report is saved. If the tab wanders outs
 | Monkey | Seeded random clicks, garbage input (long text, markup, emoji, RTL, huge/negative numbers), key mashing, double clicks, back/forward/reload, resizes, scrolling; checks after every move that the page still answers and is not blank. |
 | Component + API | Records the app's own fetch/XHR calls, then replays each same-origin endpoint with removed or edge-case query parameters, missing fields, wrong types, oversized values, malformed JSON and no cookies. Flags 5xx, leaked stack traces and unauthenticated answers. |
 | Site audit | Runs the site checks 1–14 below on every page it reaches: security and general headers, favicon, page titles, broken links, buttons, robots.txt/sitemap/security.txt, icons, logo, policy pages, cookie banner, header/footer, responsiveness and browsers. |
-| Security (VAPT) | Input validation and safe vulnerability checks (checks 15–16): reflected markup/XSS, open redirects, exposed sensitive files, directory listing, CORS, clickjacking, SQL error disclosure, CSRF tokens, tokens in storage, sensitive data in URLs, unauthenticated APIs. Stops at proof that a weakness exists; never exploits, guesses passwords or floods the site. TRACE and form payloads run only at Standard or Full, POST/PUT/PATCH API probes only at Full. |
+| Security | Input validation and safe vulnerability checks (checks 15–16): reflected markup/XSS, open redirects, exposed sensitive files, directory listing, CORS, clickjacking, SQL error disclosure, CSRF tokens, tokens in storage, sensitive data in URLs, unauthenticated APIs. Stops at proof that a weakness exists; never exploits, guesses passwords or floods the site. TRACE and form payloads run only at Standard or Full, POST/PUT/PATCH API probes only at Full. |
 
 ### The 16 site checks
 
@@ -78,7 +78,7 @@ debugging banner, the run stops and its report is saved. If the tab wanders outs
 | 13 | Responsiveness | Phone and tablet sizes: sideways scrolling, viewport tag, tap targets, small text, hidden content. |
 | 14 | Browser compatibility | The site visited as Firefox, Safari and Edge (user agent and viewport emulated in Chrome). Finds browser sniffing and blocking, not rendering-engine differences. |
 | 15 | Input validation | Forms accept valid data, refuse invalid data with a clear message, limit length, do not crash or echo input unescaped. |
-| 16 | Security (VAPT) | The safe vulnerability probes listed under Security (VAPT) above. |
+| 16 | Security | The safe vulnerability probes listed under Security above. |
 
 Exploratory QA also feeds checks 5 and 6, Functional feeds 15 and UI/UX feeds 13. A check is **Passed** when it ran
 and found nothing, **Issues found** when it has findings, and **Not run** when its mode was not selected (or it could

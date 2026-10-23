@@ -78,7 +78,7 @@ test("stats count by severity and mode", () => {
 
 test("mode names include the new modes", () => {
   assert.equal(modeName("audit"), "Site audit");
-  assert.equal(modeName("security"), "Security (VAPT)");
+  assert.equal(modeName("security"), "Security");
 });
 
 test("local summary mentions counts and the worst issue", () => {

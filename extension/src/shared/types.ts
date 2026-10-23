@@ -107,7 +107,7 @@ export const CHECKS: { id: CheckId; name: string }[] = [
   { id: "responsive", name: "Responsiveness" },
   { id: "browsers", name: "Browser compatibility (user-agent check)" },
   { id: "input-validation", name: "Input validation" },
-  { id: "vapt", name: "Security (VAPT)" },
+  { id: "vapt", name: "Security" },
 ];
 
 export type CheckResult = { id: CheckId; name: string; status: "passed" | "issues" | "not-run"; findings: number; note?: string };
