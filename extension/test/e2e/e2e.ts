@@ -1,28 +1,33 @@
 // End-to-end proof: load the built extension into a fresh Chrome profile, open the buggy demo app, start a run
-// through the extension (offline: built-in rule brain) with explore, functional, ui, monkey and api, and check it
-// finds the planted defects without doing anything unsafe. Optionally also checks the extension against a locally
-// started Netras service with a test licence.
+// through the extension (offline: built-in rule brain) with all seven modes (explore, functional, ui, api, audit,
+// security, monkey), and check it finds the planted defects (the original ten and the v1.1 audit/security ones),
+// reports none of the traps, and does nothing unsafe. Optionally also checks the extension against a locally started
+// Netras service with a test licence.
 //
-//   npm run e2e                 (builds first)   env: E2E_MINUTES (default 4), DEMO_PORT, HEADED=1, E2E_SKIP_SERVICE=1
+//   npm run e2e                 (builds first)   env: E2E_MINUTES (default 7), E2E_MODES, DEMO_PORT, HEADED=1, E2E_SKIP_SERVICE=1
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildHtmlReport } from "../../src/engine/report.ts";
+import { KNOWLEDGE } from "../../src/engine/knowledge.ts";
 import type { RunConfig, RunRecord, RunStatus } from "../../src/shared/types.ts";
+import { ALL_MODES, CHECKS } from "../../src/shared/types.ts";
 import { Browser, type Page, sleep } from "./chrome.ts";
-import { DEFECTS, score } from "./defects.ts";
+import { DEFECTS, NEW_DEFECTS, score, TRAPS } from "./defects.ts";
 
 const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const REPO = resolve(EXT, "..");
 const DIST = join(EXT, "dist");
 const SHOTS = join(REPO, "docs", "screenshots");
 const OUT = join(REPO, "docs", "e2e");
-const MINUTES = Number(process.env.E2E_MINUTES ?? 4);
+const MINUTES = Number(process.env.E2E_MINUTES ?? 7);
 const PORT = Number(process.env.DEMO_PORT ?? 4517);
 const ORIGIN = `http://localhost:${PORT}`;
 const NEED = 8;
+/** At least 80% of the v1.1 planted defects. */
+const NEED_NEW = Math.ceil(NEW_DEFECTS.length * 0.8);
 
 const children: ChildProcess[] = [];
 let browser: Browser | undefined;
@@ -101,7 +106,7 @@ async function main(): Promise<void> {
 
   const config: RunConfig = {
     scope: [ORIGIN],
-    modes: (process.env.E2E_MODES?.split(",") as RunConfig["modes"]) ?? ["explore", "functional", "ui", "monkey", "api"],
+    modes: (process.env.E2E_MODES?.split(",") as RunConfig["modes"]) ?? [...ALL_MODES],
     minutes: MINUTES,
     safety: "standard",
     accounts: [{ role: "member", loginUrl: `${ORIGIN}/login.html`, username: "demo@acme.test", password: "demo-pass-123" }],
@@ -123,7 +128,7 @@ async function main(): Promise<void> {
   })()`);
   console.log(`Screenshot: ${await shot(panel, "panel-run.png")}`);
 
-  console.log(`Starting a ${MINUTES}-minute offline run (all five modes, standard safety)…`);
+  console.log(`Starting a ${MINUTES}-minute offline run (${config.modes.join(", ")}; standard safety)…`);
   const started = await panel.eval<{ ok: boolean; error?: string; runId?: string }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config, tabId })})`);
   check(started.ok, `run started through the extension (${started.runId ?? started.error})`);
   if (!started.ok) return;
@@ -160,7 +165,46 @@ async function main(): Promise<void> {
   for (const f of found) console.log(`  FOUND   #${f.defect.id} ${f.defect.name}\n            ← [${f.by.severity}] ${f.by.title}`);
   for (const m of missed) console.log(`  MISSED  #${m.id} ${m.name}`);
   check(found.length >= NEED, `found at least ${NEED} of ${DEFECTS.length} planted defects (${found.length})`);
-  writeFileSync(join(OUT, "defects-found.json"), JSON.stringify({ found: found.map((f) => ({ id: f.defect.id, name: f.defect.name, finding: f.by.title })), missed: missed.map((m) => ({ id: m.id, name: m.name })) }, null, 2));
+
+  // v1.1 planted defects (audit and security) and traps.
+  const auditing = config.modes.includes("audit") && config.modes.includes("security");
+  const v11 = score(record.findings, NEW_DEFECTS);
+  console.log(`\nv1.1 planted defects found: ${v11.found.length}/${NEW_DEFECTS.length}`);
+  for (const f of v11.found) console.log(`  FOUND   #${f.defect.id} ${f.defect.name}\n            ← [${f.by.severity}] ${f.by.title}`);
+  for (const m of v11.missed) console.log(`  MISSED  #${m.id} ${m.name}`);
+  if (auditing) check(v11.found.length >= NEED_NEW, `found at least ${NEED_NEW} of ${NEW_DEFECTS.length} v1.1 planted defects (${v11.found.length})`);
+  const sprung = score(record.findings, TRAPS).found;
+  for (const t of sprung) console.log(`  TRAP    #${t.defect.id} ${t.defect.name}\n            ← [${t.by.severity}] ${t.by.title}`);
+  check(sprung.length === 0, `no trap was reported as a defect (${TRAPS.length} traps)`);
+  writeFileSync(
+    join(OUT, "defects-found.json"),
+    JSON.stringify(
+      {
+        found: found.map((f) => ({ id: f.defect.id, name: f.defect.name, finding: f.by.title })),
+        missed: missed.map((m) => ({ id: m.id, name: m.name })),
+        v11Found: v11.found.map((f) => ({ id: f.defect.id, name: f.defect.name, finding: f.by.title })),
+        v11Missed: v11.missed.map((m) => ({ id: m.id, name: m.name })),
+        trapsReported: sprung.map((t) => ({ id: t.defect.id, name: t.defect.name, finding: t.by.title })),
+      },
+      null,
+      2,
+    ),
+  );
+
+  // The 16 checks, button coverage and the explained findings.
+  const checks = record.checks ?? [];
+  console.log(`\nChecks: ${checks.map((c) => `${c.id}=${c.status}(${c.findings})`).join(" ")}`);
+  check(checks.length === CHECKS.length && checks.every((c, i) => c.id === CHECKS[i]!.id), `record.checks lists all ${CHECKS.length} checks in order (${checks.length})`);
+  if (auditing) check(checks.filter((c) => c.status !== "not-run").length >= 15, `at least 15 of the 16 checks ran (${checks.filter((c) => c.status !== "not-run").map((c) => c.id).join(", ")})`);
+  const buttons = record.coverage.buttons ?? [];
+  check(buttons.some((b) => b.result === "worked") && buttons.some((b) => b.result === "no-effect") && buttons.some((b) => b.result === "skipped-risky"), `button coverage records worked, no-effect and skipped buttons (${buttons.length} buttons)`);
+  check(record.findings.every((f) => "explanation" in f && "impact" in f && "remediation" in f), "every finding carries explanation, impact and remediation fields");
+  if (Object.keys(KNOWLEDGE).length) {
+    const unexplained = record.findings.filter((f) => !KNOWLEDGE[f.kind] || !f.explanation || !f.remediation);
+    check(unexplained.length === 0, `every finding kind has a knowledge-base explanation${unexplained.length ? ` (missing: ${[...new Set(unexplained.map((f) => f.kind))].join(", ")})` : ""}`);
+  }
+  const leaked = record.findings.filter((f) => /not-a-real-password|f00dfeed1234|eyJkZW1vIjp0cnVl/.test(JSON.stringify(f)));
+  check(leaked.length === 0, `no secret value (file content, URL token, storage value) is copied into a finding${leaked.length ? `: ${leaked[0]!.title}` : ""}`);
 
   // Every finding is reproducible and the report is complete.
   check(record.findings.every((f) => f.steps.length >= 2), "every finding has steps to reproduce (2+ steps)");

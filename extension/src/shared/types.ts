@@ -1,7 +1,7 @@
 // Shared types: the contract between the side panel, the background worker, the engine and the Netras service.
 // The first block mirrors ARCHITECTURE.md exactly ("extension/src/shared/types.ts is the source of truth").
 
-export type Mode = "explore" | "functional" | "ui" | "monkey" | "api";
+export type Mode = "explore" | "functional" | "ui" | "monkey" | "api" | "audit" | "security";
 export type Severity = "critical" | "major" | "minor" | "info";
 export type SafetyLevel = "safe" | "standard" | "full";
 
@@ -48,7 +48,57 @@ export type Finding = {
   at: string;
   steps: string[]; // how to reproduce
   screenshot?: string; // data URL
+  // Plain-language explanation, filled from the knowledge base (engine/knowledge.ts) by kind when the finding is made.
+  category?: Category;
+  explanation?: string; // what this means, written for anyone
+  impact?: string; // what can go wrong if it is not fixed
+  remediation?: string; // how to fix it
+  references?: string[]; // OWASP / CWE / MDN / WCAG links
 };
+
+/** The 16 site checks, in report order. Each finding belongs to one check or to one of the extra categories. */
+export type CheckId =
+  | "https-headers"
+  | "general-headers"
+  | "favicon"
+  | "page-titles"
+  | "broken-links"
+  | "buttons"
+  | "robots"
+  | "icons"
+  | "logo"
+  | "policies"
+  | "cookie-banner"
+  | "header-footer"
+  | "responsive"
+  | "browsers"
+  | "input-validation"
+  | "vapt";
+export type Category = CheckId | "stability" | "accessibility" | "layout" | "api" | "ai-review";
+
+export const CHECKS: { id: CheckId; name: string }[] = [
+  { id: "https-headers", name: "HTTPS and security headers" },
+  { id: "general-headers", name: "General headers" },
+  { id: "favicon", name: "Favicon" },
+  { id: "page-titles", name: "Page titles" },
+  { id: "broken-links", name: "Broken links" },
+  { id: "buttons", name: "Buttons work" },
+  { id: "robots", name: "robots.txt, sitemap and security.txt" },
+  { id: "icons", name: "Icons" },
+  { id: "logo", name: "Logo is clickable" },
+  { id: "policies", name: "Policy pages" },
+  { id: "cookie-banner", name: "Cookie banner and consent" },
+  { id: "header-footer", name: "Header and footer alignment" },
+  { id: "responsive", name: "Responsiveness" },
+  { id: "browsers", name: "Browser compatibility (user-agent check)" },
+  { id: "input-validation", name: "Input validation" },
+  { id: "vapt", name: "Security (VAPT)" },
+];
+
+export type CheckResult = { id: CheckId; name: string; status: "passed" | "issues" | "not-run"; findings: number; note?: string };
+
+/** One button the spider pressed (or chose not to), for the button coverage table. */
+export type ButtonResult = { page: string; label: string; result: "worked" | "no-effect" | "error" | "skipped-risky" };
 
 export type Account = { role: string; loginUrl: string; username: string; password: string };
 
@@ -125,7 +175,8 @@ export type RunRecord = {
   brain: "netras" | "local";
   summary: string;
   stats: RunStats;
-  coverage: { pages: string[]; endpoints: string[]; externalLinks: string[]; skippedRisky: string[] };
+  coverage: { pages: string[]; endpoints: string[]; externalLinks: string[]; skippedRisky: string[]; buttons?: ButtonResult[] };
+  checks?: CheckResult[]; // the 16 checks and their outcome, in CHECKS order
   findings: Finding[];
   stoppedBy: "user" | "time" | "tab-closed" | "detached" | "error" | "complete";
 };
@@ -148,7 +199,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = { serviceUrl: "https://api.netras.example", licenceKey: "", offline: false };
 
-export const ALL_MODES: Mode[] = ["explore", "functional", "ui", "monkey", "api"];
+export const ALL_MODES: Mode[] = ["explore", "functional", "ui", "monkey", "api", "audit", "security"];
 export const SEVERITIES: Severity[] = ["critical", "major", "minor", "info"];
 
 /**

@@ -309,6 +309,18 @@ export function ruleDecide(req: DecideRequest): DecideResponse {
     }
     case "functional":
       return nextFormStep() ?? nextLink() ?? nextControl() ?? { action: { kind: "done" }, reason: "no untested forms, pages or controls left" };
+    case "audit":
+      // The extension runs the site checks on every page it reaches; the brain's job is to reach them all.
+      return nextLink() ?? nextControl() ?? { action: { kind: "done" }, reason: "every reachable page has been visited for the site audit" };
+    case "security": {
+      // The extension sends the probes itself; reach pages with query parameters and forms first.
+      for (const c of allowed) {
+        if (!c.href || tried.has(c.id) || !/[?&][^=]+=/.test(c.href) || !inScope(c.href, req.page.url, origins)) continue;
+        if (visited.has(normaliseUrl(c.href, req.page.url))) continue;
+        return { action: { kind: "click", target: c.id }, reason: `open a page with query parameters to probe: ${c.href.slice(0, 100)}` };
+      }
+      return nextLink() ?? { action: { kind: "done" }, reason: "no unvisited pages left to probe" };
+    }
     case "explore":
     case "api":
     default:
@@ -367,6 +379,13 @@ export function ruleJudge(page: PageDigest, _expectation?: string): JudgeIssue[]
   return issues;
 }
 
+/** Security findings lead the summary: the VAPT and HTTPS/security-header categories, and anything the security mode found. */
+export function isSecurityFinding(f: Pick<ReportRequest["findings"][number], "mode" | "category">): boolean {
+  return f.mode === "security" || f.category === "vapt" || f.category === "https-headers";
+}
+
+const SEV_RANK: Record<string, number> = { critical: 0, major: 1, minor: 2, info: 3 };
+
 export function ruleReport(req: ReportRequest): string {
   const bySeverity = Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<string, number>;
   const byMode: Record<string, number> = {};
@@ -381,13 +400,20 @@ export function ruleReport(req: ReportRequest): string {
   } else {
     const sev = SEVERITIES.filter((s) => bySeverity[s]).map((s) => `${bySeverity[s]} ${s}`).join(", ");
     lines.push(`This run found ${total} issue${total === 1 ? "" : "s"}: ${sev}.`);
+    const severe = (f: ReportRequest["findings"][number]) => f.severity === "critical" || f.severity === "major";
+    const security = req.findings.filter(isSecurityFinding).sort((a, b) => SEV_RANK[a.severity]! - SEV_RANK[b.severity]!);
+    if (security.length > 0) {
+      const n = security.filter(severe).length;
+      lines.push(`Security first: ${security.length} security issue${security.length === 1 ? "" : "s"} (${n} critical or major). These can expose users or data and should be fixed before anything else:`);
+      lines.push(...security.slice(0, 5).map((f) => `- [${f.severity}] ${f.title}`));
+    }
     const modes = Object.entries(byMode).sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m} ${n}`).join(", ");
     lines.push(`By test mode: ${modes}.`);
     const top = req.findings
-      .filter((f) => f.severity === "critical" || f.severity === "major")
+      .filter((f) => severe(f) && !isSecurityFinding(f))
       .slice(0, 5)
       .map((f) => `- [${f.severity}] ${f.title}`);
-    if (top.length > 0) lines.push("Fix first:", ...top);
+    if (top.length > 0) lines.push(security.length > 0 ? "Then fix:" : "Fix first:", ...top);
     const crit = bySeverity.critical ?? 0;
     lines.push(
       crit > 0
@@ -523,6 +549,8 @@ Test modes:
 - ui: check layout at desktop (1440x900), tablet (820x1180) and phone (390x844) sizes, then move to other pages.
 - monkey: chaotic but safe input: random clicks, garbage text (very long, markup, emoji, RTL), key presses, back, reload, resize.
 - api: drive the app so it makes its network requests (the extension replays them itself); behave like explore.
+- audit: a site audit. The extension checks headers, favicon, titles, links, buttons, robots.txt, icons, logo, policies, cookie banner, header/footer, responsiveness and browsers on every page it reaches; your job is to reach every page in scope (including the home page, policy pages and the footer links) and press safe controls.
+- security: safe vulnerability checks. The extension sends the probes itself; your job is to reach pages that take input: pages with query parameters, search boxes, forms, login and account pages. Never try to exploit anything or guess passwords.
 
 Safety rules (absolute):
 - Never act on a control with "risky": true unless the safety level is "full".
@@ -548,7 +576,9 @@ ${UNTRUSTED_NOTE}
 
 Reply with only a JSON object: {"issues":[{"severity":"critical"|"major"|"minor"|"info","title":"short title","detail":"what is wrong and where"}]}`;
 
-const REPORT_SYSTEM = `You are Netras Spider, writing for a QA lead. Write a concise executive summary (at most 200 words, plain text, no headings or markdown tables) of an automated test run: overall quality and release risk, the most important problems to fix first and why, and patterns across findings. Be specific and factual; do not invent findings that are not in the data.
+const REPORT_SYSTEM = `You are Netras Spider, writing the executive summary of an automated QA and security test run. The readers include managers and non-technical people, so write in plain, everyday language: short sentences, no jargon (if a technical term is unavoidable, explain it in a few words in brackets). At most 220 words, plain text, no headings, no markdown tables.
+
+Structure: start with the overall verdict (quality and release risk in one or two sentences). Then, if there are security findings (category "vapt" or "https-headers", or mode "security"), lead with them: what they could let an attacker or a stranger do, and that they should be fixed first. Then the other most important problems to fix and why they matter to users or the business, then patterns across findings. Use each finding's "impact" field to explain why it matters. Be specific and factual; do not invent findings that are not in the data, and do not exaggerate.
 
 ${UNTRUSTED_NOTE}`;
 
@@ -651,9 +681,13 @@ export class ClaudeBrain implements Brain {
   }
 
   async report(req: ReportRequest): Promise<ReportResponse> {
-    const findings = sanitizeFindings(req.findings).map(({ id, mode, severity, kind, title, detail, url, steps }) => ({
-      id, mode, severity, kind, title, detail, url, steps,
-    }));
+    // Security findings first, so the model sees them first; the explanation and references are left out (the
+    // report shows them per finding); the impact helps the summary say why a problem matters.
+    const findings = sanitizeFindings(req.findings)
+      .map(({ id, mode, severity, kind, category, title, detail, url, steps, impact }) => ({
+        id, mode, severity, kind, ...(category ? { category } : {}), title, detail, url, steps, ...(impact ? { impact } : {}),
+      }))
+      .sort((a, b) => Number(isSecurityFinding(b)) - Number(isSecurityFinding(a)));
     const text = await this.call({
       model: this.cfg.model,
       system: REPORT_SYSTEM,

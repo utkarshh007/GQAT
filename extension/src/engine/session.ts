@@ -1,6 +1,6 @@
 // A test run against one tab: owns the CDP connection, listens to the page (exceptions, console, network), performs
 // real input through CDP, keeps the steps-to-reproduce trail, records findings and coverage, and runs the modes.
-import type { Action, ActionSummary, Finding, Mode, PageDigest, RunConfig, RunRecord, RunStatus, Severity } from "../shared/types.ts";
+import type { Action, ActionSummary, ButtonResult, CheckId, Finding, Mode, PageDigest, RunConfig, RunRecord, RunStatus, Severity } from "../shared/types.ts";
 import { ALL_MODES } from "../shared/types.ts";
 import { summarizeAction, type Brain } from "./brain.ts";
 import { FindingStore } from "./dedupe.ts";
@@ -15,6 +15,12 @@ import { runFunctional } from "./modes/functional.ts";
 import { runUi } from "./modes/ui.ts";
 import { runApi } from "./modes/api.ts";
 import { runMonkey } from "./modes/monkey.ts";
+import { runAudit } from "./modes/audit.ts";
+import { runSecurity } from "./modes/security.ts";
+import { buildChecks, enrichFinding } from "./knowledge.ts";
+import { compressible, lowerHeaders, type HeaderMap } from "./headers.ts";
+import { Pacer, redactText } from "./probes.ts";
+import { trackerOf } from "./siteaudit.ts";
 
 /** The CDP connection to the tested tab (chrome.debugger in the extension; a WebSocket/pipe client in tests). */
 export interface CdpTransport {
@@ -39,7 +45,33 @@ export type CaptureWindow = {
   documentStatus?: number;
   popups: string[];
   blocked: string[];
+  /** Every request URL started while the window was open. */
+  urls: string[];
 };
+
+/** The main document of a page as the server sent it: status, headers (lower-case names) and TLS details. */
+export type DocInfo = { url: string; status: number; mimeType: string; headers: HeaderMap; protocol?: string; security?: { protocol?: string; validTo?: number; subjectName?: string; issuer?: string }; at: number };
+
+/** The answer to an in-page probe request (Session.probe). Bodies are only kept when asked for. */
+export type ProbeResult = { status: number; type: string; headers: Record<string, string>; size: number; body: string; sig: boolean; marker: boolean; finalUrl: string; redirected: boolean; error?: string };
+
+export type ProbeOptions = {
+  method?: "GET" | "HEAD";
+  credentials?: "omit" | "same-origin" | "include";
+  redirect?: "follow" | "manual";
+  /** Keep this many characters of the body in the result (default 0: none). */
+  keepBody?: number;
+  /** Regex source tested in the page against the first 4 KB of the body; only the boolean comes back. */
+  signature?: string;
+  /** Marker id: true when the HTML response contains a live element with data-nsp=<id> (unescaped reflection). */
+  marker?: string;
+  /** Rewrites the request in flight (CDP Fetch): a foreign Origin header, or another method (TRACE). */
+  origin?: string;
+  overrideMethod?: string;
+  timeoutMs?: number;
+};
+
+type Watch = { status?: number; error?: string; done: boolean; headers?: HeaderMap };
 
 type Waiter = { method: string; pred?: (p: any) => boolean; resolve: (p: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
@@ -47,8 +79,10 @@ export const VERSION = "1.0.0";
 const MAX_SCREENSHOTS = 40;
 const REPLAY_HEADER = "X-Netras-Replay";
 
-const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "monkey"];
-const MODE_WEIGHT: Record<Mode, number> = { explore: 3, functional: 3, ui: 2, api: 2, monkey: 2 };
+const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
+const MODE_WEIGHT: Record<Mode, number> = { explore: 3, functional: 3, ui: 2, api: 2, monkey: 2, audit: 4, security: 3 };
+/** Checks a mode feeds just by running (audit and security mark theirs as each one completes). */
+const MODE_CHECKS: Partial<Record<Mode, CheckId[]>> = { explore: ["broken-links", "buttons"], functional: ["input-validation"], ui: ["responsive"] };
 
 export type SessionHooks = {
   onUpdate?: (s: Session) => void;
@@ -80,6 +114,25 @@ export class Session {
   /** Discovered in-scope pages not yet visited, with how to reach them. */
   readonly queue: { url: string; from?: { page: string; text: string } }[] = [];
   readonly seenUrls = new Set<string>();
+  /** Main documents seen, by canonical URL (headers and TLS for the audit). */
+  readonly docs = new Map<string, DocInfo>();
+  /** Large text responses served without compression. */
+  readonly uncompressed = new Map<string, { url: string; type: string; mime: string; size: number }>();
+  /** http:// subresources requested by https pages ("page → resource"). */
+  readonly mixedContent = new Set<string>();
+  /** Requests to known analytics/advertising trackers. */
+  readonly trackerRequests: { url: string; tracker: string; page: string; at: number }[] = [];
+  /** Redirects seen: from URL → status and Location. */
+  readonly redirects = new Map<string, { status: number; location: string }>();
+  /** Checks that executed, and notes on how (for record.checks). */
+  readonly checksRun = new Set<CheckId>();
+  readonly checkNotes: Partial<Record<CheckId, string>> = {};
+  /** Every button pressed or skipped, by page + label. */
+  readonly buttons = new Map<string, ButtonResult>();
+  /** Page facts collected by the audit (pagesnap.ts), shared with the security mode. */
+  readonly snapshots = new Map<string, unknown>();
+  /** Out-of-scope main-frame navigations allowed once (the HTTP→HTTPS redirect check). */
+  readonly allowNavOnce = new Set<string>();
 
   private cdp: CdpTransport;
   private brain: Brain;
@@ -102,6 +155,11 @@ export class Session {
   private startMs = 0;
   private secrets: string[];
   private lastUpdate = 0;
+  private pacer = new Pacer(4);
+  private probeOverrides = new Map<string, { origin?: string; method?: string }>();
+  private watch = new Map<string, Watch>();
+  private watchById = new Map<string, Watch>();
+  private pendingText = new Map<string, { url: string; type: string; mime: string; encoded: boolean }>();
   private finished?: Promise<RunRecord>;
   private stopSignal: Promise<never>;
   private rejectStop: (e: Error) => void = () => {};
@@ -183,6 +241,7 @@ export class Session {
         }
         this.currentMode = mode;
         this.trailPrefix = [];
+        for (const c of MODE_CHECKS[mode] ?? []) this.checksRun.add(c);
         this.say(`Mode ${mode} started (${Math.round((deadline - Date.now()) / 1000)} s).`);
         this.update(true);
         try {
@@ -190,12 +249,15 @@ export class Session {
           else if (mode === "functional") await runFunctional(this, deadline);
           else if (mode === "ui") await runUi(this, deadline);
           else if (mode === "api") await runApi(this, deadline);
+          else if (mode === "audit") await runAudit(this, deadline);
+          else if (mode === "security") await runSecurity(this, deadline);
           else await runMonkey(this, deadline);
         } catch (e) {
           if (e instanceof StopError || this.stopped) throw new StopError();
           this.say(`Mode ${mode} hit an internal problem and moved on: ${(e as Error).message}`);
         }
         await this.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+        this.allowNavOnce.clear();
         if (Date.now() >= end) {
           this.stopReason = "time";
           break;
@@ -218,6 +280,12 @@ export class Session {
     await this.cdp.detach().catch(() => {});
     const endedAt = new Date().toISOString();
     const findings = this.store.final();
+    let checks: RunRecord["checks"] = [];
+    try {
+      checks = buildChecks(findings, this.checksRun, this.checkNotes);
+    } catch (e) {
+      this.say(`Could not summarise the checks: ${(e as Error).message}`);
+    }
     const stats = buildStats(findings, { actions: this.actions, pages: this.pages.size, endpoints: this.endpoints.size, durationSeconds: (Date.now() - this.startMs) / 1000 });
     let summary = "";
     try {
@@ -235,7 +303,8 @@ export class Session {
       brain: this.brain.name,
       summary,
       stats,
-      coverage: { pages: [...this.pages], endpoints: [...this.endpoints.keys()], externalLinks: [...this.externalLinks], skippedRisky: [...this.skippedRisky] },
+      coverage: { pages: [...this.pages], endpoints: [...this.endpoints.keys()], externalLinks: [...this.externalLinks], skippedRisky: [...this.skippedRisky], buttons: [...this.buttons.values()] },
+      checks,
       findings,
       stoppedBy: this.stopReason,
     };
@@ -329,10 +398,9 @@ export class Session {
     await this.send("Page.addScriptToEvaluateOnNewDocument", {
       source: "try{window.__netrasCls=0;new PerformanceObserver(function(l){for(const e of l.getEntries()){if(!e.hadRecentInput)window.__netrasCls+=e.value}}).observe({type:'layout-shift',buffered:true})}catch(e){}",
     });
-    const patterns: Record<string, unknown>[] = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }];
-    if (this.cfg.safety !== "full") {
-      patterns.push({ urlPattern: "*", resourceType: "XHR", requestStage: "Request" }, { urlPattern: "*", resourceType: "Fetch", requestStage: "Request" }, { urlPattern: "*", resourceType: "Other", requestStage: "Request" });
-    }
+    // XHR/Fetch are always intercepted: below "full" the safety net checks their methods, and probes are rewritten in flight.
+    const patterns: Record<string, unknown>[] = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, { urlPattern: "*", resourceType: "XHR", requestStage: "Request" }, { urlPattern: "*", resourceType: "Fetch", requestStage: "Request" }];
+    if (this.cfg.safety !== "full") patterns.push({ urlPattern: "*", resourceType: "Other", requestStage: "Request" });
     await this.send("Fetch.enable", { patterns });
     const tree = await this.send<{ frameTree: { frame: { id: string; url: string } } }>("Page.getFrameTree");
     this.mainFrameId = tree.frameTree.frame.id;
@@ -363,11 +431,32 @@ export class Session {
       }
       case "Network.requestWillBeSent": {
         const r = p.request;
-        const replay = !!(r.headers && (r.headers[REPLAY_HEADER] || r.headers[REPLAY_HEADER.toLowerCase()]));
+        if (p.redirectResponse) {
+          const loc = p.redirectResponse.headers ? lowerHeaders(p.redirectResponse.headers)["location"] : undefined;
+          let location = r.url;
+          try {
+            if (loc) location = new URL(loc, p.redirectResponse.url).toString();
+          } catch {
+            /* keep the next request's URL */
+          }
+          this.redirects.set(p.redirectResponse.url, { status: p.redirectResponse.status, location });
+          if (this.redirects.size > 500) this.redirects.delete(this.redirects.keys().next().value!);
+        }
+        const watched = this.watchById.get(p.requestId) ?? this.watch.get(r.url);
+        if (watched) this.watchById.set(p.requestId, watched);
+        const replay = !!watched || !!(r.headers && (r.headers[REPLAY_HEADER] || r.headers[REPLAY_HEADER.toLowerCase()]));
         this.inflight.set(p.requestId, { url: r.url, type: p.type, at: Date.now(), method: r.method, replay });
         this.requestInfo.set(p.requestId, { url: r.url, method: r.method, type: p.type, replay });
         if (this.requestInfo.size > 3000) this.requestInfo.delete(this.requestInfo.keys().next().value!);
-        for (const w of this.windows) w.requests++;
+        for (const w of this.windows) {
+          w.requests++;
+          if (w.urls.length < 500) w.urls.push(r.url);
+        }
+        if (!replay) {
+          const tracker = trackerOf(r.url);
+          if (tracker && this.trackerRequests.length < 300) this.trackerRequests.push({ url: r.url, tracker, page: this.currentUrl, at: Date.now() });
+          if (p.type !== "Document" && /^http:/i.test(r.url) && /^https:/i.test(this.currentUrl) && inScope(this.currentUrl, this.cfg.scope) && this.mixedContent.size < 100) this.mixedContent.add(`${canonicalUrl(this.currentUrl)} → ${r.url}`);
+        }
         if ((p.type === "XHR" || p.type === "Fetch") && !replay && inScope(r.url, this.cfg.scope) && sameOrigin(r.url, this.currentUrl || r.url)) {
           const ct = r.headers?.["Content-Type"] ?? r.headers?.["content-type"];
           const rec = { method: r.method, url: r.url, body: r.postData, contentType: ct, page: this.currentUrl };
@@ -385,6 +474,24 @@ export class Session {
       case "Network.loadingFinished":
       case "Network.loadingFailed": {
         this.inflight.delete(p.requestId);
+        const wt = this.watchById.get(p.requestId);
+        if (wt) {
+          if (method === "Network.loadingFailed" && !wt.done) {
+            wt.error = p.blockedReason ? `blocked (${p.blockedReason})` : p.errorText;
+            wt.done = true;
+          }
+          this.watchById.delete(p.requestId);
+        }
+        const pt = this.pendingText.get(p.requestId);
+        if (pt) {
+          this.pendingText.delete(p.requestId);
+          const size = Number(p.encodedDataLength ?? 0);
+          if (method === "Network.loadingFinished" && !pt.encoded && size > 10240 && this.uncompressed.size < 100) this.uncompressed.set(canonicalUrl(pt.url), { url: pt.url, type: pt.type, mime: pt.mime, size });
+        }
+        if (method === "Network.loadingFailed" && p.blockedReason === "mixed-content") {
+          const inf = this.requestInfo.get(p.requestId);
+          if (inf && this.mixedContent.size < 100) this.mixedContent.add(`${canonicalUrl(this.currentUrl)} → ${inf.url} (blocked by the browser)`);
+        }
         if (method === "Network.loadingFailed") this.onLoadingFailed(p);
         else {
           const info = this.requestInfo.get(p.requestId);
@@ -436,6 +543,11 @@ export class Session {
     const method: string = p.request.method;
     try {
       if (p.resourceType === "Document") {
+        if (this.allowNavOnce.has(url) && method === "GET") {
+          this.allowNavOnce.delete(url);
+          await this.send("Fetch.continueRequest", { requestId: p.requestId });
+          return;
+        }
         if (p.frameId === this.mainFrameId && !inScope(url, this.cfg.scope) && /^https?:/.test(url)) {
           this.externalLinks.add(url);
           this.say(`Blocked navigation outside the scope: ${url}`);
@@ -447,6 +559,17 @@ export class Session {
         this.say(`Safety net blocked the page's ${method} ${shortUrl(url)} (${this.cfg.safety} level).`);
         for (const w of this.windows) w.blocked.push(`${method} ${url}`);
         await this.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" });
+        return;
+      }
+      const hdrs = (p.request.headers ?? {}) as Record<string, string>;
+      const pid = hdrs[REPLAY_HEADER] ?? hdrs[REPLAY_HEADER.toLowerCase()];
+      const ov = pid ? this.probeOverrides.get(pid) : undefined;
+      if (ov && inScope(url, this.cfg.scope)) {
+        const headers = Object.entries(hdrs)
+          .filter(([k]) => !(ov.origin && k.toLowerCase() === "origin"))
+          .map(([name, value]) => ({ name, value: String(value) }));
+        if (ov.origin) headers.push({ name: "Origin", value: ov.origin });
+        await this.send("Fetch.continueRequest", { requestId: p.requestId, headers, ...(ov.method ? { method: ov.method } : {}) });
         return;
       }
       await this.send("Fetch.continueRequest", { requestId: p.requestId });
@@ -479,6 +602,21 @@ export class Session {
     const status: number = r.status;
     const info = this.requestInfo.get(p.requestId);
     if (info) info.status = status;
+    const wt = this.watchById.get(p.requestId);
+    if (wt && !wt.done) {
+      wt.status = status;
+      wt.headers = lowerHeaders(r.headers);
+      wt.done = true;
+    }
+    if (p.type === "Document" && p.frameId === this.mainFrameId && /^https?:/.test(r.url)) {
+      const sd = r.securityDetails;
+      this.docs.set(canonicalUrl(r.url), { url: r.url, status, mimeType: r.mimeType ?? "", headers: lowerHeaders(r.headers), protocol: r.protocol, security: sd ? { protocol: sd.protocol, validTo: sd.validTo, subjectName: sd.subjectName, issuer: sd.issuer } : undefined, at: Date.now() });
+      if (this.docs.size > 1000) this.docs.delete(this.docs.keys().next().value!);
+    }
+    if (!info?.replay && status === 200 && ["Document", "Script", "Stylesheet"].includes(p.type) && inScope(r.url, this.cfg.scope) && compressible(r.mimeType ?? "")) {
+      this.pendingText.set(p.requestId, { url: r.url, type: p.type, mime: r.mimeType, encoded: !!lowerHeaders(r.headers)["content-encoding"] });
+      if (this.pendingText.size > 500) this.pendingText.delete(this.pendingText.keys().next().value!);
+    }
     if (info?.replay) return;
     for (const w of this.windows) {
       w.statuses.push(status);
@@ -542,7 +680,7 @@ export class Session {
   // ---------- capture, settle, findings ----------
 
   async capture<T>(fn: () => Promise<T>): Promise<{ result: T; w: CaptureWindow }> {
-    const w: CaptureWindow = { exceptions: [], statuses: [], requests: 0, failures: [], dialogs: [], navigated: false, popups: [], blocked: [] };
+    const w: CaptureWindow = { exceptions: [], statuses: [], requests: 0, failures: [], dialogs: [], navigated: false, popups: [], blocked: [], urls: [] };
     this.windows.add(w);
     try {
       const result = await fn();
@@ -580,17 +718,19 @@ export class Session {
   addFinding(f: { mode?: Mode; severity: Severity; kind: string; title: string; detail: string; url?: string; steps?: string[]; expectation?: string; screenshot?: boolean }): void {
     if (this.state === "done") return;
     const steps = f.steps ?? [...this.trailPrefix, ...this.trail, ...(f.expectation ? [f.expectation] : [])];
-    const finding: Finding = {
+    // The knowledge base adds category, explanation, impact, remediation and references (engine/knowledge.ts).
+    const finding: Finding = enrichFinding<Finding>({
       id: "f" + (this.store.list.length + 1) + "-" + Math.random().toString(36).slice(2, 6),
       mode: f.mode ?? this.currentMode ?? "explore",
       severity: f.severity,
       kind: f.kind,
-      title: f.title.slice(0, 200),
-      detail: f.detail.slice(0, 1500),
-      url: f.url ?? this.currentUrl,
+      // Values of token/password-like URL parameters never reach a report.
+      title: redactText(f.title.slice(0, 200)),
+      detail: redactText(f.detail.slice(0, 1500)),
+      url: redactText(f.url ?? this.currentUrl),
       at: new Date().toISOString(),
-      steps: steps.length ? steps : [`Open ${f.url ?? this.currentUrl}`],
-    };
+      steps: (steps.length ? steps : [`Open ${f.url ?? this.currentUrl}`]).map(redactText),
+    });
     const res = this.store.add(finding);
     if (!res.added) return;
     this.say(`[${finding.severity}] ${finding.title}`);
@@ -760,8 +900,10 @@ export class Session {
         this.addFinding({ severity: "major", kind: "slow-page", title: `Page ${shortUrl(url)} did not finish loading in 20 s`, detail: `The load event never fired within 20 s of opening ${url}.`, url, steps: [`Open ${url}`, "Observe that the page keeps loading for more than 20 s."], screenshot: true });
       }
     }
-    this.currentUrl = url;
     await this.settle(2500);
+    // After a redirect the page is somewhere else: record where the browser really is.
+    const real = await this.evaluate<string>("location.href", 3000).catch(() => "");
+    this.currentUrl = /^https?:/.test(real) ? real : url;
     await this.arrive();
     return true;
   }
@@ -969,6 +1111,163 @@ export class Session {
   modesEnabled(): Mode[] {
     return ALL_MODES.filter((m) => this.cfg.modes.includes(m));
   }
+
+  // ---------- checks, buttons ----------
+
+  /** Marks one of the 16 checks as executed, optionally with a note for the report. */
+  markCheck(id: CheckId, note?: string): void {
+    this.checksRun.add(id);
+    if (note) this.noteCheck(id, note);
+  }
+
+  noteCheck(id: CheckId, note: string): void {
+    const cur = this.checkNotes[id];
+    if (cur?.includes(note)) return;
+    this.checkNotes[id] = cur ? `${cur} ${note}` : note;
+  }
+
+  /** Records what happened to a button (one entry per page + label; a press replaces "skipped"). */
+  recordButton(page: string, label: string, result: ButtonResult["result"]): void {
+    const key = `${canonicalUrl(page)}|${label}`;
+    const cur = this.buttons.get(key);
+    if (cur && cur.result !== "skipped-risky" && result === "skipped-risky") return;
+    if (!cur && this.buttons.size >= 2000) return;
+    this.buttons.set(key, { page: canonicalUrl(page), label, result });
+  }
+
+  hasButton(page: string, label: string): boolean {
+    return this.buttons.has(`${canonicalUrl(page)}|${label}`);
+  }
+
+  /** True when a finding of this kind already exists for this page (any title), e.g. from the ui mode. */
+  hasFindingOf(kind: string, url: string): boolean {
+    const path = (u: string) => {
+      try {
+        const x = new URL(u);
+        return x.origin + x.pathname;
+      } catch {
+        return u;
+      }
+    };
+    return this.store.list.some((f) => f.kind === kind && path(f.url) === path(url));
+  }
+
+  // ---------- probes (audit and security) ----------
+
+  /** Waits so that probe requests never exceed 4 per second. */
+  async pace(): Promise<void> {
+    const wait = this.pacer.reserve();
+    if (wait > 0) await this.sleep(wait);
+  }
+
+  /** Makes sure the tab shows an in-scope page of the URL's origin, so in-page fetches are same-origin. */
+  async ensureOrigin(url: string): Promise<boolean> {
+    if (sameOrigin(this.currentUrl, url) && inScope(this.currentUrl, this.cfg.scope)) return true;
+    const known = [...this.pages].find((p) => sameOrigin(p, url) && (this.docs.get(p)?.status ?? 200) < 400);
+    const target = known ?? new URL(url).origin + "/";
+    if (!inScope(target, this.cfg.scope)) return false;
+    return (await this.navigate(target)) && sameOrigin(this.currentUrl, url);
+  }
+
+  /**
+   * One GET/HEAD request from inside the tested page (same origin, no cookies unless asked, at most 4/s). Marked as a
+   * replay so it never creates findings by itself; the caller judges the result. Bodies stay in the page unless
+   * `keepBody` asks for some (sensitive files are judged in the page by `signature`).
+   */
+  async probe(url: string, o: ProbeOptions = {}): Promise<ProbeResult> {
+    const fail = (error: string): ProbeResult => ({ status: 0, type: "error", headers: {}, size: 0, body: "", sig: false, marker: false, finalUrl: "", redirected: false, error });
+    if (!inScope(url, this.cfg.scope)) return fail("out of scope");
+    if (this.riskyUrl(url)) return fail("risky URL");
+    if (!(await this.ensureOrigin(url))) return fail("could not open a page of that origin");
+    await this.pace();
+    const id = "p" + Math.random().toString(36).slice(2, 10);
+    if (o.origin || o.overrideMethod) this.probeOverrides.set(id, { origin: o.origin, method: o.overrideMethod });
+    const args = {
+      url,
+      id,
+      method: o.method ?? "GET",
+      credentials: o.credentials ?? "omit",
+      redirect: o.redirect ?? "follow",
+      keep: o.keepBody ?? 0,
+      sig: o.signature ?? "",
+      marker: o.marker ?? "",
+      timeout: o.timeoutMs ?? 10000,
+    };
+    try {
+      this.actions++;
+      return (await this.evaluate<ProbeResult>(`(${IN_PAGE_PROBE.toString()})(${JSON.stringify(args)})`, args.timeout + 4000)) ?? fail("no answer");
+    } catch (e) {
+      return fail((e as Error).message);
+    } finally {
+      this.probeOverrides.delete(id);
+    }
+  }
+
+  /**
+   * The HTTP status of an out-of-scope URL, without cookies, never followed in the tab: a no-cors fetch from the page
+   * whose real status is read from the Network domain. HEAD first, then GET when HEAD is refused or fails.
+   */
+  async probeExternal(url: string): Promise<{ status: number; error?: string; method: string }> {
+    let last: { status: number; error?: string; method: string } = { status: 0, error: "not checked", method: "HEAD" };
+    const key = new URL(url).toString();
+    for (const method of ["HEAD", "GET"] as const) {
+      await this.pace();
+      const w: Watch = { done: false };
+      this.watch.set(key, w);
+      try {
+        this.actions++;
+        const js = `(async () => { const c = new AbortController(); const t = setTimeout(() => c.abort(), 8000); try { await fetch(${JSON.stringify(key)}, { method: ${JSON.stringify(method)}, mode: "no-cors", credentials: "omit", cache: "no-store", redirect: "follow", referrerPolicy: "no-referrer", signal: c.signal }); return ""; } catch (e) { return String(e && e.message || e); } finally { clearTimeout(t); } })()`;
+        const err = await this.evaluate<string>(js, 12000).catch((e) => (e as Error).message);
+        for (let i = 0; i < 20 && !w.done; i++) await this.sleep(100);
+        last = w.done ? { status: w.status ?? 0, error: w.error, method } : { status: 0, error: err || "no response seen", method };
+      } finally {
+        this.watch.delete(key);
+      }
+      if (last.status && last.status < 400) return last;
+    }
+    return last;
+  }
+
+  /** Cookies the browser would send to these URLs (CDP Network.getCookies). */
+  async cookiesFor(urls: string[]): Promise<CdpCookie[]> {
+    const r = await this.send<{ cookies: CdpCookie[] }>("Network.getCookies", { urls: [...new Set(urls)].slice(0, 100) }).catch(() => ({ cookies: [] as CdpCookie[] }));
+    return r.cookies ?? [];
+  }
+}
+
+export type CdpCookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; priority?: string; sourceScheme?: string; partitionKey?: unknown };
+
+/** Runs inside the tested page: one fetch, reduced to facts. Self-contained (stringified). */
+function IN_PAGE_PROBE(a: { url: string; id: string; method: string; credentials: RequestCredentials; redirect: RequestRedirect; keep: number; sig: string; marker: string; timeout: number }): Promise<ProbeResult> {
+  return (async () => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), a.timeout);
+    try {
+      const r = await fetch(a.url, { method: a.method, credentials: a.credentials, redirect: a.redirect, cache: "no-store", headers: { "X-Netras-Replay": a.id }, signal: ctl.signal });
+      const headers: Record<string, string> = {};
+      r.headers.forEach((v, k) => {
+        headers[k] = v;
+      });
+      let size = 0;
+      let body = "";
+      let sig = false;
+      let marker = false;
+      if (a.method !== "HEAD" && r.type !== "opaqueredirect") {
+        const buf = await r.arrayBuffer();
+        size = buf.byteLength;
+        const text = new TextDecoder("utf-8").decode(buf.slice(0, 300000));
+        if (a.sig) sig = new RegExp(a.sig).test(text.slice(0, 4096));
+        const ct = headers["content-type"] || "";
+        if (a.marker && (!ct || /html/i.test(ct))) marker = !!new DOMParser().parseFromString(text, "text/html").querySelector('[data-nsp="' + a.marker + '"]');
+        body = text.slice(0, a.keep);
+      }
+      return { status: r.status, type: r.type, headers, size, body, sig, marker, finalUrl: r.url, redirected: r.redirected };
+    } catch (e) {
+      return { status: 0, type: "error", headers: {}, size: 0, body: "", sig: false, marker: false, finalUrl: "", redirected: false, error: String((e as Error)?.message || e) };
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
 }
 
 const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {

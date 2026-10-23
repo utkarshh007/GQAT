@@ -81,7 +81,7 @@ Without an Anthropic key configured, the service uses a deterministic rule-based
 ## Shared types (extension/src/shared/types.ts is the source of truth)
 
 ```ts
-type Mode = "explore" | "functional" | "ui" | "monkey" | "api";
+type Mode = "explore" | "functional" | "ui" | "monkey" | "api" | "audit" | "security";
 type Severity = "critical" | "major" | "minor" | "info";
 type SafetyLevel = "safe" | "standard" | "full";
 
@@ -111,3 +111,77 @@ Messages between panel and background (chrome.runtime): `{ type: "start", config
 send findings without screenshot data, which the panel fetches on demand. Stored reports and the JSON export keep
 statistics nested (by severity, by mode); they are flattened only for `/v1/report`. History entries are capped at
 1,000 characters each.
+
+## v1.1: site audit, security (VAPT) and the explained report
+
+Two more modes (`Mode` gains `"audit" | "security"`, both on by default in the panel):
+
+| Mode | Checks (`CheckId`) |
+|---|---|
+| `audit` | `https-headers`, `general-headers`, `favicon`, `page-titles`, `broken-links`, `buttons`, `robots`, `icons`, `logo`, `policies`, `cookie-banner`, `header-footer`, `responsive`, `browsers` |
+| `security` | `input-validation`, `vapt` |
+
+`explore`, `functional` and `ui` also feed `broken-links`/`buttons`, `input-validation` and `responsive`.
+
+### Finding fields added
+
+`category?: Category`, `explanation?`, `impact?`, `remediation?`, `references?: string[]`. The engine fills them
+from the knowledge base (`extension/src/engine/knowledge.ts`, `enrichFinding`) when the finding is made, so the live
+panel, stored reports, JSON export and `/v1/report` all carry them. `Category = CheckId | "stability" |
+"accessibility" | "layout" | "api" | "ai-review"`. The service accepts these optional fields (`explanation`,
+`impact`, `remediation` up to 4,000 chars each; `references` up to 10 URLs).
+
+`RunRecord` gains `checks: CheckResult[]` (all 16, in `CHECKS` order: `passed` | `issues` | `not-run`, with a count
+and an optional note) and `coverage.buttons: ButtonResult[]` (every button the spider pressed or skipped, and what
+happened).
+
+### Finding kinds (the fixed catalogue; every kind has a knowledge-base entry, enforced by a unit test)
+
+| Category | Kinds |
+|---|---|
+| `https-headers` | `not-https`, `no-https-redirect`, `missing-hsts`, `weak-hsts`, `missing-csp`, `weak-csp`, `missing-frame-protection`, `missing-nosniff`, `missing-referrer-policy`, `missing-permissions-policy`, `missing-coop`, `insecure-cookie`, `mixed-content`, `weak-tls`, `certificate-expiring` |
+| `general-headers` | `server-version-disclosure`, `powered-by-disclosure`, `missing-content-type`, `missing-charset`, `no-compression`, `sensitive-page-cached` |
+| `favicon` | `missing-favicon`, `broken-favicon` |
+| `page-titles` | `missing-title`, `duplicate-title`, `title-length`, `missing-meta-description` |
+| `broken-links` | `dead-link`, `broken-external-link`, `broken-resource` |
+| `buttons` | `dead-control`, `button-error` |
+| `robots` | `missing-robots-txt`, `robots-blocks-all`, `robots-reveals-paths`, `missing-sitemap`, `missing-security-txt` |
+| `icons` | `broken-icon`, `unnamed-control` |
+| `logo` | `missing-logo`, `logo-not-clickable`, `logo-wrong-link` |
+| `policies` | `missing-privacy-policy`, `missing-terms`, `missing-cookie-policy`, `broken-policy-link` |
+| `cookie-banner` | `missing-cookie-banner`, `no-reject-option`, `tracking-before-consent` |
+| `header-footer` | `missing-header`, `missing-footer`, `header-inconsistent`, `footer-inconsistent`, `header-footer-misaligned` |
+| `responsive` | `horizontal-overflow`, `no-viewport-meta`, `small-tap-target`, `small-text`, `content-hidden-on-mobile` |
+| `browsers` | `browser-difference`, `browser-blocked` |
+| `input-validation` | `form-accepts-invalid`, `form-rejects-valid`, `form-validation-missing`, `form-crash`, `input-reflected-unescaped`, `input-server-error`, `no-length-limit` |
+| `vapt` | `clickjacking`, `cors-misconfig`, `reflected-xss`, `open-redirect`, `exposed-sensitive-file`, `directory-listing`, `trace-enabled`, `sql-error-disclosure`, `insecure-form-action`, `token-in-storage`, `missing-csrf-token`, `sensitive-data-in-url`, `password-autocomplete`, `api-no-auth` |
+| `stability` | `js-exception`, `console-error`, `server-error`, `server-error-page`, `request-failed`, `page-hung`, `blank-page`, `navigation-failed`, `slow-page`, `login-failed`, `stack-trace` |
+| `accessibility` | `img-no-alt`, `unlabelled-field`, `low-contrast`, `no-focus-outline`, `heading-order`, `missing-lang` |
+| `layout` | `overlap`, `clipped-text`, `layout-shift` |
+| `api` | `api-server-error`, `api-stack-trace`, `api-missing` |
+| `ai-review` | `judge` |
+
+### Safety rules for the new checks
+
+- Everything is scoped: probes go only to origins in scope. External links are checked by status only (HEAD, then
+  GET if HEAD is refused), without cookies, at most 50 per run, never followed in the tab.
+- `safe` (default): passive reading of response headers, cookies, TLS details and the DOM of pages already visited;
+  GET requests for `/robots.txt`, `/sitemap.xml`, `/.well-known/security.txt`, `/favicon.ico` and a fixed list of at
+  most 12 well-known sensitive paths (`/.git/config`, `/.env`, `/backup.zip`, …); GET probes that put a harmless
+  marker (`nsp<"'>…`) or a single quote into existing query parameters; open-redirect probes only on parameters
+  named like `next`, `url`, `redirect`, `return`, `to`; `OPTIONS`; a CORS check with a foreign `Origin`. Buttons:
+  only those not judged risky. User-agent emulation per browser.
+- `standard`: adds `TRACE`, and submitting forms with validation payloads.
+- `full`: adds POST/PUT/PATCH probes on recorded API endpoints with the same payloads.
+- Never: brute force, password guessing, denial of service, exploitation past proof of presence, writing data in
+  `safe`. Probes are rate-limited (at most 4 requests per second). The content of an exposed sensitive file is never
+  stored or reported, only that it is readable, its status and size, and a hint of what kind of file it is.
+- The browser check emulates other browsers' user-agent strings and viewport in Chromium. It finds server-side
+  browser sniffing and UA-dependent breakage, not rendering-engine differences; the report says so.
+
+### The report
+
+The HTML report opens with an index table (numbered sections with links and counts), then the executive summary, the
+16 checks with their status, findings grouped by category, and appendices (button coverage, pages, endpoints). Every
+finding shows: what we found (title, detail, page), what this means (plain language, no jargon), impact, how to fix,
+steps to reproduce, references and a screenshot when there is one.

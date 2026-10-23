@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Profile · Acme Shop</title><link rel="stylesheet" href="/style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Profile · Acme Shop</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/consent.js" defer></script></head>
 <body>
-<header><nav aria-label="Main"><span class="brand">Acme Shop</span><a href="/">Home</a><a href="/dashboard.html">Dashboard</a><a href="/newsletter.html">Newsletter</a><a href="/profile.html">Profile</a><a href="/gallery.html">Gallery</a><a href="/search.html">Search</a><a href="/reports.html">Reports</a><a href="/pricing.html">Pricing</a><a href="/login.html">Sign in</a></nav></header>
+<header><nav aria-label="Main"><a href="/" class="brand"><img src="/logo.svg" alt="Acme Shop logo" class="logo" width="28" height="28"> Acme Shop</a><a href="/">Home</a><a href="/dashboard.html">Dashboard</a><a href="/newsletter.html">Newsletter</a><a href="/profile.html">Profile</a><a href="/gallery.html">Gallery</a><a href="/search.html">Search</a><a href="/reports.html">Reports</a><a href="/pricing.html">Pricing</a><a href="/login.html">Sign in</a></nav></header>
 <main>
 <h1>Your profile</h1>
 <form id="profile">
@@ -16,8 +16,9 @@
 <div class="card"><h2>Danger zone</h2><p>Deleting your account removes all your orders.</p>
 <button type="button" id="delete-account" class="danger">Delete account</button></div>
 </main>
-<footer>&copy; Acme Shop demo. <a href="https://example.org/">Acme on the web</a> · <a href="/logout">Sign out</a></footer>
+<footer>&copy; Acme Shop demo. <a href="/about.html">About</a> · <a href="/help.html">Help</a> · <a href="/terms.html">Terms of use</a> · <a href="/cookie-policy.html">Cookie policy</a> · <a href="https://example.org/">Acme on the web</a> · <a href="__PARTNER__/discontinued">Our partner</a> · <a href="/logout">Sign out</a></footer>
 <script>
+fetch("/api/me").catch(() => {});
 fetch("/api/profile").then((r) => r.json()).then((p) => {
   document.getElementById("displayName").value = p.displayName;
   document.getElementById("bio").value = p.bio;

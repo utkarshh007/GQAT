@@ -1,7 +1,8 @@
 // Report building: statistics, a local executive summary (used offline or when the service is unavailable), the
 // self-contained HTML report and the JSON export. Pure, unit tested.
-import type { Finding, Mode, RunRecord, RunStats, Severity } from "../shared/types.ts";
+import type { Category, CheckResult, Finding, Mode, RunRecord, RunStats, Severity } from "../shared/types.ts";
 import { ALL_MODES, SEVERITIES } from "../shared/types.ts";
+import { buildChecks, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_ORDER, categoryOf, CHECKS_BY_MODE, enrichFinding } from "./knowledge.ts";
 
 export function countBy<K extends string>(findings: Finding[], keys: readonly K[], get: (f: Finding) => K): Record<K, number> {
   const out = Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
@@ -20,114 +21,305 @@ export function buildStats(findings: Finding[], p: { actions: number; pages: num
   };
 }
 
-const MODE_NAMES: Record<Mode, string> = { explore: "Exploratory QA", functional: "Functional", ui: "UI/UX", monkey: "Monkey", api: "Component + API" };
+const MODE_NAMES: Record<Mode, string> = {
+  explore: "Exploratory QA",
+  functional: "Functional",
+  ui: "UI/UX",
+  monkey: "Monkey",
+  api: "Component + API",
+  audit: "Site audit",
+  security: "Security (VAPT)",
+};
 
 export function modeName(m: Mode): string {
-  return MODE_NAMES[m];
+  return MODE_NAMES[m] ?? m;
 }
 
-/** A plain-language executive summary, written without the AI service. */
-export function localSummary(findings: Finding[], stats: RunStats, scope: string[]): string {
+/** Categories that are about security: these lead the summary. */
+const SECURITY_CATEGORIES = new Set<Category>(["vapt", "https-headers"]);
+export function isSecurityFinding(f: Finding): boolean {
+  return f.mode === "security" || SECURITY_CATEGORIES.has(categoryOf(f));
+}
+
+const SEV_RANK: Record<Severity, number> = { critical: 0, major: 1, minor: 2, info: 3 };
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+/** A plain-language executive summary, written without the AI service. Security issues are mentioned first. */
+export function localSummary(findings: Finding[], stats: RunStats, scope: string[], checks?: CheckResult[]): string {
   const s = stats.bySeverity;
   const where = scope.join(", ") || "the application";
   const mins = Math.max(1, Math.round(stats.durationSeconds / 60));
+  const checkLine = checks?.length
+    ? ` Of the ${checks.length} site checks, ${checks.filter((c) => c.status === "passed").length} passed, ${checks.filter((c) => c.status === "issues").length} found issues and ${checks.filter((c) => c.status === "not-run").length} did not run.`
+    : "";
   if (!findings.length) {
-    return `Netras Spider tested ${where} for ${mins} minute${mins === 1 ? "" : "s"}, visiting ${stats.pages} page${stats.pages === 1 ? "" : "s"} and performing ${stats.actions} actions. No defects were found in the areas it could reach. Coverage is limited to what was reachable within the time budget and safety level.`;
+    return `Netras Spider tested ${where} for ${plural(mins, "minute")}, visiting ${plural(stats.pages, "page")} and performing ${stats.actions} actions. No defects were found in the areas it could reach.${checkLine} Coverage is limited to what was reachable within the time budget and safety level.`;
   }
-  const worst = findings.filter((f) => f.severity === "critical" || f.severity === "major").slice(0, 3);
+  const bySev = (a: Finding, b: Finding) => SEV_RANK[a.severity] - SEV_RANK[b.severity];
+  const security = findings.filter(isSecurityFinding).sort(bySev);
+  const secSevere = security.filter((f) => f.severity === "critical" || f.severity === "major");
+  const securityLine = security.length
+    ? ` Security first: ${plural(security.length, "security issue")} ${security.length === 1 ? "was" : "were"} found (${secSevere.length} critical or major)${secSevere.length ? `, most importantly: ${secSevere.slice(0, 3).map((f) => f.title).join("; ")}` : ""}.`
+    : "";
+  const shown = new Set(secSevere.slice(0, 3));
+  const worst = findings.filter((f) => (f.severity === "critical" || f.severity === "major") && !shown.has(f)).sort(bySev).slice(0, 3);
   const lead =
     s.critical > 0
-      ? `${s.critical} critical issue${s.critical === 1 ? "" : "s"} need${s.critical === 1 ? "s" : ""} attention before release`
+      ? `${plural(s.critical, "critical issue")} need${s.critical === 1 ? "s" : ""} attention before release`
       : s.major > 0
-        ? `no critical issues were found, but ${s.major} major issue${s.major === 1 ? "" : "s"} should be fixed`
+        ? `no critical issues were found, but ${plural(s.major, "major issue")} should be fixed`
         : "only minor and informational issues were found";
   const areas = (Object.entries(stats.byMode) as [Mode, number][])
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
-    .map(([m, n]) => `${MODE_NAMES[m]} (${n})`)
+    .map(([m, n]) => `${modeName(m)} (${n})`)
     .join(", ");
-  const top = worst.length ? ` The most important: ${worst.map((f) => f.title).join("; ")}.` : "";
-  return `Netras Spider tested ${where} for ${mins} minute${mins === 1 ? "" : "s"}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.${top} Findings by area: ${areas}.`;
+  const top = worst.length ? ` ${security.length ? "Other important issues" : "The most important"}: ${worst.map((f) => f.title).join("; ")}.` : "";
+  // Paragraphs (blank lines): the verdict, then security, then everything else.
+  const rest = `${top}${checkLine} Findings by area: ${areas}.`.trim();
+  return [`Netras Spider tested ${where} for ${plural(mins, "minute")}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.`, securityLine.trim(), rest].filter(Boolean).join("\n\n");
 }
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-const SEV_COLOR: Record<Severity, string> = { critical: "#b00020", major: "#e10600", minor: "#b26a00", info: "#46607a" };
+/** Escapes everything, then turns `backtick` spans into <code> and line breaks into <br>. */
+export function richText(s: string): string {
+  return escapeHtml(s)
+    .split("`")
+    .map((part, i, all) => (i % 2 === 1 && i < all.length - 1 ? `<code>${part}</code>` : i % 2 === 1 ? "`" + part : part))
+    .join("")
+    .replace(/\r?\n/g, "<br>");
+}
+
+const SEV_COLOR: Record<Severity, string> = { critical: "#b00020", major: "#c43c00", minor: "#8a5a00", info: "#46607a" };
+const SEV_WORDS: Record<Severity, { label: string; when: string; meaning: string }> = {
+  critical: { label: "Critical", when: "Fix now", meaning: "Something is broken or unsafe in a way that can hurt users or the business today: a crash, exposed data, a security hole. Do not release until it is fixed." },
+  major: { label: "Major", when: "Fix before release", meaning: "A feature does not work properly or a real security weakness exists. Most users of that feature will notice." },
+  minor: { label: "Minor", when: "Fix soon", meaning: "A small problem: cosmetic, a usability annoyance or a hardening improvement. Plan it into normal work." },
+  info: { label: "Info", when: "Good to know", meaning: "Not a defect on its own, but worth reviewing: a missing best practice or something to keep an eye on." },
+};
+const STATUS_TEXT: Record<CheckResult["status"], string> = { passed: "✓ Passed", issues: "⚠ Issues found", "not-run": "– Not run" };
+const BUTTON_RESULT: Record<string, string> = { worked: "Worked", "no-effect": "Nothing happened", error: "Error", "skipped-risky": "Skipped for safety" };
+
+type Enriched = Finding & { category: Category };
+
+/** The record's findings, enriched (old records lack the explanations) and ordered by category, then severity. */
+function orderedFindings(r: RunRecord): Enriched[] {
+  const pos = new Map(CATEGORY_ORDER.map((c, i) => [c, i]));
+  return r.findings
+    .map((f, i) => ({ f: enrichFinding(f) as Enriched, i }))
+    .sort((a, b) => (pos.get(a.f.category) ?? 99) - (pos.get(b.f.category) ?? 99) || SEV_RANK[a.f.severity] - SEV_RANK[b.f.severity] || a.i - b.i)
+    .map((x) => x.f);
+}
+
+/** The 16 checks: as recorded, or (for records made before checks existed) derived from the modes that ran. */
+export function checksOf(r: RunRecord): CheckResult[] {
+  if (r.checks?.length) return r.checks;
+  return buildChecks(r.findings, r.config.modes.flatMap((m) => CHECKS_BY_MODE[m] ?? []));
+}
 
 /** The downloadable report: one self-contained HTML file (inline CSS, screenshots as data URLs, no scripts needed). */
 export function buildHtmlReport(r: RunRecord): string {
   const e = escapeHtml;
-  const sev = r.stats.bySeverity;
-  const total = r.findings.length;
+  const findings = orderedFindings(r);
+  const checks = checksOf(r);
+  const sev = countBy<Severity>(findings, SEVERITIES, (f) => f.severity);
+  const total = findings.length;
   const mins = (r.stats.durationSeconds / 60).toFixed(1);
-  const sevCards = SEVERITIES.map((s) => `<div class="card"><div class="n" style="color:${SEV_COLOR[s]}">${sev[s]}</div><div class="l">${s}</div></div>`).join("");
-  const modeRows = r.config.modes.map((m) => `<tr><td>${e(MODE_NAMES[m])}</td><td class="num">${r.stats.byMode[m] ?? 0}</td></tr>`).join("");
+  const buttons = r.coverage.buttons ?? [];
+  const fid = (i: number) => `f-${i + 1}`;
+  const catName = (c: Category) => CATEGORY_NAMES[c] ?? c;
+  const badge = (s: Severity) => `<span class="sev" style="background:${SEV_COLOR[s]}">${SEV_WORDS[s].label}</span>`;
+  const sevMix = (fs: Finding[]) =>
+    SEVERITIES.filter((s) => fs.some((f) => f.severity === s))
+      .map((s) => `<span class="mix" style="border-color:${SEV_COLOR[s]};color:${SEV_COLOR[s]}">${fs.filter((f) => f.severity === s).length} ${s}</span>`)
+      .join(" ");
+  const pageLink = (u: string) => (/^https?:\/\//i.test(u) ? `<a href="${e(u)}">${e(u)}</a>` : e(u || "–"));
   const list = (items: string[], empty: string) => (items.length ? `<ul class="cov">${items.map((i) => `<li>${e(i)}</li>`).join("")}</ul>` : `<p class="muted">${empty}</p>`);
-  const findings = r.findings
-    .map(
-      (f, i) => `
-<article class="finding" id="f${i + 1}">
-  <header><span class="sev" style="background:${SEV_COLOR[f.severity]}">${e(f.severity)}</span><span class="mode">${e(MODE_NAMES[f.mode])}</span><h3>${i + 1}. ${e(f.title)}</h3></header>
-  <p>${e(f.detail)}</p>
-  <p class="meta">Page: <a href="${e(f.url)}">${e(f.url)}</a> · Kind: <code>${e(f.kind)}</code> · Found ${e(new Date(f.at).toLocaleString())}</p>
-  <h4>Steps to reproduce</h4>
-  <ol>${f.steps.map((s) => `<li>${e(s)}</li>`).join("")}</ol>
-  ${f.screenshot && f.screenshot.startsWith("data:image/") ? `<img class="shot" alt="Screenshot of ${e(f.title)}" src="${f.screenshot}">` : ""}
-</article>`,
-    )
+
+  // Categories that have findings, in report order (the 16 checks, then the extra categories).
+  const byCat = new Map<Category, { f: Enriched; n: number }[]>();
+  findings.forEach((f, n) => byCat.set(f.category, [...(byCat.get(f.category) ?? []), { f, n }]));
+  const cats = [...byCat.keys()].sort((a, b) => CATEGORY_ORDER.indexOf(a) - CATEGORY_ORDER.indexOf(b));
+  const catNo = new Map(cats.map((c, i) => [c, `4.${i + 1}`]));
+
+  // ---- Index
+  const passed = checks.filter((c) => c.status === "passed").length;
+  const withIssues = checks.filter((c) => c.status === "issues").length;
+  const notRun = checks.filter((c) => c.status === "not-run").length;
+  const tocRow = (no: string, href: string, title: string, about: string, sub = false) =>
+    `<tr${sub ? ' class="sub"' : ""}><td class="no">${no}</td><td><a href="#${href}">${e(title)}</a></td><td>${about}</td></tr>`;
+  const toc = [
+    tocRow("1", "summary", "Executive summary", "The overall picture in plain language"),
+    tocRow("2", "glance", "Results at a glance", `${plural(total, "finding")}: ${SEVERITIES.map((s) => `${sev[s]} ${s}`).join(", ")}`),
+    tocRow("3", "checks", `The ${checks.length} checks`, `${passed} passed, ${withIssues} with issues, ${notRun} not run`),
+    tocRow("4", "findings", "Findings by category", total ? `${plural(total, "finding")} in ${plural(cats.length, "category", "categories")}` : "No findings"),
+    ...cats.map((c) => tocRow(catNo.get(c)!, `cat-${e(c)}`, catName(c), `${byCat.get(c)!.length} · ${sevMix(byCat.get(c)!.map((x) => x.f))}`, true)),
+    tocRow("5", "appendices", "Appendices", "Coverage details and how to read this report"),
+    tocRow("A", "app-buttons", "Button coverage", buttons.length ? `${plural(buttons.length, "button")} pressed or skipped` : `${plural(r.coverage.skippedRisky.length, "control")} skipped for safety`, true),
+    tocRow("B", "app-pages", "Pages visited", plural(r.coverage.pages.length, "page"), true),
+    tocRow("C", "app-endpoints", "Endpoints", plural(r.coverage.endpoints.length, "API endpoint"), true),
+    tocRow("D", "app-reading", "How to read this report", "Severity scale and check statuses", true),
+  ].join("");
+  const findingsIndex = findings
+    .map((f, i) => `<tr><td class="no"><a href="#${fid(i)}">${i + 1}</a></td><td>${badge(f.severity)}</td><td><a href="#${fid(i)}">${e(f.title)}</a></td><td>${e(catName(f.category))}</td><td class="url">${e(f.url)}</td></tr>`)
+    .join("");
+
+  // ---- 2. At a glance
+  const sevCards = SEVERITIES.map((s) => `<div class="card" style="border-top-color:${SEV_COLOR[s]}"><div class="n" style="color:${SEV_COLOR[s]}">${sev[s]}</div><div class="l">${SEV_WORDS[s].label}</div><div class="w">${SEV_WORDS[s].when}</div></div>`).join("");
+  const modeRows = r.config.modes.map((m) => `<tr><td>${e(modeName(m))}</td><td class="num">${r.stats.byMode[m] ?? 0}</td></tr>`).join("");
+
+  // ---- 3. Checks
+  const checkRows = checks
+    .map((c, i) => {
+      const n = c.findings > 0 && byCat.has(c.id) ? `<a href="#cat-${e(c.id)}">${c.findings}</a>` : String(c.findings);
+      return `<tr class="st-${e(String(c.status))}"><td class="no">${i + 1}</td><td>${e(c.name)}</td><td class="status">${STATUS_TEXT[c.status] ?? e(String(c.status))}</td><td class="num">${n}</td><td>${e(c.note ?? "")}</td></tr>`;
+    })
+    .join("");
+
+  // ---- 4. Findings
+  const block = (label: string, body: string, cls = "") => `<div class="blk${cls ? " " + cls : ""}"><h4>${label}</h4>${body}</div>`;
+  const card = (f: Enriched, i: number) => {
+    const refs = (f.references ?? []).map((u) => (/^https:\/\//i.test(u) ? `<li><a href="${e(u)}">${e(u)}</a></li>` : `<li>${e(u)}</li>`)).join("");
+    const shot = f.screenshot && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(f.screenshot) ? `<img class="shot" alt="Screenshot of ${e(f.title)}" src="${f.screenshot}">` : "";
+    return `<article class="finding" id="${fid(i)}" style="border-left-color:${SEV_COLOR[f.severity]}">
+  <header>${badge(f.severity)}<span class="tag">${e(catName(f.category))}</span><span class="tag">${e(modeName(f.mode))}</span><h3>${i + 1}. ${e(f.title)}</h3></header>
+  ${block("What we found", `<p>${richText(f.detail || f.title)}</p><p class="meta">Page: ${pageLink(f.url)} · Found ${e(new Date(f.at).toLocaleString())} · Kind: <code>${e(f.kind)}</code></p>`)}
+  ${block("What this means", `<p>${richText(f.explanation ?? "")}</p>`, "plain")}
+  ${block("Impact", `<p>${richText(f.impact ?? "")}</p>`, "impact")}
+  ${block("How to fix", `<p>${richText(f.remediation ?? "")}</p>`, "fix")}
+  ${block("Steps to reproduce", f.steps.length ? `<ol>${f.steps.map((s) => `<li>${e(s)}</li>`).join("")}</ol>` : '<p class="muted">No steps recorded.</p>')}
+  ${refs ? block("References", `<ul class="refs">${refs}</ul>`) : ""}
+  ${shot}
+  <p class="back"><a href="#index">Back to index</a></p>
+</article>`;
+  };
+  const catSections = cats
+    .map((c) => {
+      const items = byCat.get(c)!;
+      return `<section class="cat" id="cat-${e(c)}"><h3 class="sub">${catNo.get(c)} ${e(catName(c))} <span class="muted">(${items.length})</span></h3>
+<p class="catd">${e(CATEGORY_DESCRIPTIONS[c] ?? "")}</p>
+${items.map(({ f, n }) => card(f, n)).join("\n")}</section>`;
+    })
     .join("\n");
+
+  // ---- 5. Appendices
+  const buttonTable = buttons.length
+    ? `<table><thead><tr><th>Page</th><th>Button</th><th>Result</th></tr></thead><tbody>${buttons
+        .map((b) => `<tr><td class="url">${e(b.page)}</td><td>${e(b.label || "(no label)")}</td><td class="br-${e(b.result)}">${e(BUTTON_RESULT[b.result] ?? b.result)}</td></tr>`)
+        .join("")}</tbody></table>`
+    : '<p class="muted">Button-by-button results were not recorded for this run.</p>';
+  const sevScale = SEVERITIES.map((s) => `<tr><td>${badge(s)}</td><td><b>${SEV_WORDS[s].when}.</b> ${e(SEV_WORDS[s].meaning)}</td></tr>`).join("");
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Netras Spider report: ${e(r.config.scope.join(", "))}</title>
 <style>
 :root{--red:#e10600;--ink:#16181d;--muted:#5b6270;--line:#e3e5ea;--bg:#fff;--soft:#f6f7f9}
 *{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-.wrap{max-width:980px;margin:0 auto;padding:32px 20px 64px}
+.wrap{max-width:1000px;margin:0 auto;padding:32px 20px 64px}
 .brand{display:flex;align-items:center;gap:10px;border-bottom:3px solid var(--red);padding-bottom:14px;margin-bottom:24px}
 .brand b{font-size:20px}.brand span{color:var(--muted)}
-h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:36px 0 12px;border-bottom:1px solid var(--line);padding-bottom:6px}
-h3{font-size:16px;margin:0;overflow-wrap:anywhere}h4{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 4px}
+h1{font-size:26px;margin:0 0 4px;overflow-wrap:anywhere}
+h2{font-size:21px;margin:44px 0 12px;border-bottom:2px solid var(--ink);padding-bottom:6px}
+h3{font-size:16px;margin:0;overflow-wrap:anywhere}
+h3.sub{font-size:17px;margin:30px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:0 0 3px}
 .muted,.meta{color:var(--muted)}.meta{font-size:13px}
-.summary{background:var(--soft);border-left:4px solid var(--red);padding:14px 18px;border-radius:4px}
+.summary{background:var(--soft);border-left:4px solid var(--red);padding:6px 18px;border-radius:4px}
 .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
-.card{border:1px solid var(--line);border-radius:8px;padding:12px 14px}.card .n{font-size:28px;font-weight:700}.card .l{color:var(--muted);text-transform:capitalize}
-table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}.num{text-align:right}
+.card{border:1px solid var(--line);border-top:4px solid;border-radius:8px;padding:10px 14px}.card .n{font-size:28px;font-weight:700;line-height:1.2}.card .l{font-weight:600}.card .w{color:var(--muted);font-size:13px}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{font-size:13px;color:var(--muted);font-weight:600}
+.num{text-align:right}.no{width:3.2em;color:var(--muted);white-space:nowrap}
+table.toc tr:not(.sub) td{font-weight:600;background:var(--soft)}table.toc tr.sub td:nth-child(2){padding-left:24px}
+td.url{font-size:12.5px;color:var(--muted);word-break:break-all}
+.status{white-space:nowrap;font-weight:600}.st-passed .status{color:#1e7b34}.st-issues .status{color:#b00020}.st-not-run .status{color:var(--muted)}
+.br-error{color:#b00020;font-weight:600}.br-no-effect{color:#8a5a00;font-weight:600}
+.mix{display:inline-block;font-size:12px;border:1px solid;border-radius:10px;padding:0 7px;margin:1px 0;font-weight:600;background:#fff}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
-.cov{max-height:260px;overflow:auto;margin:0;padding-left:18px;font-size:13px;word-break:break-all}
-.finding{border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin:14px 0;break-inside:avoid;overflow-wrap:anywhere}
-.finding header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.sev{color:#fff;font-size:12px;font-weight:700;text-transform:uppercase;padding:2px 8px;border-radius:10px}
-.mode{font-size:12px;border:1px solid var(--line);padding:1px 8px;border-radius:10px;color:var(--muted)}
+.cov{max-height:320px;overflow:auto;margin:0;padding-left:18px;font-size:13px;word-break:break-all}
+.catd{color:var(--muted);margin:0 0 10px}
+.finding{border:1px solid var(--line);border-left:5px solid;border-radius:8px;padding:14px 18px;margin:14px 0;overflow-wrap:anywhere}
+.finding header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.finding header h3{flex-basis:100%}
+.blk{margin:10px 0}.blk p{margin:0 0 4px}.blk ol,.blk ul{margin:0;padding-left:22px}
+.blk.plain,.blk.impact,.blk.fix{border-radius:6px;padding:8px 12px}
+.blk.plain{background:#f1f5fb}.blk.impact{background:#fdf3ec}.blk.fix{background:#eef7f0}
+.refs{font-size:13px;word-break:break-all}
+.sev{color:#fff;font-size:12px;font-weight:700;text-transform:uppercase;padding:2px 9px;border-radius:10px;white-space:nowrap}
+.tag{font-size:12px;border:1px solid var(--line);padding:1px 8px;border-radius:10px;color:var(--muted)}
 .shot{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:10px}
-code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:12px}
+.back{font-size:12.5px;margin:8px 0 0;text-align:right}
+code{background:#e8eaef;padding:1px 5px;border-radius:4px;font:12.5px ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}
 a{color:#0b57d0}
-@media (max-width:640px){.cards{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}
-@media print{.finding{page-break-inside:avoid}}
+@media (max-width:640px){.cards{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}table.findex td:nth-child(5),table.findex th:nth-child(5){display:none}}
+@media print{body{font-size:12px}.wrap{max-width:none;padding:0}.cov{max-height:none;overflow:visible}.finding,.card,tr{break-inside:avoid}h2,h3{break-after:avoid}#findings,#appendices{break-before:page}a{color:inherit}.back{display:none}}
 </style></head><body><div class="wrap">
-<div class="brand"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><g stroke="#e10600" stroke-width="4" fill="none" stroke-linecap="round"><path d="M24 30 10 18 4 22M24 34 8 32 2 38M26 38 12 48 8 58M40 30 54 18 60 22M40 34 56 32 62 38M38 38 52 48 56 58"/></g><circle cx="32" cy="24" r="7" fill="#e10600"/><ellipse cx="32" cy="40" rx="11" ry="13" fill="#e10600"/></svg><b>Netras Spider</b><span>QA report</span></div>
+<div class="brand"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><g stroke="#e10600" stroke-width="4" fill="none" stroke-linecap="round"><path d="M24 30 10 18 4 22M24 34 8 32 2 38M26 38 12 48 8 58M40 30 54 18 60 22M40 34 56 32 62 38M38 38 52 48 56 58"/></g><circle cx="32" cy="24" r="7" fill="#e10600"/><ellipse cx="32" cy="40" rx="11" ry="13" fill="#e10600"/></svg><b>Netras Spider</b><span>QA and security report</span></div>
 <h1>${e(r.config.scope.join(", "))}</h1>
-<p class="muted">Run ${e(r.id)} · ${e(new Date(r.startedAt).toLocaleString())} – ${e(new Date(r.endedAt).toLocaleString())} (${mins} min) · safety level <b>${e(r.config.safety)}</b> · brain: ${r.brain === "netras" ? "Netras service" : "built-in rules (offline)"} · seed ${r.config.seed} · ended: ${e(r.stoppedBy)}</p>
-<h2>Executive summary</h2>
-<div class="summary">${e(r.summary)
+<p class="muted">Run ${e(r.id)} · ${e(new Date(r.startedAt).toLocaleString())} – ${e(new Date(r.endedAt).toLocaleString())} (${mins} min) · modes: ${e(r.config.modes.map(modeName).join(", "))} · safety level <b>${e(r.config.safety)}</b> · brain: ${r.brain === "netras" ? "Netras service" : "built-in rules (offline)"} · seed ${e(String(r.config.seed))} · ended: ${e(r.stoppedBy)}</p>
+
+<section id="index">
+<h2>Index</h2>
+<table class="toc"><thead><tr><th>Section</th><th>Title</th><th>What is in it</th></tr></thead><tbody>${toc}</tbody></table>
+<h3 class="sub" id="findings-index">Findings index</h3>
+${total ? `<table class="findex"><thead><tr><th>#</th><th>Severity</th><th>Finding</th><th>Category</th><th>Page</th></tr></thead><tbody>${findingsIndex}</tbody></table>` : '<p class="muted">No findings.</p>'}
+</section>
+
+<section id="summary">
+<h2>1. Executive summary</h2>
+<div class="summary">${e(r.summary || "No summary was written for this run.")
     .split(/\n{2,}/)
-    .map((p) => `<p>${p}</p>`)
+    .map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`)
     .join("")}</div>
+</section>
+
+<section id="glance">
+<h2>2. Results at a glance</h2>
 <div class="cards">${sevCards}</div>
 <div class="grid2">
-<div><h2>Findings by test mode</h2><table><tbody>${modeRows}<tr><th>Total</th><th class="num">${total}</th></tr></tbody></table></div>
-<div><h2>Coverage</h2><table><tbody>
+<div><h3 class="sub">Findings by test mode</h3><table><tbody>${modeRows}<tr><th>Total</th><th class="num">${total}</th></tr></tbody></table></div>
+<div><h3 class="sub">Coverage</h3><table><tbody>
 <tr><td>Pages visited</td><td class="num">${r.stats.pages}</td></tr>
 <tr><td>Actions performed</td><td class="num">${r.stats.actions}</td></tr>
 <tr><td>API endpoints exercised</td><td class="num">${r.stats.endpoints}</td></tr>
+${buttons.length ? `<tr><td>Buttons pressed or checked</td><td class="num">${buttons.length}</td></tr>` : ""}
 <tr><td>Links outside scope (not followed)</td><td class="num">${r.coverage.externalLinks.length}</td></tr>
 <tr><td>Risky controls skipped</td><td class="num">${r.coverage.skippedRisky.length}</td></tr>
 </tbody></table></div></div>
-<div class="grid2"><div><h4>Pages</h4>${list(r.coverage.pages, "None")}</div><div><h4>Endpoints</h4>${list(r.coverage.endpoints, "None recorded")}</div></div>
-${r.coverage.skippedRisky.length ? `<h4>Skipped for safety</h4>${list(r.coverage.skippedRisky, "")}` : ""}
-<h2>Findings (${total})</h2>
-${findings || '<p class="muted">No findings.</p>'}
+</section>
+
+<section id="checks">
+<h2>3. The ${checks.length} checks</h2>
+<p class="muted">Each check looks at one area of the site. "Passed" means the check ran and found nothing; "Not run" means its test mode was not selected or it could not run (see the note).</p>
+<table><thead><tr><th>#</th><th>Check</th><th>Status</th><th class="num">Findings</th><th>Note</th></tr></thead><tbody>${checkRows}</tbody></table>
+</section>
+
+<section id="findings">
+<h2>4. Findings by category (${total})</h2>
+${total ? `<p class="muted">Each finding says what we found, what it means in plain language, its impact and how to fix it.</p>\n${catSections}` : '<p class="muted">No findings.</p>'}
+</section>
+
+<section id="appendices">
+<h2>5. Appendices</h2>
+<h3 class="sub" id="app-buttons">A. Button coverage</h3>
+${buttonTable}
+${r.coverage.skippedRisky.length ? `<h4 style="margin-top:12px">Skipped for safety</h4>${list(r.coverage.skippedRisky, "")}` : ""}
+<h3 class="sub" id="app-pages">B. Pages visited</h3>
+${list(r.coverage.pages, "None")}
+${r.coverage.externalLinks.length ? `<h4 style="margin-top:12px">Links outside the scope (recorded, not followed)</h4>${list(r.coverage.externalLinks, "")}` : ""}
+<h3 class="sub" id="app-endpoints">C. Endpoints</h3>
+${list(r.coverage.endpoints, "None recorded")}
+<h3 class="sub" id="app-reading">D. How to read this report</h3>
+<p>Every finding has a <b>severity</b>: how urgent it is. The severity is the spider's estimate; your team knows the context best.</p>
+<table><tbody>${sevScale}</tbody></table>
+<p><b>Check status.</b> ✓ Passed: the check ran and found no problems. ⚠ Issues found: see the findings in that category. – Not run: the check's test mode was not selected, or it could not run.</p>
+<p><b>Each finding</b> says what we found (with the page), what this means in everyday words, the impact if it is not fixed, how to fix it (for the developer), the steps to see it yourself, and references for further reading.</p>
+<p class="muted">Security (VAPT) checks are safe probes: they stop at proof that a weakness exists and never exploit it, guess passwords or overload the site. Some probes (TRACE, form payloads) run only at the Standard or Full safety level. The browser check imitates other browsers' identity (user agent) in Chrome: it finds browser-specific server behaviour, not differences in how each browser draws pages. A clean result means no problems were found in what the spider could reach within the time budget and safety level, not that none exist.</p>
+</section>
+
 <p class="meta" style="margin-top:40px">Generated by Netras Spider ${e(r.version)}. Test accounts: ${r.config.accounts.map((a) => e(`${a.role} (${a.username})`)).join(", ") || "none"}. Passwords are never stored in reports.</p>
 </div></body></html>`;
 }

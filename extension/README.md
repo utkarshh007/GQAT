@@ -29,7 +29,8 @@ Requires Chrome 116 or later.
    - **Scope**: the origins the spider may visit, one per line. It is pre-filled with the current tab's origin. The
      spider never navigates outside it (links elsewhere are recorded, not followed) and never replays requests to
      other origins. `https://*.example.com` covers subdomains; `https://example.com/app` limits it to a path.
-   - **Test modes**: Exploratory QA, Functional, UI/UX, Monkey, Component + API (see below).
+   - **Test modes**: Exploratory QA, Functional, UI/UX, Monkey, Component + API, Site audit and Security (VAPT)
+     (see below). Site audit and Security are on by default.
    - **Time budget** in minutes, and the **monkey seed** (the same seed replays the same chaos).
    - **Safety level** (see Safety).
    - **Test accounts** (optional): role, login page URL, username and password. Functional mode signs in with each
@@ -37,11 +38,11 @@ Requires Chrome 116 or later.
    - **Start testing**. Chrome asks once for access to the scope's sites (only those), then shows its standard
      "started debugging this browser" banner while the run is active.
 3. **Live** tab: state, elapsed time, actions, pages, current mode, counts by severity, the live log and the findings
-   list. Expand a finding for details, steps to reproduce and its screenshot. **Stop** ends the run immediately and
-   still saves the report.
+   list. Expand a finding for its category, details, "What this means" in plain language, steps to reproduce and its
+   screenshot; open **Impact and how to fix** for the consequences, the fix and references. **Stop** ends the run
+   immediately and still saves the report.
 4. **Reports** tab: every finished run (kept in `chrome.storage.local`, newest 25). Download the HTML report (a
-   single self-contained file: executive summary, counts by severity and mode, coverage, every finding with steps and
-   screenshot) or the JSON export, or delete it.
+   single self-contained file, see [Reading the report](#reading-the-report)) or the JSON export, or delete it.
 
 Runs continue when the side panel is closed. There is one run per tab. If you close the tested tab, or cancel the
 debugging banner, the run stops and its report is saved. If the tab wanders outside the scope it is pulled back.
@@ -55,6 +56,48 @@ debugging banner, the run stops and its report is saved. If the tab wanders outs
 | UI/UX | Each page at 1366×768, 768×1024 and 375×667: horizontal overflow, clipped text, overlapping controls, tap targets under 24×24 px, images without alt, unlabelled fields, unnamed buttons, low contrast, invisible keyboard focus, heading order, missing `lang`/viewport, layout shift. |
 | Monkey | Seeded random clicks, garbage input (long text, markup, emoji, RTL, huge/negative numbers), key mashing, double clicks, back/forward/reload, resizes, scrolling; checks after every move that the page still answers and is not blank. |
 | Component + API | Records the app's own fetch/XHR calls, then replays each same-origin endpoint with removed or edge-case query parameters, missing fields, wrong types, oversized values, malformed JSON and no cookies. Flags 5xx, leaked stack traces and unauthenticated answers. |
+| Site audit | Runs the site checks 1–14 below on every page it reaches: security and general headers, favicon, page titles, broken links, buttons, robots.txt/sitemap/security.txt, icons, logo, policy pages, cookie banner, header/footer, responsiveness and browsers. |
+| Security (VAPT) | Input validation and safe vulnerability checks (checks 15–16): reflected markup/XSS, open redirects, exposed sensitive files, directory listing, CORS, clickjacking, SQL error disclosure, CSRF tokens, tokens in storage, sensitive data in URLs, unauthenticated APIs. Stops at proof that a weakness exists; never exploits, guesses passwords or floods the site. TRACE and form payloads run only at Standard or Full, POST/PUT/PATCH API probes only at Full. |
+
+### The 16 site checks
+
+| # | Check | What it looks at |
+|---|---|---|
+| 1 | HTTPS and security headers | HTTPS and the redirect to it, HSTS, Content Security Policy, frame protection, `nosniff`, Referrer-Policy, Permissions-Policy, COOP, cookie flags, mixed content, TLS version, certificate expiry. |
+| 2 | General headers | Server/technology version disclosure, Content-Type and charset, compression, caching of private pages. |
+| 3 | Favicon | A favicon is declared and loads. |
+| 4 | Page titles | Every page has a title, titles are unique and a sensible length, meta description present. |
+| 5 | Broken links | Internal links, external links (status only, at most 50, without cookies) and page resources. |
+| 6 | Buttons work | Every safe button is pressed; buttons that do nothing or cause errors. Risky ones are listed as skipped. |
+| 7 | robots.txt, sitemap and security.txt | Present, not blocking the whole site, not advertising private paths. |
+| 8 | Icons | Icons load; icon-only buttons have an accessible name. |
+| 9 | Logo is clickable | A logo is present and links to the home page. |
+| 10 | Policy pages | Privacy policy, terms and cookie policy links exist and work. |
+| 11 | Cookie banner and consent | A banner is shown when tracking cookies are used, it has a reject option, nothing tracks before consent. |
+| 12 | Header and footer alignment | Header and footer present, the same on every page and aligned with the content. |
+| 13 | Responsiveness | Phone and tablet sizes: sideways scrolling, viewport tag, tap targets, small text, hidden content. |
+| 14 | Browser compatibility | The site visited as Firefox, Safari and Edge (user agent and viewport emulated in Chrome). Finds browser sniffing and blocking, not rendering-engine differences. |
+| 15 | Input validation | Forms accept valid data, refuse invalid data with a clear message, limit length, do not crash or echo input unescaped. |
+| 16 | Security (VAPT) | The safe vulnerability probes listed under Security (VAPT) above. |
+
+Exploratory QA also feeds checks 5 and 6, Functional feeds 15 and UI/UX feeds 13. A check is **Passed** when it ran
+and found nothing, **Issues found** when it has findings, and **Not run** when its mode was not selected (or it could
+not run; the report gives the reason).
+
+### Reading the report
+
+The HTML report is one file that opens in any browser, without scripts, and prints cleanly. It contains:
+
+1. **Index**: numbered sections with links, a row per finding category (count and severity mix), and a findings
+   index (number, severity, title, category, page) where every row links to the finding.
+2. **Executive summary** in plain language, security issues first.
+3. **Results at a glance**: counts by severity, findings by test mode, coverage.
+4. **The 16 checks** with their status (Passed / Issues found / Not run), number of findings and a note.
+5. **Findings by category**: each finding shows *What we found* (details and page), *What this means* (plain
+   language, for anyone), *Impact* (what can go wrong), *How to fix* (concrete steps for the developer, with example
+   configuration), *Steps to reproduce*, *References* (OWASP, CWE, MDN, WCAG, Google) and a screenshot.
+6. **Appendices**: button coverage, pages visited, endpoints, and how to read the severity scale:
+   **Critical**: fix now; **Major**: fix before release; **Minor**: fix soon; **Info**: good to know.
 
 All input is real browser input through the Chrome DevTools Protocol (`Input.dispatchMouseEvent`,
 `Input.dispatchKeyEvent`, `Input.insertText`); the page is read with `Runtime.evaluate`, errors come from

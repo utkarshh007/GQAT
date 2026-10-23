@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Acme Shop</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/consent.js" defer></script></head>
+<body>
+<!-- DEFECT 23: on this page the logo is not a link (it cannot take you home). -->
+<header><nav aria-label="Main"><span class="brand"><img src="/logo.svg" alt="Acme Shop logo" class="logo" width="28" height="28"> Acme Shop</span><a href="/">Home</a><a href="/dashboard.html">Dashboard</a><a href="/newsletter.html">Newsletter</a><a href="/profile.html">Profile</a><a href="/gallery.html">Gallery</a><a href="/search.html">Search</a><a href="/reports.html">Reports</a><a href="/pricing.html">Pricing</a><a href="/login.html">Sign in</a></nav></header>
+<main>
+<!-- DEFECT 18 (with terms.html): this page and the terms page share the same title "Acme Shop". -->
+<h1>About Acme Shop</h1>
+<p>We sell mugs, teapots and everything you need for a good cup. This shop is a demo with deliberate defects.</p>
+</main>
+<footer>&copy; Acme Shop demo. <a href="/about.html">About</a> · <a href="/help.html">Help</a> · <a href="/terms.html">Terms of use</a> · <a href="/cookie-policy.html">Cookie policy</a> · <a href="https://example.org/">Acme on the web</a> · <a href="__PARTNER__/discontinued">Our partner</a> · <a href="/logout">Sign out</a></footer>
+</body>
+</html>

@@ -70,13 +70,25 @@ export async function runExplore(s: Session, deadline: number): Promise<void> {
   }
 }
 
+/** Pages already explored in this run (by the URL the browser really showed, after redirects). */
+const exploredBy = new WeakMap<Session, Set<string>>();
+
 async function explorePage(s: Session, url: string, from: { page: string; text: string } | undefined, deadline: number): Promise<void> {
   s.check();
+  const explored = exploredBy.get(s) ?? new Set<string>();
+  exploredBy.set(s, explored);
   const steps = from ? [`Open ${from.page}`, `Click the link "${from.text}"`] : [`Open ${url}`];
   if (canonicalUrl(s.currentUrl) !== url || from) {
     if (!(await s.navigate(url, steps))) return;
   } else s.trail = steps;
   if (!inScope(s.currentUrl, s.cfg.scope)) return;
+  // A link that redirects (e.g. /go?next=/gallery.html) lands on another page: work on that page, once.
+  const real = canonicalUrl(s.currentUrl);
+  if (real !== url) {
+    if (explored.has(real)) return;
+    url = real;
+  }
+  explored.add(url);
   let info: PageInfo = await s.read();
   await s.judge(info);
   for (const l of info.raw.links) s.enqueue(l.href, { page: url, text: l.text || shortUrl(l.href) });
@@ -93,6 +105,7 @@ async function explorePage(s: Session, url: string, from: { page: string; text: 
     const reasons = info.riskyReasons.get(c.id);
     if (reasons) {
       s.skippedRisky.add(`${describeControl(c)} on ${shortUrl(url)} (${reasons.join(", ")})`);
+      s.recordButton(url, describeControl(c), "skipped-risky");
       continue;
     }
     if (canonicalUrl(s.currentUrl) !== url) {
@@ -100,28 +113,10 @@ async function explorePage(s: Session, url: string, from: { page: string; text: 
       info = await s.read();
       continue;
     }
-    s.trail = [`Open ${url}`];
     pressed++;
-    const before = await s.mutations().catch(() => 0);
-    const urlBefore = s.currentUrl;
-    const { result: clicked, w } = await s.capture(async () => {
-      const ok = await s.click(c, false);
-      if (ok) await s.settle(2500);
-      return ok;
-    });
-    if (!clicked) continue;
-    const moved = w.navigated || canonicalUrl(s.currentUrl) !== canonicalUrl(urlBefore);
-    const after = moved ? before : await s.mutations().catch(() => before);
-    const quiet = !moved && after === before && w.requests === 0 && w.exceptions.length === 0 && w.dialogs.length === 0 && w.popups.length === 0 && w.blocked.length === 0;
-    if (quiet) {
-      s.addFinding({
-        severity: "minor",
-        kind: "dead-control",
-        title: `${capital(describeControl(c))} does nothing`,
-        detail: `Pressing the ${describeControl(c)} on ${shortUrl(url)} caused no visible change, no navigation, no network request and no message. Either it is broken or it gives the user no feedback.`,
-        expectation: "Observe that nothing happens: the page does not change, nothing loads and no message appears.",
-      });
-    }
+    const r = await pressAndJudge(s, c, url);
+    if (!r.clicked) continue;
+    const { moved, before, after } = r;
     if (moved) {
       if (inScope(s.currentUrl, s.cfg.scope)) {
         await s.arrive();
@@ -136,6 +131,48 @@ async function explorePage(s: Session, url: string, from: { page: string; text: 
       if (open && info.raw.controls.filter((x) => isPressable(x, url) && !tried.has(sig(x))).length === 0) await s.key("Escape");
     }
   }
+}
+
+/**
+ * Presses one control with a real click and judges the effect: a button that does nothing is a dead control, one
+ * that throws or makes the server fail is a broken button. Records the outcome for the button coverage table.
+ */
+export async function pressAndJudge(s: Session, c: RawControl, url: string): Promise<{ clicked: boolean; moved: boolean; before: number; after: number }> {
+  s.trail = [`Open ${url}`];
+  const before = await s.mutations().catch(() => 0);
+  const urlBefore = s.currentUrl;
+  const { result: clicked, w } = await s.capture(async () => {
+    const ok = await s.click(c, false);
+    if (ok) await s.settle(2500);
+    return ok;
+  });
+  if (!clicked) return { clicked, moved: false, before, after: before };
+  const label = describeControl(c);
+  const moved = w.navigated || canonicalUrl(s.currentUrl) !== canonicalUrl(urlBefore);
+  const after = moved ? before : await s.mutations().catch(() => before);
+  const quiet = !moved && after === before && w.requests === 0 && w.exceptions.length === 0 && w.dialogs.length === 0 && w.popups.length === 0 && w.blocked.length === 0;
+  const fivexx = w.statuses.filter((x) => x >= 500);
+  if (w.exceptions.length || fivexx.length) {
+    s.recordButton(url, label, "error");
+    const what = w.exceptions.length ? `a JavaScript error: ${w.exceptions[0]}` : `a server error (HTTP ${fivexx[0]})`;
+    s.addFinding({
+      severity: "major",
+      kind: "button-error",
+      title: `${capital(label)} on ${shortUrl(url)} fails with ${w.exceptions.length ? "a JavaScript error" : `HTTP ${fivexx[0]}`}`,
+      detail: `Pressing the ${label} on ${shortUrl(url)} caused ${what}.${w.exceptions.length > 1 ? ` (${w.exceptions.length} errors in total.)` : ""}`,
+      expectation: w.exceptions.length ? `Observe the error "${w.exceptions[0]!.slice(0, 120)}" in DevTools > Console.` : `Observe the failed request (HTTP ${fivexx[0]}) in DevTools > Network.`,
+    });
+  } else if (quiet) {
+    s.recordButton(url, label, "no-effect");
+    s.addFinding({
+      severity: "minor",
+      kind: "dead-control",
+      title: `${capital(label)} does nothing`,
+      detail: `Pressing the ${label} on ${shortUrl(url)} caused no visible change, no navigation, no network request and no message. Either it is broken or it gives the user no feedback.`,
+      expectation: "Observe that nothing happens: the page does not change, nothing loads and no message appears.",
+    });
+  } else s.recordButton(url, label, "worked");
+  return { clicked, moved, before, after };
 }
 
 function capital(s: string): string {

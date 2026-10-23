@@ -3,11 +3,36 @@
 // source of truth. Every request field is validated here with zod before it reaches the brain.
 import { z } from "zod";
 
-export const MODES = ["explore", "functional", "ui", "monkey", "api"] as const;
+export const MODES = ["explore", "functional", "ui", "monkey", "api", "audit", "security"] as const;
+/** The 16 site checks (CheckId) and the extra finding categories, as in ARCHITECTURE.md (v1.1). */
+export const CATEGORIES = [
+  "https-headers",
+  "general-headers",
+  "favicon",
+  "page-titles",
+  "broken-links",
+  "buttons",
+  "robots",
+  "icons",
+  "logo",
+  "policies",
+  "cookie-banner",
+  "header-footer",
+  "responsive",
+  "browsers",
+  "input-validation",
+  "vapt",
+  "stability",
+  "accessibility",
+  "layout",
+  "api",
+  "ai-review",
+] as const;
 export const SEVERITIES = ["critical", "major", "minor", "info"] as const;
 export const SAFETY_LEVELS = ["safe", "standard", "full"] as const;
 
 export type Mode = (typeof MODES)[number];
+export type Category = (typeof CATEGORIES)[number];
 export type Severity = (typeof SEVERITIES)[number];
 export type SafetyLevel = (typeof SAFETY_LEVELS)[number];
 
@@ -16,6 +41,7 @@ const id = str(200).min(1, "must not be empty");
 const finite = z.number().finite();
 
 export const ModeSchema = z.enum(MODES);
+export const CategorySchema = z.enum(CATEGORIES);
 export const SeveritySchema = z.enum(SEVERITIES);
 export const SafetyLevelSchema = z.enum(SAFETY_LEVELS);
 
@@ -134,6 +160,12 @@ export const FindingSchema = z.strictObject({
   at: str(64),
   steps: z.array(str(1000)).max(100),
   screenshot: z.string().max(MAX_SCREENSHOT_B64).optional(),
+  // v1.1: plain-language explanation from the extension's knowledge base.
+  category: CategorySchema.optional(),
+  explanation: str(4000).optional(),
+  impact: str(4000).optional(),
+  remediation: str(4000).optional(),
+  references: z.array(str(500)).max(10, "at most 10 references").optional(),
 });
 
 export const StatsSchema = z

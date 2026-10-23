@@ -51,5 +51,154 @@
       "finding": "Slow page: /reports.html took 3.6 s to load"
     }
   ],
-  "missed": []
+  "missed": [],
+  "v11Found": [
+    {
+      "id": 11,
+      "name": "X-Powered-By header discloses the stack",
+      "finding": "Response headers reveal the technology stack on all 15 pages checked"
+    },
+    {
+      "id": 12,
+      "name": "Server header discloses the version",
+      "finding": "Server header reveals the software version on all 15 pages checked"
+    },
+    {
+      "id": 13,
+      "name": "No Content-Security-Policy (site-wide)",
+      "finding": "No Content-Security-Policy header on all 15 pages checked"
+    },
+    {
+      "id": 14,
+      "name": "No X-Frame-Options / frame-ancestors (site-wide)",
+      "finding": "No clickjacking protection (X-Frame-Options / frame-ancestors) on all 15 pages checked"
+    },
+    {
+      "id": 15,
+      "name": "No X-Content-Type-Options: nosniff (site-wide)",
+      "finding": "No X-Content-Type-Options: nosniff header on all 15 pages checked"
+    },
+    {
+      "id": 16,
+      "name": "Session-like cookie without HttpOnly (session_id)",
+      "finding": "Cookie \"session_id\" can be read by scripts (no HttpOnly)"
+    },
+    {
+      "id": 17,
+      "name": "Page without a <title> (/help.html)",
+      "finding": "Page /help.html has no title"
+    },
+    {
+      "id": 18,
+      "name": "Two pages share a title (/about.html, /terms.html)",
+      "finding": "2 pages share the title \"Acme Shop\""
+    },
+    {
+      "id": 19,
+      "name": "Broken favicon link (/help.html)",
+      "finding": "Favicon of /help.html does not load (/img/favicon-old.png returns HTTP 404)"
+    },
+    {
+      "id": 20,
+      "name": "robots.txt reveals /admin",
+      "finding": "robots.txt points to sensitive areas: /admin, /backup/"
+    },
+    {
+      "id": 21,
+      "name": "No sitemap",
+      "finding": "No XML sitemap found"
+    },
+    {
+      "id": 22,
+      "name": "Broken icon image (home, /icons/truck.svg)",
+      "finding": "Broken icon on /: image http://localhost:4631/icons/truck.svg failed to load"
+    },
+    {
+      "id": 23,
+      "name": "Logo not clickable (/about.html)",
+      "finding": "Logo on /about.html is not clickable"
+    },
+    {
+      "id": 24,
+      "name": "No privacy policy link",
+      "finding": "No link to a privacy policy on the site"
+    },
+    {
+      "id": 25,
+      "name": "Cookie policy link is broken (/cookie-policy.html)",
+      "finding": "Cookie policy link is broken: /cookie-policy.html returns 404"
+    },
+    {
+      "id": 26,
+      "name": "Cookie banner without a reject option",
+      "finding": "Cookie banner has no Reject option (only \"Accept all\")"
+    },
+    {
+      "id": 27,
+      "name": "_ga set before consent",
+      "finding": "Tracking starts before consent on / (_ga)"
+    },
+    {
+      "id": 28,
+      "name": "Misaligned footer (/terms.html)",
+      "finding": "Header/footer misaligned on /terms.html (desktop)"
+    },
+    {
+      "id": 29,
+      "name": "Firefox is turned away (home page)",
+      "finding": "/ blocks Firefox (Windows): the page says \"Your browser is not supported. Please use Google Chrome or Microsoft Edge.\""
+    },
+    {
+      "id": 30,
+      "name": "Reflected XSS in /find?q=",
+      "finding": "Reflected XSS: parameter \"q\" on /find is echoed unescaped"
+    },
+    {
+      "id": 31,
+      "name": "Open redirect /go?next=",
+      "finding": "Open redirect: /go?next= sends visitors to any website"
+    },
+    {
+      "id": 32,
+      "name": "Readable /.env",
+      "finding": "Sensitive file is publicly readable: /.env"
+    },
+    {
+      "id": 33,
+      "name": "Directory listing at /backup/",
+      "finding": "Directory listing is enabled at /backup/"
+    },
+    {
+      "id": 34,
+      "name": "SQL error on a quote in /product?id=",
+      "finding": "Database error shown when parameter \"id\" on /product contains a quote"
+    },
+    {
+      "id": 35,
+      "name": "Token kept in localStorage (auth_token)",
+      "finding": "Credential kept in localStorage: key \"auth_token\""
+    },
+    {
+      "id": 36,
+      "name": "Broken external link (partner site /discontinued)",
+      "finding": "Broken external link: http://localhost:4632/discontinued returns 404"
+    },
+    {
+      "id": 37,
+      "name": "CORS trusts any origin with credentials (/api/me)",
+      "finding": "CORS misconfiguration: /api/me trusts any website with credentials"
+    },
+    {
+      "id": 38,
+      "name": "Clickjacking: interactive pages can be framed",
+      "finding": "7 page(s) with forms or buttons can be framed by any site (clickjacking)"
+    },
+    {
+      "id": 39,
+      "name": "Token in a URL (/track?token=)",
+      "finding": "Sensitive value in a URL: parameter \"token\" (/track)"
+    }
+  ],
+  "v11Missed": [],
+  "trapsReported": []
 }

@@ -7,7 +7,7 @@ nav a { color: #fff; text-decoration: none; padding: 6px 2px; }
 nav a:hover { text-decoration: underline; }
 main { max-width: 860px; margin: 0 auto; padding: 20px; }
 footer { border-top: 1px solid #dde1e8; padding: 16px 20px; color: #4a5468; font-size: 14px; }
-footer a { color: #1a56c4; }
+footer a { color: #1a56c4; white-space: nowrap; }
 label, .label { display: block; font-weight: 600; margin: 12px 0 4px; }
 input, textarea { font: inherit; padding: 8px 10px; border: 1px solid #9aa3b5; border-radius: 6px; width: 100%; max-width: 420px; }
 button { font: inherit; padding: 9px 16px; border-radius: 6px; border: 1px solid #1d2433; background: #1d2433; color: #fff; cursor: pointer; margin: 8px 8px 0 0; }
@@ -24,3 +24,15 @@ button.danger { background: #a3121b; border-color: #a3121b; }
 .thumbs img { width: 160px; height: 110px; border-radius: 6px; border: 1px solid #dde1e8; }
 .promo { width: 1200px; background: #fff3d6; border: 1px solid #e0b850; padding: 12px; border-radius: 6px; }
 table { border-collapse: collapse; } td, th { border: 1px solid #dde1e8; padding: 6px 10px; }
+/* Sticky footer: the footer sits at the bottom of short pages. */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1 0 auto; width: 100%; }
+header .brand { display: inline-flex; align-items: center; gap: 8px; color: #fff; text-decoration: none; }
+header .logo { width: 28px; height: 28px; }
+.perk { display: flex; align-items: center; gap: 8px; }
+.perk .icon { width: 20px; height: 20px; }
+.quick { padding-left: 20px; }
+.cookie-banner { position: fixed; left: 0; right: 0; bottom: 0; background: #1d2433; color: #fff; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; z-index: 10; }
+.cookie-banner p { margin: 0; }
+.cookie-banner button { margin: 0; background: #f0b429; color: #1d2433; border-color: #f0b429; }
+.footer-shifted { margin-left: 120px; }

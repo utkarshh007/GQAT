@@ -111,13 +111,25 @@ export function sanitizeHistory(history: ActionSummary[]): ActionSummary[] {
   });
 }
 
-/** Findings for the report prompt: secrets removed, screenshots dropped. */
+/** Limits for the plain-language fields in the report prompt: the gist is enough to write the summary. */
+export const EXPLAIN_LIMIT = 600;
+export const MAX_REFERENCES = 3;
+
+/** Findings for the report prompt: secrets removed, screenshots dropped, explanations truncated. */
 export function sanitizeFindings(findings: Finding[]): Omit<Finding, "screenshot">[] {
-  return findings.map(({ screenshot: _s, ...f }) => ({
-    ...f,
-    title: redactText(f.title),
-    detail: redactText(f.detail).slice(0, 1500),
-    url: redactUrl(f.url),
-    steps: f.steps.slice(0, 15).map((s) => redactText(s)),
-  }));
+  return findings.map(({ screenshot: _s, ...f }) => {
+    const out: Omit<Finding, "screenshot"> = {
+      ...f,
+      title: redactText(f.title),
+      detail: redactText(f.detail).slice(0, 1500),
+      url: redactUrl(f.url),
+      steps: f.steps.slice(0, 15).map((s) => redactText(s)),
+    };
+    for (const key of ["explanation", "impact", "remediation"] as const) {
+      const v = f[key];
+      if (v !== undefined) out[key] = redactText(v, { opaque: false }).slice(0, EXPLAIN_LIMIT);
+    }
+    if (f.references !== undefined) out.references = f.references.slice(0, MAX_REFERENCES).map((r) => redactUrl(r).slice(0, 300));
+    return out;
+  });
 }

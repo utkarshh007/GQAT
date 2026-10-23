@@ -103,6 +103,18 @@ input:focus, textarea:focus { border-color: var(--focus); }
 .findings .body p, .findings .body li { margin: 4px 0; overflow-wrap: anywhere; }
 .findings .body ol { margin: 4px 0; padding-left: 20px; }
 .findings .body .url { color: var(--muted); font-size: 11.5px; word-break: break-all; }
+.findings .body .cat { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-top: 0; }
+.findings .kb { border-radius: 5px; padding: 5px 8px; margin: 6px 0; }
+.findings .kb b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.findings .kb p { margin: 2px 0 0; }
+.findings .kb-mean { background: #f1f5fb; }
+.findings .kb-impact { background: #fdf3ec; }
+.findings .kb-fix { background: #eef7f0; }
+.findings details.more { border: 0; margin: 4px 0 8px; }
+.findings details.more > summary { padding: 2px 0; color: var(--focus); font-weight: 600; font-size: 12px; display: list-item; list-style: disclosure-closed inside; }
+.findings details.more[open] > summary { list-style-type: disclosure-open; }
+.findings .refs { font-size: 11px; word-break: break-all; }
+.findings .refs a { color: var(--focus); }
 .findings img { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; margin-top: 6px; }
 .empty { color: var(--muted); }
 
