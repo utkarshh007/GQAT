@@ -100,3 +100,16 @@ describe("input validation (400)", () => {
     assert.equal(r.status, 200);
   });
 });
+
+it("accepts history entries in the documented shape (the action described in words)", async () => {
+  const { DecideRequestSchema } = await import("../src/types.ts");
+  const parsed = DecideRequestSchema.safeParse({
+    runId: "run-test-1",
+    mode: "explore",
+    goal: "find defects",
+    page: { url: "https://app.example/", title: "Home", text: "", controls: [], forms: [], errors: [] },
+    budget: { secondsLeft: 60 },
+    history: [{ action: "click c4 “Pricing”", url: "https://app.example/", outcome: "navigated", at: "2026-10-23T10:00:00Z" }, "navigate https://app.example/about"],
+  });
+  assert.equal(parsed.success, true, JSON.stringify(parsed.error?.issues));
+});

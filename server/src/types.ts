@@ -84,12 +84,13 @@ export const ActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("done") }),
 ]);
 
-// ActionSummary is named but not defined in ARCHITECTURE.md. We accept either a short string or an
-// object describing one past action; unknown keys on the object are dropped rather than rejected.
+// One past action (ARCHITECTURE.md: ActionSummary). `action` is a short description such as "click c4 “Pricing”"
+// (the documented shape); a full Action object, or the whole entry as a plain string, are accepted too. Unknown keys
+// on the object are dropped rather than rejected.
 export const ActionSummarySchema = z.union([
   str(1000),
   z.object({
-    action: ActionSchema.optional(),
+    action: z.union([str(1000), ActionSchema]).optional(),
     url: str(4096).optional(),
     outcome: str(1000).optional(),
     result: str(1000).optional(),

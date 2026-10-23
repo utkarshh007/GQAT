@@ -98,11 +98,15 @@ export function sanitizeHistory(history: ActionSummary[]): ActionSummary[] {
     if (out.url) out.url = redactUrl(out.url);
     if (out.outcome) out.outcome = redactText(out.outcome);
     if (out.result) out.result = redactText(out.result);
-    if (out.action?.kind === "type") {
+    if (typeof out.action === "string") {
+      // "type c7 <text>": what was typed may be a test credential, so keep only its length.
+      const typed = out.action.match(/^(type\s+\S+)\s+(.*)$/is);
+      out.action = typed ? `${typed[1]} [${(typed[2] ?? "").length} chars]` : redactText(out.action);
+    } else if (out.action?.kind === "type") {
       // What was typed may be a test credential: keep only its length.
       out.action = { ...out.action, text: `[${out.action.text.length} chars]` };
     }
-    if (out.action?.kind === "navigate") out.action = { ...out.action, url: redactUrl(out.action.url) };
+    if (typeof out.action === "object" && out.action.kind === "navigate") out.action = { ...out.action, url: redactUrl(out.action.url) };
     return out;
   });
 }

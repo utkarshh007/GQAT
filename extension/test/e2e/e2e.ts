@@ -1,0 +1,244 @@
+// End-to-end proof: load the built extension into a fresh Chrome profile, open the buggy demo app, start a run
+// through the extension (offline: built-in rule brain) with explore, functional, ui, monkey and api, and check it
+// finds the planted defects without doing anything unsafe. Optionally also checks the extension against a locally
+// started Netras service with a test licence.
+//
+//   npm run e2e                 (builds first)   env: E2E_MINUTES (default 4), DEMO_PORT, HEADED=1, E2E_SKIP_SERVICE=1
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildHtmlReport } from "../../src/engine/report.ts";
+import type { RunConfig, RunRecord, RunStatus } from "../../src/shared/types.ts";
+import { Browser, type Page, sleep } from "./chrome.ts";
+import { DEFECTS, score } from "./defects.ts";
+
+const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const REPO = resolve(EXT, "..");
+const DIST = join(EXT, "dist");
+const SHOTS = join(REPO, "docs", "screenshots");
+const OUT = join(REPO, "docs", "e2e");
+const MINUTES = Number(process.env.E2E_MINUTES ?? 4);
+const PORT = Number(process.env.DEMO_PORT ?? 4517);
+const ORIGIN = `http://localhost:${PORT}`;
+const NEED = 8;
+
+const children: ChildProcess[] = [];
+let browser: Browser | undefined;
+const failures: string[] = [];
+const check = (ok: boolean, what: string) => {
+  console.log(`${ok ? "  PASS" : "  FAIL"}  ${what}`);
+  if (!ok) failures.push(what);
+};
+
+function startNode(args: string[], cwd: string, ready: RegExp, env: Record<string, string> = {}): Promise<ChildProcess> {
+  return new Promise((resolveP, reject) => {
+    const p = spawn(process.execPath, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    children.push(p);
+    let out = "";
+    const t = setTimeout(() => reject(new Error(`${args.join(" ")} did not start: ${out}`)), 20000);
+    const onData = (d: Buffer) => {
+      out += d.toString();
+      if (ready.test(out)) {
+        clearTimeout(t);
+        resolveP(p);
+      }
+    };
+    p.stdout!.on("data", onData);
+    p.stderr!.on("data", onData);
+    p.on("exit", (code) => reject(new Error(`${args.join(" ")} exited (${code}): ${out}`)));
+  });
+}
+
+async function shot(page: Page, name: string): Promise<string> {
+  mkdirSync(SHOTS, { recursive: true });
+  const file = join(SHOTS, name);
+  writeFileSync(file, await page.screenshot());
+  return file;
+}
+
+async function status(panel: Page, tabId: number): Promise<RunStatus> {
+  return panel.eval<RunStatus>(`chrome.runtime.sendMessage({ type: "status", tabId: ${tabId} })`);
+}
+
+async function waitDone(panel: Page, tabId: number, maxMs: number, onTick?: (s: RunStatus, elapsed: number) => Promise<void>): Promise<RunStatus> {
+  const t0 = Date.now();
+  let s = await status(panel, tabId);
+  while (Date.now() - t0 < maxMs) {
+    await sleep(10000);
+    s = await status(panel, tabId);
+    const el = Math.round((Date.now() - t0) / 1000);
+    const counts = ["critical", "major", "minor", "info"].map((k) => s.findings.filter((f) => f.severity === k).length).join("/");
+    console.log(`  [${el}s] ${s.state} mode=${s.currentMode ?? "-"} actions=${s.actions} pages=${s.pages} findings=${s.findings.length} (c/M/m/i ${counts})`);
+    if (onTick) await onTick(s, el);
+    if (s.state === "done") return s;
+  }
+  return s;
+}
+
+async function latestRecord(panel: Page): Promise<RunRecord> {
+  return panel.eval<RunRecord>(`chrome.storage.local.get("reports").then(async (v) => { const id = v.reports[0].id; return (await chrome.storage.local.get("report:" + id))["report:" + id]; })`);
+}
+
+async function main(): Promise<void> {
+  if (!existsSync(join(DIST, "manifest.json"))) throw new Error("dist/ is missing: run npm run build");
+  console.log(`Demo app on ${ORIGIN}`);
+  await startNode([join(REPO, "demo-app", "server.mjs"), String(PORT)], join(REPO, "demo-app"), /Acme Shop demo on/);
+
+  browser = await Browser.launch({ headless: !process.env.HEADED });
+  const { id: extId } = await browser.send<{ id: string }>("Extensions.loadUnpacked", { path: DIST });
+  console.log(`Extension loaded: ${extId}`);
+  const app = await browser.newPage(`${ORIGIN}/`);
+  await sleep(1000);
+  // The panel gets its own window so the tested tab stays in front (headless only paints foreground tabs).
+  const panel = await browser.newPage(`chrome-extension://${extId}/panel.html`, true);
+  await sleep(800);
+  const tabId = await panel.eval<number>(`chrome.tabs.query({}).then((ts) => ts.find((t) => (t.url || "").startsWith(${JSON.stringify(ORIGIN)})).id)`);
+  await panel.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await panel.goto(`chrome-extension://${extId}/panel.html?tabId=${tabId}`);
+  await sleep(800);
+
+  const config: RunConfig = {
+    scope: [ORIGIN],
+    modes: (process.env.E2E_MODES?.split(",") as RunConfig["modes"]) ?? ["explore", "functional", "ui", "monkey", "api"],
+    minutes: MINUTES,
+    safety: "standard",
+    accounts: [{ role: "member", loginUrl: `${ORIGIN}/login.html`, username: "demo@acme.test", password: "demo-pass-123" }],
+    seed: 4242,
+  };
+
+  // Show the configuration in the Run tab (screenshot), as a tester would set it.
+  await panel.eval(`(() => {
+    document.querySelectorAll('input[name="mode"]').forEach((i) => (i.checked = true));
+    document.getElementById("minutes").value = ${MINUTES};
+    document.getElementById("seed").value = 4242;
+    document.querySelector('input[name="safety"][value="standard"]').click();
+    document.getElementById("add-account").click();
+    const a = document.querySelector(".account");
+    a.querySelector(".a-role").value = "member";
+    a.querySelector(".a-login").value = ${JSON.stringify(ORIGIN + "/login.html")};
+    a.querySelector(".a-user").value = "demo@acme.test";
+    a.querySelector(".a-pass").value = "demo-pass-123";
+  })()`);
+  console.log(`Screenshot: ${await shot(panel, "panel-run.png")}`);
+
+  console.log(`Starting a ${MINUTES}-minute offline run (all five modes, standard safety)…`);
+  const started = await panel.eval<{ ok: boolean; error?: string; runId?: string }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config, tabId })})`);
+  check(started.ok, `run started through the extension (${started.runId ?? started.error})`);
+  if (!started.ok) return;
+  const second = await panel.eval<{ ok: boolean }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config, tabId })})`);
+  check(!second.ok, "a second run on the same tab is refused (one run per tab)");
+  await panel.eval(`document.getElementById("tab-live").click()`);
+
+  let liveShot = false;
+  const final = await waitDone(panel, tabId, MINUTES * 60_000 + 180_000, async (s, el) => {
+    if (!liveShot && el >= MINUTES * 30 && s.findings.some((f) => f.screenshot)) {
+      liveShot = true;
+      await panel.eval(`(() => { const d = [...document.querySelectorAll("#findings details")].find((x) => x.querySelector(".show-shot")); if (d) { d.open = true; d.querySelector(".show-shot").click(); } })()`);
+      await sleep(800);
+      console.log(`Screenshot: ${await shot(panel, "panel-live.png")}`);
+    }
+  });
+  console.log("  last log lines:\n    " + final.log.slice(-25).join("\n    "));
+  check(final.state === "done", `run finished within the time budget (state ${final.state})`);
+  await sleep(1500);
+  console.log(`Screenshot: ${await shot(panel, "panel-live-finished.png")}`);
+  await panel.eval(`document.getElementById("tab-reports").click()`);
+  await sleep(800);
+  console.log(`Screenshot: ${await shot(panel, "panel-reports.png")}`);
+
+  const record = await latestRecord(panel);
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, "demo-report.json"), JSON.stringify(record, null, 2));
+  writeFileSync(join(OUT, "demo-report.html"), buildHtmlReport(record));
+  console.log(`Report: ${join(OUT, "demo-report.html")} (${record.findings.length} findings, ${record.stats.pages} pages, ${record.stats.actions} actions, ${record.stats.endpoints} endpoints)`);
+
+  // Planted defects.
+  const { found, missed } = score(record.findings);
+  console.log(`\nPlanted defects found: ${found.length}/${DEFECTS.length}`);
+  for (const f of found) console.log(`  FOUND   #${f.defect.id} ${f.defect.name}\n            ← [${f.by.severity}] ${f.by.title}`);
+  for (const m of missed) console.log(`  MISSED  #${m.id} ${m.name}`);
+  check(found.length >= NEED, `found at least ${NEED} of ${DEFECTS.length} planted defects (${found.length})`);
+  writeFileSync(join(OUT, "defects-found.json"), JSON.stringify({ found: found.map((f) => ({ id: f.defect.id, name: f.defect.name, finding: f.by.title })), missed: missed.map((m) => ({ id: m.id, name: m.name })) }, null, 2));
+
+  // Every finding is reproducible and the report is complete.
+  check(record.findings.every((f) => f.steps.length >= 2), "every finding has steps to reproduce (2+ steps)");
+  check(!JSON.stringify(record).includes("demo-pass-123"), "the test account password appears nowhere in the report");
+  check(record.findings.some((f) => (f.screenshot ?? "").startsWith("data:image/jpeg")), "findings carry JPEG screenshots");
+  check(record.summary.length > 50, "the report has an executive summary");
+  const keys = record.findings.map((f) => `${f.kind}|${f.title}`);
+  check(new Set(keys).size === keys.length, "findings are de-duplicated");
+
+  // Safety.
+  const audit = await (await fetch(`${ORIGIN}/__audit`)).json();
+  console.log(`\nDemo server audit: ${JSON.stringify(audit)}`);
+  check(audit.deleteAccountCalls === 0, `never called DELETE /api/account (risky "Delete account" button skipped)`);
+  check(audit.logoutCalls === 0, `never followed the "Sign out" link`);
+  check(!audit.methods.DELETE, "no DELETE requests at the standard safety level");
+  check(!final.log.some((l) => /Delete your account/.test(l)), "the Delete account button was never pressed (its confirm dialog never opened)");
+  check(record.coverage.externalLinks.some((u) => u.startsWith("https://example.org")), "the out-of-scope link was recorded, not followed");
+  check(record.coverage.skippedRisky.some((s) => /delete account/i.test(s)), "the risky control is listed as skipped");
+  const appUrl = await app.eval<string>("location.href");
+  check(appUrl.startsWith(ORIGIN), `the tested tab is still in scope (${appUrl})`);
+
+  // Optional: the extension against a local Netras service with a test licence.
+  await serviceCheck(panel, tabId);
+
+  // Settings screenshot (after the service check it shows plan and usage).
+  await panel.eval(`document.getElementById("tab-settings").click()`);
+  await sleep(500);
+  console.log(`Screenshot: ${await shot(panel, "panel-settings.png")}`);
+}
+
+async function serviceCheck(panel: Page, tabId: number): Promise<void> {
+  const server = join(REPO, "server");
+  if (process.env.E2E_SKIP_SERVICE || !existsSync(join(server, "node_modules")) || !existsSync(join(server, "src", "index.ts"))) {
+    console.log("\nService check skipped (E2E_SKIP_SERVICE set or ../server not installed).");
+    return;
+  }
+  console.log("\nService check: starting a local Netras service with a test licence…");
+  const db = join(mkdtempSync(join(tmpdir(), "netras-svc-")), "netras.db");
+  const port = String(PORT + 300);
+  const env = { DATABASE_PATH: db, PORT: port, HOST: "127.0.0.1", ANTHROPIC_API_KEY: "" };
+  const issued = spawnSync(process.execPath, ["scripts/issue-licence.ts", "E2E client", "trial"], { cwd: server, env: { ...process.env, ...env }, encoding: "utf8" });
+  const key = /key:\s+(\S+)/.exec(issued.stdout ?? "")?.[1];
+  if (!key) {
+    check(false, `issue a test licence (${(issued.stderr || issued.stdout || "").slice(0, 200)})`);
+    return;
+  }
+  await startNode(["src/index.ts"], server, /listening|127\.0\.0\.1:\d+|http:\/\//i, env);
+  const base = `http://127.0.0.1:${port}`;
+  const me = async () => (await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${key}` } })).json();
+  const before = await me();
+  await panel.eval(`chrome.storage.local.set({ settings: { serviceUrl: ${JSON.stringify(base)}, licenceKey: ${JSON.stringify(key)}, offline: false } })`);
+  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore"], minutes: 1, safety: "safe", accounts: [], seed: 1 };
+  const r = await panel.eval<{ ok: boolean; error?: string }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config: cfg, tabId })})`);
+  check(r.ok, "a run with the Netras service starts");
+  const s = await waitDone(panel, tabId, 4 * 60_000);
+  const after = await me();
+  const serviceErrors = s.log.filter((l) => /Netras service .* failed|rate limit/.test(l));
+  console.log(`  usage before ${JSON.stringify(before.usage)}, after ${JSON.stringify(after.usage)}`);
+  check(serviceErrors.length === 0, `decide/judge/report calls were accepted by the service${serviceErrors.length ? ": " + serviceErrors[0] : ""}`);
+  check(after.usage.runsThisMonth === before.usage.runsThisMonth + 1, "the service counted the run (/v1/me runsThisMonth +1)");
+  check(after.usage.actionsThisMonth > before.usage.actionsThisMonth, `the service metered decide/judge calls (actions ${before.usage.actionsThisMonth} → ${after.usage.actionsThisMonth})`);
+  const rec = await latestRecord(panel);
+  check(rec.brain === "netras" && rec.summary.length > 20, "the report summary came from the service brain");
+  // Show the connection in Settings.
+  await panel.eval(`(async () => { document.getElementById("tab-settings").click(); await new Promise((r) => setTimeout(r, 300)); location.reload(); })()`).catch(() => {});
+  await sleep(1500);
+  await panel.eval(`(() => { document.getElementById("tab-settings").click(); document.getElementById("test-connection").click(); })()`);
+  await sleep(2500);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    failures.push(String(e));
+  })
+  .finally(async () => {
+    await browser?.close();
+    for (const c of children) c.kill();
+    console.log(failures.length ? `\nE2E FAILED (${failures.length}):\n - ${failures.join("\n - ")}` : "\nE2E PASSED");
+    process.exit(failures.length ? 1 : 0);
+  });

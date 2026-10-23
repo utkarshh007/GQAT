@@ -1,0 +1,223 @@
+// Background service worker: toolbar toggle, one run per tab, chrome.debugger (CDP) control of the tested tab,
+// keeps runs alive when the panel is closed, stores finished reports.
+import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
+import { normalizeScope, scopeRoot } from "./engine/scope.ts";
+import { Session, type CdpTransport } from "./engine/session.ts";
+import type { BackgroundBroadcast, PanelMessage, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
+import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "./shared/types.ts";
+
+const runs = new Map<number, Session>();
+const finished = new Map<number, RunStatus>();
+let keepAlive: ReturnType<typeof setInterval> | undefined;
+
+function setupPanel(): void {
+  chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+}
+chrome.runtime.onInstalled.addListener(setupPanel);
+chrome.runtime.onStartup.addListener(setupPanel);
+setupPanel();
+
+// A worker restart while a run was active loses the run: record that so the panel can say so.
+void chrome.storage.session
+  .get("activeRuns")
+  .then(async (v) => {
+    const active = (v.activeRuns ?? []) as number[];
+    for (const tabId of active) {
+      if (!runs.has(tabId)) {
+        finished.set(tabId, { state: "done", actions: 0, pages: 0, findings: [], log: ["The run was interrupted because the browser restarted the extension. Start it again."] });
+        chrome.debugger.detach({ tabId }).catch(() => {});
+      }
+    }
+    await chrome.storage.session.set({ activeRuns: [] });
+  })
+  .catch(() => {});
+
+function persistActive(): void {
+  chrome.storage.session.set({ activeRuns: [...runs.keys()] }).catch(() => {});
+  if (runs.size && !keepAlive) {
+    // Extension API calls reset the worker's idle timer; the debugger session also keeps it alive.
+    keepAlive = setInterval(() => void chrome.runtime.getPlatformInfo(), 20_000);
+  } else if (!runs.size && keepAlive) {
+    clearInterval(keepAlive);
+    keepAlive = undefined;
+  }
+}
+
+/** chrome.debugger as a CdpTransport for one tab. */
+function debuggerTransport(tabId: number): CdpTransport {
+  const target = { tabId };
+  const handlers = new Set<(m: string, p: any) => void>();
+  const onEvent = (src: chrome.debugger.Debuggee, method: string, params?: object) => {
+    if (src.tabId !== tabId) return;
+    for (const h of handlers) h(method, params ?? {});
+  };
+  chrome.debugger.onEvent.addListener(onEvent);
+  return {
+    send: <T>(method: string, params?: Record<string, unknown>) => chrome.debugger.sendCommand(target, method, params) as Promise<T>,
+    onEvent(h) {
+      handlers.add(h);
+      return () => handlers.delete(h);
+    },
+    async detach() {
+      chrome.debugger.onEvent.removeListener(onEvent);
+      await chrome.debugger.detach(target).catch(() => {});
+    },
+  };
+}
+
+async function getSettings(): Promise<Settings> {
+  const v = await chrome.storage.local.get("settings");
+  return { ...DEFAULT_SETTINGS, ...(v.settings ?? {}) };
+}
+
+function validConfig(c: RunConfig): string | null {
+  if (!c || !Array.isArray(c.scope) || !normalizeScope(c.scope).length) return "Set at least one valid http(s) origin in the scope.";
+  if (!Array.isArray(c.modes) || !c.modes.length || c.modes.some((m) => !ALL_MODES.includes(m))) return "Choose at least one test mode.";
+  if (!(c.minutes > 0 && c.minutes <= 240)) return "The time budget must be between 1 and 240 minutes.";
+  if (!["safe", "standard", "full"].includes(c.safety)) return "Unknown safety level.";
+  return null;
+}
+
+async function activeTabId(): Promise<number | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return tab?.id;
+}
+
+function broadcast(tabId: number, status: RunStatus): void {
+  const msg: BackgroundBroadcast = { type: "update", status, tabId };
+  chrome.runtime.sendMessage(msg).catch(() => {});
+}
+
+async function start(config: RunConfig, tabId: number): Promise<StartReply> {
+  const bad = validConfig(config);
+  if (bad) return { ok: false, error: bad };
+  if (runs.get(tabId)) return { ok: false, error: "A run is already active in this tab. Stop it first." };
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return { ok: false, error: "The tab to test no longer exists." };
+  const url = tab.url || tab.pendingUrl || "";
+  if (!/^https?:/.test(url) && !/^about:blank/.test(url)) {
+    // The debugger cannot attach to browser pages (chrome://, the Web Store…): open the scope root first.
+    const root = scopeRoot(normalizeScope(config.scope));
+    if (!root) return { ok: false, error: "Set a valid scope." };
+    await chrome.tabs.update(tabId, { url: root });
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  try {
+    await chrome.debugger.attach({ tabId }, "1.3");
+  } catch (e) {
+    return { ok: false, error: `Could not attach to the tab: ${(e as Error).message}` };
+  }
+  const settings = await getSettings();
+  const local = new LocalBrain();
+  let session: Session;
+  const warn = (m: string) => session?.say(m);
+  const brain: Brain = settings.licenceKey && !settings.offline ? new RemoteBrain(settings.serviceUrl, settings.licenceKey, local, warn) : local;
+  session = new Session(config, debuggerTransport(tabId), brain, {
+    onUpdate: (s) => broadcast(tabId, s.status()),
+    onFinish: async (record) => {
+      await saveReport(record);
+    },
+  });
+  runs.set(tabId, session);
+  finished.delete(tabId);
+  persistActive();
+  void session.run().finally(() => {
+    finished.set(tabId, session.status());
+    runs.delete(tabId);
+    persistActive();
+    broadcast(tabId, session.status());
+  });
+  return { ok: true, runId: session.runId };
+}
+
+// ---------- reports ----------
+
+const MAX_REPORTS = 25;
+
+async function saveReport(r: RunRecord): Promise<void> {
+  const counts = Object.fromEntries(SEVERITIES.map((s) => [s, r.stats.bySeverity[s] ?? 0])) as ReportIndexEntry["counts"];
+  const entry: ReportIndexEntry = { id: r.id, startedAt: r.startedAt, endedAt: r.endedAt, scope: r.config.scope, modes: r.config.modes, counts, total: r.findings.length };
+  const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
+  let index = [entry, ...reports.filter((x) => x.id !== r.id)];
+  for (const old of index.slice(MAX_REPORTS)) await chrome.storage.local.remove("report:" + old.id);
+  index = index.slice(0, MAX_REPORTS);
+  let record = r;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await chrome.storage.local.set({ ["report:" + r.id]: record, reports: index });
+      return;
+    } catch {
+      // Storage full: drop the oldest report, then the screenshots of this one.
+      if (index.length > 1) {
+        const old = index.pop()!;
+        await chrome.storage.local.remove("report:" + old.id);
+      } else record = { ...record, findings: record.findings.map(({ screenshot: _s, ...f }) => f) };
+    }
+  }
+}
+
+// ---------- messages ----------
+
+chrome.runtime.onMessage.addListener((msg: PanelMessage, _sender, reply) => {
+  void (async () => {
+    const tabId = msg.tabId ?? (await activeTabId());
+    if (tabId === undefined) return reply({ ok: false, error: "No tab to test." });
+    switch (msg.type) {
+      case "start":
+        return reply(await start(msg.config, tabId));
+      case "stop": {
+        const s = runs.get(tabId);
+        if (s) s.stop("user");
+        return reply({ ok: !!s });
+      }
+      case "status": {
+        const s = runs.get(tabId);
+        return reply(s ? s.status() : (finished.get(tabId) ?? { state: "idle", actions: 0, pages: 0, findings: [], log: [] }));
+      }
+      case "screenshot": {
+        const s = runs.get(tabId);
+        let shot = s?.screenshotOf(msg.findingId);
+        if (!shot) {
+          // A finished run: look in the stored reports.
+          const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
+          for (const e of reports.slice(0, 3)) {
+            const rec = (await chrome.storage.local.get("report:" + e.id))["report:" + e.id] as RunRecord | undefined;
+            shot = rec?.findings.find((f) => f.id === msg.findingId)?.screenshot;
+            if (shot) break;
+          }
+        }
+        return reply({ screenshot: shot ?? null });
+      }
+      default:
+        return reply({ ok: false, error: "unknown message" });
+    }
+  })();
+  return true;
+});
+
+// ---------- tab lifecycle ----------
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  runs.get(tabId)?.stop("tab-closed");
+});
+
+chrome.debugger.onDetach.addListener((src, reason) => {
+  if (src.tabId !== undefined) {
+    const s = runs.get(src.tabId);
+    if (s && !s.stoppedFlag) {
+      s.say(reason === "canceled_by_user" ? "Debugging was cancelled from the browser banner." : `The debugger detached (${reason}).`);
+      s.stop("detached");
+    }
+  }
+});
+
+// New tabs opened by the tested page (target=_blank, window.open) are closed; in-scope ones are queued.
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.openerTabId === undefined || tab.id === undefined) return;
+  const s = runs.get(tab.openerTabId);
+  if (!s || s.stoppedFlag) return;
+  const url = tab.pendingUrl || tab.url || "";
+  s.notePopup(url);
+  chrome.tabs.remove(tab.id).catch(() => {});
+  chrome.tabs.update(tab.openerTabId, { active: true }).catch(() => {});
+});

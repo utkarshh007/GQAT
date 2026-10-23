@@ -1,0 +1,55 @@
+{
+  "found": [
+    {
+      "id": 1,
+      "name": "Button that throws a JS exception (Dashboard > Refresh stats)",
+      "finding": "Uncaught exception: TypeError: Cannot read properties of undefined (reading 'total')"
+    },
+    {
+      "id": 2,
+      "name": "Link to a 404 page (/pricing.html)",
+      "finding": "Broken link: /pricing.html returns 404"
+    },
+    {
+      "id": 3,
+      "name": "API returns 500 on a particular input (/api/search with a quote)",
+      "finding": "API GET /api/search?q returned 500"
+    },
+    {
+      "id": 4,
+      "name": "Form accepts an invalid email (Newsletter)",
+      "finding": "Form \"Newsletter\" accepts invalid email in the field \"Email address\""
+    },
+    {
+      "id": 5,
+      "name": "Form crashes on very long input (Profile > Display name)",
+      "finding": "API POST /api/profile returned 500"
+    },
+    {
+      "id": 6,
+      "name": "Page wider than a phone screen (Gallery promo banner)",
+      "finding": "Page is wider than the screen at tablet size (1220px content in a 768px window): /gallery.html"
+    },
+    {
+      "id": 7,
+      "name": "Image without alt text (Gallery teapot)",
+      "finding": "1 image(s) without alt text: /gallery.html"
+    },
+    {
+      "id": 8,
+      "name": "Unlabelled input (Newsletter > Company)",
+      "finding": "1 form field(s) without a label: /newsletter.html"
+    },
+    {
+      "id": 9,
+      "name": "Button that does nothing (Dashboard > Export CSV)",
+      "finding": "Button \"Export CSV\" does nothing"
+    },
+    {
+      "id": 10,
+      "name": "Slow page > 3 s (/reports.html)",
+      "finding": "Slow page: /reports.html took 3.6 s to load"
+    }
+  ],
+  "missed": []
+}

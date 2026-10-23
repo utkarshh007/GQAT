@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Netras Spider</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon-32.png" width="24" height="24" alt="">
+    <h1>Netras Spider</h1>
+    <span id="state-pill" class="pill pill-idle" role="status" aria-live="polite">Idle</span>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-run" aria-controls="view-run" aria-selected="true">Run</button>
+    <button role="tab" id="tab-live" aria-controls="view-live" aria-selected="false" tabindex="-1">Live <span id="live-count" class="count" hidden></span></button>
+    <button role="tab" id="tab-reports" aria-controls="view-reports" aria-selected="false" tabindex="-1">Reports</button>
+    <button role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
+  </nav>
+
+  <main>
+    <!-- RUN -->
+    <section id="view-run" role="tabpanel" aria-labelledby="tab-run">
+      <form id="run-form" novalidate>
+        <div class="field">
+          <label for="scope">Scope <span class="hint">origins the spider may visit, one per line</span></label>
+          <textarea id="scope" rows="2" spellcheck="false" required></textarea>
+        </div>
+        <div id="prod-warning" class="warning" role="alert" hidden>
+          <strong>This looks like a production site.</strong> The scope has no "test", "staging", "dev", "qa", "uat" or
+          "localhost" in it. The spider presses buttons and fills forms; use a test environment where you can.
+        </div>
+
+        <fieldset class="field">
+          <legend>Test modes</legend>
+          <label class="check"><input type="checkbox" name="mode" value="explore" checked><span><b>Exploratory QA</b><small>Every page and safe control: crashes, errors, dead links, slow pages</small></span></label>
+          <label class="check"><input type="checkbox" name="mode" value="functional" checked><span><b>Functional</b><small>Forms with valid and invalid data; logs in with test accounts</small></span></label>
+          <label class="check"><input type="checkbox" name="mode" value="ui" checked><span><b>UI/UX</b><small>Desktop, tablet, phone: overflow, accessibility, contrast, focus</small></span></label>
+          <label class="check"><input type="checkbox" name="mode" value="monkey"><span><b>Monkey</b><small>Seeded chaos: random input, keys, navigation, resizes</small></span></label>
+          <label class="check"><input type="checkbox" name="mode" value="api"><span><b>Component + API</b><small>Replays recorded API calls with bad input</small></span></label>
+        </fieldset>
+
+        <div class="row">
+          <div class="field">
+            <label for="minutes">Time budget (minutes)</label>
+            <input id="minutes" type="number" min="1" max="240" value="10" required>
+          </div>
+          <div class="field">
+            <label for="seed">Monkey seed</label>
+            <input id="seed" type="number" min="0" max="2147483647">
+          </div>
+        </div>
+
+        <fieldset class="field">
+          <legend>Safety level</legend>
+          <label class="check"><input type="radio" name="safety" value="safe" checked><span><b>Safe</b> (default)<small>Never deletes, pays, sends, orders, signs out or changes security. Read-only API replays.</small></span></label>
+          <label class="check"><input type="radio" name="safety" value="standard"><span><b>Standard</b><small>May submit forms and replay POST/PUT/PATCH. Never DELETE or payments.</small></span></label>
+          <label class="check"><input type="radio" name="safety" value="full"><span><b>Full</b><small>Everything. Only for a dedicated test environment.</small></span></label>
+        </fieldset>
+        <div id="full-confirm" class="field danger" hidden>
+          <label for="full-confirm-input">Type <code id="full-origin"></code> to confirm full access</label>
+          <input id="full-confirm-input" type="text" autocomplete="off" spellcheck="false">
+        </div>
+
+        <fieldset class="field">
+          <legend>Test accounts <span class="hint">optional; passwords stay in this browser</span></legend>
+          <div id="accounts"></div>
+          <button type="button" id="add-account" class="btn btn-ghost">+ Add test account</button>
+        </fieldset>
+
+        <p id="run-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button type="submit" id="start" class="btn btn-primary">Start testing</button>
+          <button type="button" id="stop" class="btn btn-stop" hidden>Stop</button>
+        </div>
+        <p class="hint small">Chrome shows a "started debugging this browser" banner while a run is active. Closing the panel does not stop the run.</p>
+      </form>
+    </section>
+
+    <!-- LIVE -->
+    <section id="view-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+      <div class="stats">
+        <div><span class="k">State</span><span id="s-state" class="v">Idle</span></div>
+        <div><span class="k">Elapsed</span><span id="s-elapsed" class="v">0:00</span></div>
+        <div><span class="k">Actions</span><span id="s-actions" class="v">0</span></div>
+        <div><span class="k">Pages</span><span id="s-pages" class="v">0</span></div>
+        <div class="wide"><span class="k">Current mode</span><span id="s-mode" class="v">–</span></div>
+      </div>
+      <div class="sev-row" aria-label="Findings by severity">
+        <span class="sev sev-critical"><b id="c-critical">0</b> critical</span>
+        <span class="sev sev-major"><b id="c-major">0</b> major</span>
+        <span class="sev sev-minor"><b id="c-minor">0</b> minor</span>
+        <span class="sev sev-info"><b id="c-info">0</b> info</span>
+      </div>
+      <div class="actions live-actions">
+        <button type="button" id="stop-live" class="btn btn-stop" hidden>Stop run</button>
+      </div>
+      <h2>Findings</h2>
+      <div id="findings" class="findings"><p class="empty">No findings yet.</p></div>
+      <h2>Live log</h2>
+      <pre id="log" class="log" tabindex="0" aria-label="Live log" aria-live="off"></pre>
+    </section>
+
+    <!-- REPORTS -->
+    <section id="view-reports" role="tabpanel" aria-labelledby="tab-reports" hidden>
+      <div id="reports" class="reports"><p class="empty">No reports yet. Finished runs appear here.</p></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <form id="settings-form" novalidate>
+        <div class="field">
+          <label for="service-url">Netras service URL</label>
+          <input id="service-url" type="url" spellcheck="false" placeholder="https://api.netras.example">
+        </div>
+        <div class="field">
+          <label for="licence">Licence key</label>
+          <div class="inline">
+            <input id="licence" type="password" autocomplete="off" spellcheck="false" placeholder="ns_live_…">
+            <button type="button" id="show-licence" class="btn btn-ghost" aria-pressed="false">Show</button>
+          </div>
+          <p class="hint small">Stored only in this browser (chrome.storage.local). Sent only to the service URL above.</p>
+        </div>
+        <label class="check"><input type="checkbox" id="offline"><span><b>Offline mode</b><small>Use the built-in rule brain and never contact the service. Used automatically when no licence key is set.</small></span></label>
+        <div class="actions">
+          <button type="submit" class="btn btn-primary">Save</button>
+          <button type="button" id="test-connection" class="btn btn-ghost">Test connection</button>
+        </div>
+        <p id="settings-msg" class="msg" role="status" aria-live="polite"></p>
+        <div id="me" class="me" hidden></div>
+      </form>
+    </section>
+  </main>
+  <template id="account-tpl">
+    <div class="account">
+      <input class="a-role" type="text" placeholder="Role (e.g. admin)" aria-label="Role">
+      <input class="a-login" type="url" placeholder="Login page URL" aria-label="Login page URL">
+      <input class="a-user" type="text" placeholder="Username or email" aria-label="Username" autocomplete="off">
+      <input class="a-pass" type="password" placeholder="Password" aria-label="Password" autocomplete="new-password">
+      <button type="button" class="btn btn-ghost a-remove" aria-label="Remove this account">Remove</button>
+    </div>
+  </template>
+  <script src="panel.js"></script>
+</body>
+</html>

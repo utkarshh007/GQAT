@@ -1,0 +1,415 @@
+// Side panel UI: configure and start a run, watch it live, download past reports, settings.
+import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
+import { buildHtmlReport, buildJsonReport, modeName } from "../engine/report.ts";
+import { isProductionLike, normalizeScope, parseScopeEntry, permissionPatterns } from "../engine/scope.ts";
+import type { Account, BackgroundBroadcast, Mode, PanelMessage, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
+import { DEFAULT_SETTINGS, SEVERITIES } from "../shared/types.ts";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+let tabId: number | undefined;
+let tabOrigin = "";
+let status: RunStatus = { state: "idle", actions: 0, pages: 0, findings: [], log: [] };
+const openFindings = new Set<string>();
+const shots = new Map<string, string>();
+
+function send<T>(msg: PanelMessage): Promise<T> {
+  return chrome.runtime.sendMessage(msg) as Promise<T>;
+}
+
+// ---------- tabs ----------
+
+const TABS = ["run", "live", "reports", "settings"] as const;
+type TabName = (typeof TABS)[number];
+function showTab(name: TabName, focus = false): void {
+  for (const t of TABS) {
+    const btn = $(`tab-${t}`);
+    const on = t === name;
+    btn.setAttribute("aria-selected", String(on));
+    btn.tabIndex = on ? 0 : -1;
+    $(`view-${t}`).hidden = !on;
+    if (on && focus) btn.focus();
+  }
+  if (name === "reports") void renderReports();
+}
+for (const t of TABS) $(`tab-${t}`).addEventListener("click", () => showTab(t));
+document.querySelector(".tabs")!.addEventListener("keydown", (e) => {
+  const ke = e as KeyboardEvent;
+  const cur = TABS.findIndex((t) => $(`tab-${t}`).getAttribute("aria-selected") === "true");
+  if (ke.key === "ArrowRight") showTab(TABS[(cur + 1) % TABS.length]!, true);
+  else if (ke.key === "ArrowLeft") showTab(TABS[(cur + TABS.length - 1) % TABS.length]!, true);
+});
+
+// ---------- run form ----------
+
+function addAccount(a?: Partial<Account>): void {
+  const tpl = $("account-tpl") as HTMLTemplateElement;
+  const node = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
+  (node.querySelector(".a-role") as HTMLInputElement).value = a?.role ?? "";
+  (node.querySelector(".a-login") as HTMLInputElement).value = a?.loginUrl ?? (tabOrigin ? tabOrigin + "/login" : "");
+  (node.querySelector(".a-user") as HTMLInputElement).value = a?.username ?? "";
+  (node.querySelector(".a-pass") as HTMLInputElement).value = a?.password ?? "";
+  node.querySelector(".a-remove")!.addEventListener("click", () => node.remove());
+  $("accounts").appendChild(node);
+}
+$("add-account").addEventListener("click", () => addAccount());
+
+function readConfig(): RunConfig {
+  const scope = normalizeScope(($("scope") as HTMLTextAreaElement).value.split(/[\n,]+/));
+  const modes = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="mode"]:checked')).map((i) => i.value as Mode);
+  const safety = (document.querySelector<HTMLInputElement>('input[name="safety"]:checked')?.value ?? "safe") as SafetyLevel;
+  const accounts: Account[] = Array.from(document.querySelectorAll(".account"))
+    .map((n) => ({
+      role: (n.querySelector(".a-role") as HTMLInputElement).value.trim() || "user",
+      loginUrl: (n.querySelector(".a-login") as HTMLInputElement).value.trim(),
+      username: (n.querySelector(".a-user") as HTMLInputElement).value.trim(),
+      password: (n.querySelector(".a-pass") as HTMLInputElement).value,
+    }))
+    .filter((a) => a.username && a.loginUrl);
+  const seedRaw = ($("seed") as HTMLInputElement).value;
+  return {
+    scope,
+    modes,
+    minutes: Number(($("minutes") as HTMLInputElement).value) || 10,
+    safety,
+    accounts,
+    seed: seedRaw ? Number(seedRaw) : Math.floor(Math.random() * 1e6),
+  };
+}
+
+function refreshWarnings(): void {
+  const scope = normalizeScope(($("scope") as HTMLTextAreaElement).value.split(/[\n,]+/));
+  $("prod-warning").hidden = !isProductionLike(scope);
+  const safety = document.querySelector<HTMLInputElement>('input[name="safety"]:checked')?.value;
+  $("full-confirm").hidden = safety !== "full";
+  $("full-origin").textContent = scope[0] ?? "(scope)";
+}
+$("scope").addEventListener("input", refreshWarnings);
+document.querySelectorAll('input[name="safety"]').forEach((r) => r.addEventListener("change", refreshWarnings));
+
+function runError(msg: string): void {
+  const el = $("run-error");
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+
+$("run-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  runError("");
+  const cfg = readConfig();
+  if (!cfg.scope.length) return runError("Enter at least one valid origin, for example https://staging.example.com.");
+  if (!cfg.modes.length) return runError("Choose at least one test mode.");
+  if (cfg.minutes < 1 || cfg.minutes > 240) return runError("The time budget must be between 1 and 240 minutes.");
+  if (cfg.safety === "full" && ($("full-confirm-input") as HTMLInputElement).value.trim() !== cfg.scope[0]) {
+    return runError(`Type ${cfg.scope[0]} exactly to confirm the full safety level.`);
+  }
+  for (const a of cfg.accounts) if (!parseScopeEntry(a.loginUrl)) return runError(`The login URL for "${a.role}" is not a valid URL.`);
+  // Host access for the scope only, asked at the moment of use (this handler runs in the click's user gesture).
+  try {
+    const granted = await chrome.permissions.request({ origins: permissionPatterns(cfg.scope) });
+    if (!granted) return runError("Netras Spider needs permission for the scope's sites to test them.");
+  } catch (err) {
+    return runError(`Permission request failed: ${(err as Error).message}`);
+  }
+  await saveLastConfig(cfg);
+  const r = await send<StartReply>({ type: "start", config: cfg, tabId });
+  if (!r.ok) return runError(r.error);
+  openFindings.clear();
+  shots.clear();
+  showTab("live");
+  await pollStatus();
+});
+
+async function stopRun(): Promise<void> {
+  await send({ type: "stop", tabId });
+  await pollStatus();
+}
+$("stop").addEventListener("click", stopRun);
+$("stop-live").addEventListener("click", stopRun);
+
+async function saveLastConfig(cfg: RunConfig): Promise<void> {
+  // Passwords are kept for convenience only in this browser's extension storage, never in reports.
+  await chrome.storage.local.set({ lastConfig: { ...cfg, scope: cfg.scope } });
+}
+
+async function loadLastConfig(): Promise<void> {
+  const { lastConfig } = (await chrome.storage.local.get("lastConfig")) as { lastConfig?: RunConfig };
+  const sameSite = lastConfig && tabOrigin && lastConfig.scope.some((s) => s.includes(new URL(tabOrigin).host));
+  ($("scope") as HTMLTextAreaElement).value = sameSite ? lastConfig!.scope.join("\n") : tabOrigin;
+  ($("seed") as HTMLInputElement).value = String(lastConfig?.seed ?? Math.floor(Math.random() * 1e6));
+  if (lastConfig) {
+    document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((i) => (i.checked = lastConfig.modes.includes(i.value as Mode)));
+    ($("minutes") as HTMLInputElement).value = String(lastConfig.minutes);
+    const s = document.querySelector<HTMLInputElement>(`input[name="safety"][value="${lastConfig.safety === "full" ? "safe" : lastConfig.safety}"]`);
+    if (s) s.checked = true;
+    if (sameSite) for (const a of lastConfig.accounts) addAccount(a);
+  }
+  refreshWarnings();
+}
+
+// ---------- live ----------
+
+function fmtElapsed(): string {
+  if (!status.startedAt) return "0:00";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(status.startedAt)) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+let lastElapsed = "";
+
+function renderStatus(): void {
+  const st = status.state;
+  const pill = $("state-pill");
+  pill.textContent = st === "running" ? "Running" : st === "stopping" ? "Stopping" : st === "done" ? "Finished" : "Idle";
+  pill.className = `pill pill-${st}`;
+  $("s-state").textContent = pill.textContent;
+  if (st === "running" || st === "stopping") lastElapsed = fmtElapsed();
+  $("s-elapsed").textContent = st === "idle" ? "0:00" : lastElapsed || "–";
+  $("s-actions").textContent = String(status.actions);
+  $("s-pages").textContent = String(status.pages);
+  $("s-mode").textContent = status.currentMode ? modeName(status.currentMode) : "–";
+  for (const s of SEVERITIES) $(`c-${s}`).textContent = String(status.findings.filter((f) => f.severity === s).length);
+  const running = st === "running" || st === "stopping";
+  $("start").hidden = running;
+  $("stop").hidden = !running;
+  $("stop-live").hidden = !running;
+  const lc = $("live-count");
+  lc.hidden = !status.findings.length;
+  lc.textContent = String(status.findings.length);
+  const log = $("log");
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.textContent = status.log.join("\n");
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  renderFindings();
+}
+
+function renderFindings(): void {
+  const box = $("findings");
+  if (!status.findings.length) {
+    box.innerHTML = '<p class="empty">No findings yet.</p>';
+    return;
+  }
+  const html = status.findings
+    .map((f) => {
+      const shot = shots.get(f.id);
+      return `<details class="${f.severity}" data-id="${esc(f.id)}"${openFindings.has(f.id) ? " open" : ""}>
+  <summary><span class="badge badge-${f.severity}">${f.severity}</span><span class="t">${esc(f.title)}</span><span class="m">${esc(modeName(f.mode))}</span></summary>
+  <div class="body">
+    <p>${esc(f.detail)}</p>
+    <p class="url">${esc(f.url)}</p>
+    <b>Steps to reproduce</b>
+    <ol>${f.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+    ${shot ? `<img alt="Screenshot for: ${esc(f.title)}" src="${shot}">` : f.screenshot ? `<button type="button" class="btn btn-ghost btn-small show-shot">Show screenshot</button>` : ""}
+  </div>
+</details>`;
+    })
+    .join("");
+  if (box.dataset.html !== html) {
+    box.innerHTML = html;
+    box.dataset.html = html;
+  }
+}
+
+$("findings").addEventListener("toggle", (e) => {
+  const d = e.target as HTMLDetailsElement;
+  if (d.open) openFindings.add(d.dataset.id!);
+  else openFindings.delete(d.dataset.id!);
+}, true);
+$("findings").addEventListener("click", async (e) => {
+  const btn = (e.target as HTMLElement).closest(".show-shot");
+  if (!btn) return;
+  const id = (btn.closest("details") as HTMLElement).dataset.id!;
+  const f = status.findings.find((x) => x.id === id);
+  if (f?.screenshot?.startsWith("data:")) shots.set(id, f.screenshot);
+  else {
+    const r = await send<{ screenshot: string | null }>({ type: "screenshot", tabId, findingId: id });
+    if (r.screenshot) shots.set(id, r.screenshot);
+  }
+  renderFindings();
+});
+
+async function pollStatus(): Promise<void> {
+  try {
+    status = await send<RunStatus>({ type: "status", tabId });
+    renderStatus();
+  } catch {
+    /* background starting */
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg: BackgroundBroadcast) => {
+  if (msg?.type === "update" && msg.tabId === tabId) {
+    const wasRunning = status.state === "running" || status.state === "stopping";
+    status = msg.status;
+    renderStatus();
+    if (wasRunning && status.state === "done") void renderReports();
+  }
+});
+setInterval(() => {
+  if (status.state === "running" || status.state === "stopping") $("s-elapsed").textContent = fmtElapsed();
+}, 1000);
+
+// ---------- reports ----------
+
+async function getRecord(id: string): Promise<RunRecord | undefined> {
+  return (await chrome.storage.local.get("report:" + id))["report:" + id] as RunRecord | undefined;
+}
+
+function download(name: string, type: string, content: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+async function renderReports(): Promise<void> {
+  const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
+  const box = $("reports");
+  if (!reports.length) {
+    box.innerHTML = '<p class="empty">No reports yet. Finished runs appear here.</p>';
+    return;
+  }
+  box.innerHTML = reports
+    .map(
+      (r) => `<div class="report" data-id="${esc(r.id)}">
+  <div class="when">${esc(new Date(r.startedAt).toLocaleString())}</div>
+  <div class="scope">${esc(r.scope.join(", "))} · ${r.modes.map((m) => esc(modeName(m))).join(", ")}</div>
+  <div class="counts">${SEVERITIES.map((s) => `<span><b class="badge-${s}">${r.counts[s]}</b> ${s}</span>`).join("")}</div>
+  <div class="actions"><button type="button" class="btn btn-ghost btn-small" data-act="html">Download HTML</button><button type="button" class="btn btn-ghost btn-small" data-act="json">Download JSON</button><button type="button" class="btn btn-ghost btn-small" data-act="delete" aria-label="Delete report from ${esc(new Date(r.startedAt).toLocaleString())}">Delete</button></div>
+</div>`,
+    )
+    .join("");
+}
+
+$("reports").addEventListener("click", async (e) => {
+  const btn = (e.target as HTMLElement).closest("button[data-act]") as HTMLButtonElement | null;
+  if (!btn) return;
+  const id = (btn.closest(".report") as HTMLElement).dataset.id!;
+  const act = btn.dataset.act;
+  const stamp = id.replace(/^run-/, "");
+  if (act === "delete") {
+    if (!confirm("Delete this report? This cannot be undone.")) return;
+    const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
+    await chrome.storage.local.set({ reports: reports.filter((r) => r.id !== id) });
+    await chrome.storage.local.remove("report:" + id);
+    return renderReports();
+  }
+  const rec = await getRecord(id);
+  if (!rec) return;
+  if (act === "html") download(`netras-spider-${stamp}.html`, "text/html", buildHtmlReport(rec));
+  else download(`netras-spider-${stamp}.json`, "application/json", buildJsonReport(rec));
+});
+
+// ---------- settings ----------
+
+async function loadSettings(): Promise<Settings> {
+  const v = await chrome.storage.local.get("settings");
+  const s: Settings = { ...DEFAULT_SETTINGS, ...(v.settings ?? {}) };
+  ($("service-url") as HTMLInputElement).value = s.serviceUrl;
+  ($("licence") as HTMLInputElement).value = s.licenceKey;
+  ($("offline") as HTMLInputElement).checked = s.offline;
+  return s;
+}
+
+function readSettings(): Settings {
+  return {
+    serviceUrl: ($("service-url") as HTMLInputElement).value.trim() || DEFAULT_SETTINGS.serviceUrl,
+    licenceKey: ($("licence") as HTMLInputElement).value.trim(),
+    offline: ($("offline") as HTMLInputElement).checked,
+  };
+}
+
+function settingsMsg(text: string, kind: "ok" | "bad" | "" = ""): void {
+  const m = $("settings-msg");
+  m.textContent = text;
+  m.className = `msg ${kind}`;
+}
+
+$("settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const s = readSettings();
+  try {
+    new URL(s.serviceUrl);
+  } catch {
+    return settingsMsg("The service URL is not a valid URL.", "bad");
+  }
+  await chrome.storage.local.set({ settings: s });
+  settingsMsg(s.offline || !s.licenceKey ? "Saved. Runs use the built-in rule brain (offline)." : "Saved. Runs use the Netras service.", "ok");
+});
+
+$("show-licence").addEventListener("click", () => {
+  const i = $("licence") as HTMLInputElement;
+  const show = i.type === "password";
+  i.type = show ? "text" : "password";
+  $("show-licence").textContent = show ? "Hide" : "Show";
+  $("show-licence").setAttribute("aria-pressed", String(show));
+});
+
+$("test-connection").addEventListener("click", async () => {
+  const s = readSettings();
+  const me = $("me");
+  me.hidden = true;
+  if (!s.licenceKey) return settingsMsg("Enter a licence key first. Without one the spider runs offline.", "bad");
+  let origin: string;
+  try {
+    origin = new URL(s.serviceUrl).origin;
+  } catch {
+    return settingsMsg("The service URL is not a valid URL.", "bad");
+  }
+  // Host access for the service is optional (it answers with CORS headers), so do not wait on the prompt.
+  chrome.permissions.request({ origins: [origin + "/*"] }).catch(() => {});
+  settingsMsg("Connecting…");
+  try {
+    const health = await serviceRequest<{ ok: boolean; version?: string; brain?: string }>(s.serviceUrl, "", "/health", "GET").catch(() => null);
+    const r = await getMe(s.serviceUrl, s.licenceKey);
+    settingsMsg("Connected.", "ok");
+    const limits = Object.entries(r.limits ?? {})
+      .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+      .join(", ");
+    me.innerHTML = `<dl><dt>Client</dt><dd>${esc(r.client)}</dd><dt>Plan</dt><dd>${esc(r.plan)}</dd>${r.month ? `<dt>Month</dt><dd>${esc(r.month)}</dd>` : ""}<dt>Runs this month</dt><dd>${r.usage.runsThisMonth}</dd><dt>Actions this month</dt><dd>${r.usage.actionsThisMonth}</dd><dt>Limits</dt><dd>${esc(limits || "–")}</dd>${health ? `<dt>Service</dt><dd>${esc(`${health.version ?? ""} (${health.brain === "claude" ? "AI brain" : "rule brain"})`)}</dd>` : ""}</dl>`;
+    me.hidden = false;
+  } catch (err) {
+    settingsMsg(explainServiceError(err), "bad");
+  }
+});
+
+// ---------- init ----------
+
+async function bindTab(): Promise<void> {
+  const fromQuery = Number(new URLSearchParams(location.search).get("tabId"));
+  let tab: chrome.tabs.Tab | undefined;
+  if (fromQuery) tab = await chrome.tabs.get(fromQuery).catch(() => undefined);
+  if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tabId = tab?.id;
+  try {
+    const u = new URL(tab?.url ?? "");
+    tabOrigin = /^https?:$/.test(u.protocol) ? u.origin : "";
+  } catch {
+    tabOrigin = "";
+  }
+}
+
+async function init(): Promise<void> {
+  await bindTab();
+  await loadSettings();
+  await loadLastConfig();
+  await pollStatus();
+  if (status.state === "running" || status.state === "stopping" || status.findings.length) showTab("live");
+  // Follow the active tab when the panel is the browser's side panel (not when bound by ?tabId=).
+  if (!new URLSearchParams(location.search).get("tabId")) {
+    chrome.tabs.onActivated.addListener(async () => {
+      await bindTab();
+      await pollStatus();
+      if (status.state === "idle") {
+        ($("scope") as HTMLTextAreaElement).value = tabOrigin;
+        refreshWarnings();
+      }
+    });
+  }
+}
+void init();
+

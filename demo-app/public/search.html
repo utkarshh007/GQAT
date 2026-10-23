@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Search · Acme Shop</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><nav aria-label="Main"><span class="brand">Acme Shop</span><a href="/">Home</a><a href="/dashboard.html">Dashboard</a><a href="/newsletter.html">Newsletter</a><a href="/profile.html">Profile</a><a href="/gallery.html">Gallery</a><a href="/search.html">Search</a><a href="/reports.html">Reports</a><a href="/pricing.html">Pricing</a><a href="/login.html">Sign in</a></nav></header>
+<main>
+<h1>Search products</h1>
+<form id="search" role="search">
+  <label for="q">Search products</label>
+  <input id="q" name="q" type="search">
+  <button type="submit">Search</button>
+</form>
+<div id="results" class="card" aria-live="polite"></div>
+</main>
+<footer>&copy; Acme Shop demo. <a href="https://example.org/">Acme on the web</a> · <a href="/logout">Sign out</a></footer>
+<script>
+async function run(q) {
+  const out = document.getElementById("results");
+  // DEFECT 3 lives in the API: /api/search answers 500 when the query contains a quote.
+  const r = await fetch("/api/search?q=" + encodeURIComponent(q));
+  if (!r.ok) { out.textContent = "Search failed."; return; }
+  const data = await r.json();
+  out.innerHTML = data.results.length ? "<ul>" + data.results.map((x) => "<li>" + x.replace(/</g, "&lt;") + "</li>").join("") + "</ul>" : "No products match.";
+}
+document.getElementById("search").addEventListener("submit", (e) => { e.preventDefault(); run(document.getElementById("q").value); });
+run("mug");
+</script>
+</body>
+</html>

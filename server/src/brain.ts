@@ -108,8 +108,33 @@ export function checkAction(action: Action, req: DecideRequest): string | null {
 
 type PastAction = { action?: Action; url?: string };
 
+// A described action ("click c4 “Pricing”", "type c7 …", "navigate https://…", "submit f2") read back as an Action,
+// so the rule brain knows what was already tried. Anything else is kept only for its URL.
+function parseDescribed(text: string): Action | undefined {
+  const m = text.trim().match(/^(click|type|select|navigate|submit)\s+(\S+)/i);
+  const verb = m?.[1];
+  const arg = m?.[2];
+  if (!verb || !arg) return undefined;
+  switch (verb.toLowerCase()) {
+    case "click":
+      return { kind: "click", target: arg };
+    case "type":
+      return { kind: "type", target: arg, text: "" };
+    case "select":
+      return { kind: "select", target: arg, value: "" };
+    case "navigate":
+      return { kind: "navigate", url: arg };
+    case "submit":
+      return { kind: "submit", formId: arg };
+  }
+  return undefined;
+}
+
 function pastActions(history: ActionSummary[]): PastAction[] {
-  return history.map((h) => (typeof h === "string" ? {} : { action: h.action, url: h.url }));
+  return history.map((h) => {
+    if (typeof h === "string") return { action: parseDescribed(h) };
+    return { action: typeof h.action === "string" ? parseDescribed(h.action) : h.action, url: h.url };
+  });
 }
 
 function normaliseUrl(u: string, base: string): string {

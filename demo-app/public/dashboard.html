@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dashboard · Acme Shop</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><nav aria-label="Main"><span class="brand">Acme Shop</span><a href="/">Home</a><a href="/dashboard.html">Dashboard</a><a href="/newsletter.html">Newsletter</a><a href="/profile.html">Profile</a><a href="/gallery.html">Gallery</a><a href="/search.html">Search</a><a href="/reports.html">Reports</a><a href="/pricing.html">Pricing</a><a href="/login.html">Sign in</a></nav></header>
+<main>
+<h1>Dashboard</h1>
+<div class="stats"><div><h2>Orders</h2><p id="orders">–</p></div><div><h2>Revenue</h2><p id="revenue">–</p></div><div><h2>Customers</h2><p id="customers">–</p></div></div>
+<button type="button" id="refresh">Refresh stats</button>
+<button type="button" id="export" class="secondary">Export CSV</button>
+<button type="button" id="details" class="secondary">Show details</button>
+<div id="details-box" class="card hidden"><p>Stats are updated every hour.</p></div>
+</main>
+<footer>&copy; Acme Shop demo. <a href="https://example.org/">Acme on the web</a> · <a href="/logout">Sign out</a></footer>
+<script>
+fetch("/api/stats").then((r) => r.json()).then((s) => {
+  document.getElementById("orders").textContent = s.orders;
+  document.getElementById("revenue").textContent = "$" + s.revenue;
+  document.getElementById("customers").textContent = s.customers;
+});
+// DEFECT 1: statsCache is never set, so this throws a TypeError.
+document.getElementById("refresh").addEventListener("click", () => {
+  const s = window.statsCache;
+  document.getElementById("orders").textContent = s.total.toLocaleString();
+});
+// DEFECT 9: the "Export CSV" button has no handler at all, so it does nothing.
+document.getElementById("details").addEventListener("click", () => document.getElementById("details-box").classList.toggle("hidden"));
+</script>
+</body>
+</html>

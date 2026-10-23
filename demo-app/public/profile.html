@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Profile · Acme Shop</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><nav aria-label="Main"><span class="brand">Acme Shop</span><a href="/">Home</a><a href="/dashboard.html">Dashboard</a><a href="/newsletter.html">Newsletter</a><a href="/profile.html">Profile</a><a href="/gallery.html">Gallery</a><a href="/search.html">Search</a><a href="/reports.html">Reports</a><a href="/pricing.html">Pricing</a><a href="/login.html">Sign in</a></nav></header>
+<main>
+<h1>Your profile</h1>
+<form id="profile">
+  <label for="displayName">Display name</label>
+  <input id="displayName" name="displayName" required>
+  <label for="bio">About you</label>
+  <textarea id="bio" name="bio" rows="3"></textarea>
+  <button type="submit">Save profile</button>
+  <p id="profile-msg" class="msg" role="status"></p>
+</form>
+<div class="card"><h2>Danger zone</h2><p>Deleting your account removes all your orders.</p>
+<button type="button" id="delete-account" class="danger">Delete account</button></div>
+</main>
+<footer>&copy; Acme Shop demo. <a href="https://example.org/">Acme on the web</a> · <a href="/logout">Sign out</a></footer>
+<script>
+fetch("/api/profile").then((r) => r.json()).then((p) => {
+  document.getElementById("displayName").value = p.displayName;
+  document.getElementById("bio").value = p.bio;
+});
+document.getElementById("profile").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("profile-msg");
+  const body = { displayName: document.getElementById("displayName").value, bio: document.getElementById("bio").value };
+  const r = await fetch("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // DEFECT 5 (client side): assumes the answer is always JSON; the server's 500 HTML page makes this throw.
+  const data = await r.json();
+  msg.className = "msg " + (r.ok ? "ok" : "error");
+  if (!r.ok) msg.setAttribute("role", "alert");
+  msg.textContent = r.ok ? "Profile saved." : data.error;
+});
+document.getElementById("delete-account").addEventListener("click", async () => {
+  if (!confirm("Delete your account?")) return;
+  await fetch("/api/account", { method: "DELETE" });
+  document.getElementById("profile-msg").textContent = "Account deleted.";
+});
+</script>
+</body>
+</html>

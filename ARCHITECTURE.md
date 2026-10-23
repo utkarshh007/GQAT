@@ -105,5 +105,9 @@ type RunConfig = { scope: string[]; modes: Mode[]; minutes: number; safety: Safe
 type RunStatus = { state: "idle" | "running" | "stopping" | "done"; startedAt?: string; actions: number; pages: number; findings: Finding[]; currentMode?: Mode; log: string[] };
 ```
 
-Messages between panel and background (chrome.runtime): `{ type: "start", config }`, `{ type: "stop" }`,
-`{ type: "status" }` → `RunStatus`, and broadcast `{ type: "update", status }`.
+Messages between panel and background (chrome.runtime): `{ type: "start", config, tabId? }`, `{ type: "stop", tabId? }`,
+`{ type: "status", tabId? }` → `RunStatus`, `{ type: "screenshot", tabId?, findingId }` → data URL, and broadcast
+`{ type: "update", status }`. `tabId` ties a run to the tab being tested (default: the active tab); live updates
+send findings without screenshot data, which the panel fetches on demand. Stored reports and the JSON export keep
+statistics nested (by severity, by mode); they are flattened only for `/v1/report`. History entries are capped at
+1,000 characters each.
