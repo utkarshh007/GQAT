@@ -34,7 +34,8 @@ Requires Chrome 116 or later.
    - **Time budget** in minutes, and the **monkey seed** (the same seed replays the same chaos).
    - **Safety level** (see Safety).
    - **Test accounts** (optional): role, login page URL, username and password. Functional mode signs in with each
-     and repeats its tests as that role.
+     and repeats its tests as that role. Security mode signs in with the first account (and again before its deeper
+     tests), so it tests the pages behind the login; without an account it only sees public pages, and says so.
    - **Start testing**. Chrome asks once for access to the scope's sites (only those), then shows its standard
      "started debugging this browser" banner while the run is active.
 3. **Live** tab: state, elapsed time, actions, pages, current mode, counts by severity, the live log and the findings
@@ -117,7 +118,10 @@ Always on, whatever the brain suggests:
     requests are blocked too.
   - **Standard**: may submit forms and replay POST/PUT/PATCH; never DELETE, never payment-like endpoints, never sign
     out or change security settings.
-  - **Full**: everything, for a dedicated test environment. You must type the scope's origin to confirm.
+  - **Full**: everything, for a dedicated test environment. You must type the scope's origin to confirm. Security
+    mode also looks wider at Full: up to 40 pages and 4× as many discovered parameters per test.
+- At every level the crawler never follows sign-out links, so a signed-in run stays signed in.
+- The report's appendix includes the run log: what was tested, skipped or not finished, and why.
 - `confirm()` dialogs are dismissed (except at Full); new tabs the page opens are closed.
 - The panel warns when the scope looks like production (no "test", "staging", "dev", "qa", "uat", "localhost"…).
 - **Passwords** are only typed into the login page of a configured test account, never anywhere else, never into

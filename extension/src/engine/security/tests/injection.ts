@@ -66,7 +66,7 @@ function isInScope(ctx: SecCtx, url: string): boolean {
 async function candidates(ctx: SecCtx, kind: string, limit = 8): Promise<Cand[]> {
   const lab = (await labManifest(ctx))[kind] ?? [];
   if (lab.length) return lab.slice(0, limit);
-  return ctx.paramTargets(limit).map((t) => ({ url: t.url, param: t.param }));
+  return ctx.paramTargets(ctx.targetLimit(limit)).map((t) => ({ url: t.url, param: t.param }));
 }
 
 function origValue(url: string, param: string): string {

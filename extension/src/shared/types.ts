@@ -193,6 +193,8 @@ export type RunRecord = {
   coverage: { pages: string[]; endpoints: string[]; externalLinks: string[]; skippedRisky: string[]; buttons?: ButtonResult[] };
   checks?: CheckResult[]; // the 16 checks and their outcome, in CHECKS order
   findings: Finding[];
+  /** The run's log lines (what was tested, skipped or not finished); absent on older records. */
+  log?: string[];
   stoppedBy: "user" | "time" | "tab-closed" | "detached" | "error" | "complete";
 };
 

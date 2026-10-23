@@ -186,3 +186,10 @@ test("JSON export round-trips and holds no passwords", () => {
   assert.equal(j.config.accounts[0].password, undefined);
   assert.equal(escapeHtml(`<a href="x">'&'</a>`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
 });
+
+test("the HTML report shows the run log as an escaped appendix, and omits it when absent", () => {
+  const html = buildHtmlReport({ ...newRecord(), log: ["10:00 Security: <b>3</b> form(s) tested"] });
+  assert.match(html, /id="app-log"/);
+  assert.match(html, /&lt;b&gt;3&lt;\/b&gt; form\(s\) tested/);
+  assert.doesNotMatch(buildHtmlReport(newRecord()), /id="app-log"/);
+});

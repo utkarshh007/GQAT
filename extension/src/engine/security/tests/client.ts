@@ -6,10 +6,11 @@
 // agent's file for the lab-manifest rationale and ARCHITECTURE.md "v1.2: WSTG deep-security tests".
 import type { SecCtx } from "../context.ts";
 import type { SecTest } from "../registry.ts";
-import { withParam } from "../../probes.ts";
+import { withHashParam, withParam } from "../../probes.ts";
 import { benignHtmlMarker, clientRedirectFlow, cssMarkerInjection, domXssFlow, insecureMessaging, insecureWebSockets, resourceFlow } from "../clienthelpers.ts";
 
-type Lab = { url: string; param?: string };
+/** `hash`: the param lives in a single-page app's hash route ("#/search?q="), so it is set there. */
+type Lab = { url: string; param?: string; hash?: boolean };
 
 /** The demo "lab manifest" for the client-side area: a conventional in-scope JSON file listing planted pages by
  * technique (traps first). On a real site it 404s and each test falls back to discovered pages/params, so there are no
@@ -47,7 +48,12 @@ function sameOrigin(url: string, origin: string): boolean {
 async function pages(ctx: SecCtx, kind: string, limit = 6): Promise<Lab[]> {
   const lab = (await labManifest(ctx))[kind] ?? [];
   if (lab.length) return lab.slice(0, limit);
-  return ctx.paramTargets(limit).map((t) => ({ url: t.url, param: t.param }));
+  return ctx.paramTargets(ctx.targetLimit(limit)).map((t) => ({ url: t.url, param: t.param }));
+}
+
+/** The URL with the candidate's param set, in the query or in the hash route. */
+function setParam(c: Lab, value: string): string {
+  return c.hash ? withHashParam(c.url, c.param!, value) : withParam(c.url, c.param!, value);
 }
 function rid(): string {
   return Math.random().toString(36).slice(2, 8);
@@ -64,11 +70,12 @@ const htmlInjection: SecTest = {
   area: "client-side",
   needs: "safe",
   async run(ctx, until) {
-    for (const c of await pages(ctx, "html")) {
+    const hashed: Lab[] = ctx.hashTargets(ctx.targetLimit(4)).map((t) => ({ url: t.url, param: t.param, hash: true }));
+    for (const c of [...(await pages(ctx, "html")), ...hashed]) {
       if (ctx.out(until) || !c.param) return;
       ctx.check();
       const id = rid();
-      const navUrl = withParam(c.url, c.param, benignHtmlMarker(id));
+      const navUrl = setParam(c, benignHtmlMarker(id));
       if (!(await ctx.showInTab(navUrl))) continue;
       const tag = await ctx.call((mid: string) => {
         const el = document.querySelector(`[data-nsp="${mid}"]`);

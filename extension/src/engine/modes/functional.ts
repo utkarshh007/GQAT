@@ -176,7 +176,7 @@ async function fill(s: Session, form: RawForm, attempt: Attempt): Promise<void> 
 }
 
 /** Signs in with a configured test account. The password is typed only into that account's login page. */
-async function login(s: Session, acct: Account): Promise<boolean> {
+export async function login(s: Session, acct: Account): Promise<boolean> {
   if (!acct.loginUrl || !inScope(acct.loginUrl, s.cfg.scope)) {
     s.say(`Test account "${acct.role}": login URL ${acct.loginUrl || "(none)"} is outside the scope; skipped.`);
     return false;

@@ -4,7 +4,7 @@
 import type { Account, Severity } from "../../shared/types.ts";
 import type { PageSnap } from "../pagesnap.ts";
 import { AUDIT_SNAPSHOT } from "../pagesnap.ts";
-import { JWT_VALUE, paramNames, REDIRECT_PARAM, STORAGE_KEY, withParam } from "../probes.ts";
+import { hashParamNames, JWT_VALUE, paramNames, REDIRECT_PARAM, STORAGE_KEY, withParam } from "../probes.ts";
 import { canonicalUrl, inScope } from "../scope.ts";
 import { type ProbeOptions, type ProbeResult, type Session, shortUrl } from "../session.ts";
 
@@ -24,6 +24,11 @@ export class SecCtx {
 
   get safety() {
     return this.s.cfg.safety;
+  }
+
+  /** How many discovered targets a test should try: more at the full level (the owner's own test environment). */
+  targetLimit(base: number): number {
+    return this.s.cfg.safety === "full" ? base * 4 : base;
   }
 
   /** Stops the run promptly when asked (throws StopError); call it inside loops. */
@@ -93,6 +98,23 @@ export class SecCtx {
     };
     for (const p of this.snaps) for (const f of p.forms) if (f.method === "get" && !f.hasPassword) for (const n of f.names) add(withParam(f.action, n, "test"), n, `the GET form "${f.label || "form"}" on ${shortUrl(p.url)}`);
     for (const u of this.knownUrls()) for (const n of paramNames(u).slice(0, 4)) add(u, n, "a link on the site");
+    return out.slice(0, limit);
+  }
+
+  /** Parameters in single-page-app hash routes ("#/search?q=…"): only the browser sees them, so test them in the tab. */
+  hashTargets(limit = 8): ParamTarget[] {
+    const seen = new Set<string>();
+    const out: ParamTarget[] = [];
+    for (const u of this.s.hashRoutes) {
+      if (!inScope(u, this.s.cfg.scope)) continue;
+      for (const p of hashParamNames(u)) {
+        const route = new URL(u).hash.split("?")[0];
+        const key = `${new URL(u).pathname}${route}|${p}`;
+        if (seen.has(key) || REDIRECT_PARAM.test(p) || this.s.riskyUrl(u)) continue;
+        seen.add(key);
+        out.push({ url: u, param: p, via: "a link on the site (hash route)" });
+      }
+    }
     return out.slice(0, limit);
   }
 

@@ -7,7 +7,7 @@ import { FindingStore } from "./dedupe.ts";
 import { buildDigest, describeControl, PAGE_READER, sanitizeDigest, type PageInfo, type RawControl } from "./digest.ts";
 import { buildStats, localSummary } from "./report.ts";
 import { leaksStackTrace } from "./outcome.ts";
-import { canReplay, isRisky } from "./risky.ts";
+import { canReplay, isRisky, riskCategories } from "./risky.ts";
 import { canonicalUrl, inScope, normalizeScope, sameOrigin, scopeRoot } from "./scope.ts";
 import { endpointKey, type RecordedRequest } from "./apivariants.ts";
 import { runExplore } from "./modes/explore.ts";
@@ -19,7 +19,7 @@ import { runAudit } from "./modes/audit.ts";
 import { runSecurity } from "./modes/security.ts";
 import { buildChecks, enrichFinding } from "./knowledge.ts";
 import { compressible, lowerHeaders, type HeaderMap } from "./headers.ts";
-import { Pacer, redactText } from "./probes.ts";
+import { hashParamNames, Pacer, redactText } from "./probes.ts";
 import { trackerOf } from "./siteaudit.ts";
 
 /** The CDP connection to the tested tab (chrome.debugger in the extension; a WebSocket/pipe client in tests). */
@@ -117,6 +117,8 @@ export class Session {
   /** Discovered in-scope pages not yet visited, with how to reach them. */
   readonly queue: { url: string; from?: { page: string; text: string } }[] = [];
   readonly seenUrls = new Set<string>();
+  /** In-scope URLs whose hash route carries query parameters ("#/search?q=…"); canonical URLs drop the hash. */
+  readonly hashRoutes = new Set<string>();
   /** Main documents seen, by canonical URL (headers and TLS for the audit). */
   readonly docs = new Map<string, DocInfo>();
   /** Large text responses served without compression. */
@@ -316,6 +318,7 @@ export class Session {
       coverage: { pages: [...this.pages], endpoints: [...this.endpoints.keys()], externalLinks: [...this.externalLinks], skippedRisky: [...this.skippedRisky], buttons: [...this.buttons.values()] },
       checks,
       findings,
+      log: [...this.log],
       stoppedBy: this.stopReason,
     };
     this.state = "done";
@@ -824,11 +827,17 @@ export class Session {
       return;
     }
     if (/\.(pdf|zip|png|jpe?g|gif|svg|webp|mp4|mp3|csv|xlsx?|docx?|exe|dmg)(\?|$)/i.test(url)) return;
+    if (hashParamNames(url).length && this.hashRoutes.size < 200) this.hashRoutes.add(url);
     const c = canonicalUrl(url);
     if (this.seenUrls.has(c)) return;
     this.seenUrls.add(c);
     // Links are controls too: never follow one that signs out, deletes, pays… at this safety level.
     if (this.riskyUrl(url, from?.text ?? "")) return;
+    // Crawling a sign-out link would end the test account's session for the rest of the run, at every level.
+    if (riskCategories({ tag: "a", text: from?.text ?? "", href: url }).includes("signout")) {
+      this.skippedRisky.add(`link "${from?.text || shortUrl(url)}" to ${shortUrl(url)} (signout, kept signed in)`);
+      return;
+    }
     this.queue.push({ url: c, from });
   }
 
@@ -843,6 +852,7 @@ export class Session {
   async arrive(): Promise<void> {
     const url = canonicalUrl(this.currentUrl);
     if (!inScope(url, this.cfg.scope)) return;
+    if (hashParamNames(this.currentUrl).length && this.hashRoutes.size < 200 && !/data-nsp|nsp[0-9a-z]{6}/i.test(this.currentUrl)) this.hashRoutes.add(this.currentUrl);
     const isNew = !this.pages.has(url);
     this.pages.add(url);
     this.seenUrls.add(url);

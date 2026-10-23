@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { corsVerdict, formPayloads, isSoft404, LISTING_DIRS, looksLikeDirectoryListing, Pacer, paramNames, redactText, redactUrl, REDIRECT_PARAM, SENSITIVE_FILES, sensitiveParams, sqlErrorIn, storageKeyReason, traceEchoes, withParam, xssMarker } from "../../src/engine/probes.ts";
+import { corsVerdict, formPayloads, hashParamNames, isSoft404, LISTING_DIRS, looksLikeDirectoryListing, Pacer, paramNames, redactText, redactUrl, REDIRECT_PARAM, SENSITIVE_FILES, sensitiveParams, sqlErrorIn, storageKeyReason, traceEchoes, withHashParam, withParam, xssMarker } from "../../src/engine/probes.ts";
 
 test("the sensitive path list is fixed at 12 or fewer, and every signature compiles", () => {
   assert.ok(SENSITIVE_FILES.length <= 12);
@@ -94,4 +94,19 @@ test("redactText hides sensitive URL parameter values anywhere in a text", () =>
   assert.equal(redactText("Open https://a.test/login?next=/x&password=hunter2"), "Open https://a.test/login?next=/x&password=[redacted]");
   assert.equal(redactText("already token=[redacted] and ?token=[redacted]"), "already token=[redacted] and ?token=[redacted]");
   assert.equal(redactText("/search?keyword=abc&monkey=1"), "/search?keyword=abc&monkey=1");
+});
+
+test("sqlErrorIn recognises SQLite, MySQLi and SQL Server error text", () => {
+  assert.equal(sqlErrorIn('{"error":{"message":"SQLITE_ERROR: unrecognized token"}}'), "SQLITE_ERROR");
+  assert.match(sqlErrorIn("Warning: mysqli_fetch_array() expects parameter 1")!, /mysqli_fetch_array/);
+  assert.match(sqlErrorIn("Incorrect syntax near 'x'.")!, /Incorrect syntax near/);
+  assert.equal(sqlErrorIn("Showing results for SQLite tutorials"), null);
+});
+
+test("hash-route params are read and set inside the hash, leaving the query alone", () => {
+  assert.deepEqual(hashParamNames("http://x.test/#/search?q=mug&page=2"), ["q", "page"]);
+  assert.deepEqual(hashParamNames("http://x.test/#/search"), []);
+  assert.deepEqual(hashParamNames("http://x.test/?a=1"), []);
+  assert.equal(withHashParam("http://x.test/?a=1#/search?q=mug", "q", "tea"), "http://x.test/?a=1#/search?q=tea");
+  assert.equal(withHashParam("http://x.test/#/search", "q", "a b"), "http://x.test/#/search?q=a+b");
 });

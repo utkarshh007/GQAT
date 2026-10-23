@@ -30,7 +30,7 @@ export function looksLikeDirectoryListing(body: string): boolean {
 }
 
 /** Database error text in a response, or null. Only the matched phrase is ever reported. */
-const SQL_ERROR = /(You have an error in your SQL syntax|SQL syntax error|SQLSTATE\[\w+\]|ORA-\d{5}|PG::\w+Error|psycopg2\.\w+|syntax error at or near|unterminated quoted string|Unclosed quotation mark after the character string|quoted string not properly terminated|SQLite3?::|sqlite3\.OperationalError|near "[^"]*": syntax error|mysql_fetch_\w+|Microsoft OLE DB Provider for SQL Server|ODBC SQL Server Driver|JDBC\w*Exception|SequelizeDatabaseError|SqlException)/i;
+const SQL_ERROR = /(You have an error in your SQL syntax|SQL syntax error|SQLSTATE\[\w+\]|ORA-\d{5}|PG::\w+Error|psycopg2\.\w+|syntax error at or near|unterminated quoted string|Unclosed quotation mark after the character string|quoted string not properly terminated|SQLite3?::|sqlite3\.OperationalError|near "[^"]*": syntax error|mysql_fetch_\w+|Microsoft OLE DB Provider for SQL Server|ODBC SQL Server Driver|JDBC\w*Exception|SequelizeDatabaseError|SqlException|SQLITE_ERROR|unrecognized token: |Warning: mysqli?_\w+|MariaDB server version for the right syntax|PostgreSQL query failed|SQL command not properly ended|Incorrect syntax near|Unknown column '[^']*' in '\w+ clause')/i;
 
 export function sqlErrorIn(body: string): string | null {
   const m = SQL_ERROR.exec(body.slice(0, 50000));
@@ -72,6 +72,28 @@ export function withParam(url: string, name: string, value: string): string {
   const u = new URL(url);
   u.searchParams.set(name, value);
   u.hash = "";
+  return u.toString();
+}
+
+/** The query parameters of a single-page app's hash route (e.g. "#/search?q=mug" gives ["q"]). */
+export function hashParamNames(url: string): string[] {
+  try {
+    const h = new URL(url).hash;
+    const i = h.indexOf("?");
+    return i < 0 ? [] : [...new Set(new URLSearchParams(h.slice(i + 1)).keys())];
+  } catch {
+    return [];
+  }
+}
+
+/** The URL with one hash-route query parameter set ("#/search?q=…"), the rest kept. */
+export function withHashParam(url: string, name: string, value: string): string {
+  const u = new URL(url);
+  const h = u.hash.slice(1);
+  const i = h.indexOf("?");
+  const qs = new URLSearchParams(i < 0 ? "" : h.slice(i + 1));
+  qs.set(name, value);
+  u.hash = `${i < 0 ? h : h.slice(0, i)}?${qs.toString()}`;
   return u.toString();
 }
 

@@ -16,6 +16,7 @@ import { runSecTests } from "../security/run.ts";
 import { fieldName, type Session, shortUrl, StopError } from "../session.ts";
 import { listUrls } from "../siteaudit.ts";
 import { bodyText, knownPages } from "./common.ts";
+import { login } from "./functional.ts";
 
 const PROBE_ORIGIN = "https://netras-cors-probe.example";
 const OFFSITE = "https://example.org/";
@@ -29,8 +30,11 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   if (!root) return;
   const start = Date.now();
   const span = deadline - start;
-  const pages = await knownPages(s, 10, start + span * 0.1);
-  const snaps = await snapshots(s, pages, start + span * 0.25);
+  const signedIn = await signIn(s);
+  // The full level is for the owner's own test environments, so it looks at more of the site.
+  const deep = s.cfg.safety === "full";
+  const pages = await knownPages(s, deep ? 40 : 10, start + span * 0.1);
+  const snaps = await snapshots(s, pages, start + span * 0.25, deep ? 40 : 15);
   const c: Ctx = { s, root, snaps };
   // Reserve a share of the mode's budget for the WSTG deep-security suite (security/tests/*); the built-in v1.1
   // VAPT checks and form payloads run before it, up to `builtinDeadline`.
@@ -80,21 +84,44 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   // The WSTG deep-security suite (security/tests/*), with the reserved budget.
   if (deadline - Date.now() > 1500) {
     try {
+      if (signedIn) await signIn(s);
       await runSecTests(new SecCtx(s, root, snaps), deadline);
     } catch (e) {
       if (e instanceof StopError || s.stoppedFlag) throw e;
       s.say(`Security: the WSTG test suite hit a problem: ${(e as Error).message}`);
     }
   }
+  s.trailPrefix = [];
   await s.ensureInScope();
 }
 
-async function snapshots(s: Session, pages: string[], until: number): Promise<PageSnap[]> {
+/**
+ * Signs in with the first test account so the checks see the pages behind the login, not just the login page. A login
+ * page that redirects elsewhere means the session is still signed in. Returns true when the run is signed in.
+ */
+async function signIn(s: Session): Promise<boolean> {
+  const acct = s.cfg.accounts[0];
+  if (!acct) {
+    s.noteCheck("vapt", "No test account was configured, so only pages visible without signing in were tested.");
+    return false;
+  }
+  const trail = `Sign in as the "${acct.role}" test account (${acct.username}) at ${acct.loginUrl}`;
+  if (acct.loginUrl && inScope(acct.loginUrl, s.cfg.scope) && (await s.navigate(acct.loginUrl)) && new URL(s.currentUrl).pathname !== new URL(acct.loginUrl).pathname) {
+    s.trailPrefix = [trail];
+    return true;
+  }
+  const ok = await login(s, acct);
+  if (ok) s.trailPrefix = [trail];
+  else s.noteCheck("vapt", `Signing in as "${acct.role}" did not work, so only pages visible without signing in were tested.`);
+  return ok;
+}
+
+async function snapshots(s: Session, pages: string[], until: number, max: number): Promise<PageSnap[]> {
   const out = new Map<string, PageSnap>();
   for (const [k, v] of s.snapshots) out.set(k, v as PageSnap);
   const byPath = new Set([...out.keys()].map((u) => new URL(u).pathname));
   for (const p of pages) {
-    if (out.size >= 15 || Date.now() > until) break;
+    if (out.size >= max || Date.now() > until) break;
     const path = new URL(p).pathname;
     if (byPath.has(path) || (s.docs.get(canonicalUrl(p))?.status ?? 200) >= 400) continue;
     byPath.add(path);
@@ -291,7 +318,7 @@ function paramTargets(c: Ctx): ParamTarget[] {
 
 async function params(c: Ctx, until: number): Promise<void> {
   const { s } = c;
-  const targets = paramTargets(c).slice(0, MAX_PARAM_PROBES);
+  const targets = paramTargets(c).slice(0, s.cfg.safety === "full" ? MAX_PARAM_PROBES * 2 : MAX_PARAM_PROBES);
   let done = 0;
   for (const t of targets) {
     if (Date.now() > until) break;
