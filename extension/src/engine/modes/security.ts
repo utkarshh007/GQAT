@@ -11,6 +11,8 @@ import { classifyOutcome } from "../outcome.ts";
 import { AUDIT_SNAPSHOT, type PageSnap } from "../pagesnap.ts";
 import { corsVerdict, formPayloads, humanSize, isSoft404, JWT_VALUE, LISTING_DIRS, LISTING_SIGNATURE, NUMBER_PAYLOADS, paramNames, redactUrl, REDIRECT_PARAM, SENSITIVE_FILES, sensitiveParams, sqlErrorIn, STORAGE_KEY, traceEchoes, withParam, xssMarker } from "../probes.ts";
 import { canonicalUrl, inScope, scopeRoot } from "../scope.ts";
+import { SecCtx } from "../security/context.ts";
+import { runSecTests } from "../security/run.ts";
 import { fieldName, type Session, shortUrl, StopError } from "../session.ts";
 import { listUrls } from "../siteaudit.ts";
 import { bodyText, knownPages } from "./common.ts";
@@ -30,6 +32,10 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   const pages = await knownPages(s, 10, start + span * 0.1);
   const snaps = await snapshots(s, pages, start + span * 0.25);
   const c: Ctx = { s, root, snaps };
+  // Reserve a share of the mode's budget for the WSTG deep-security suite (security/tests/*); the built-in v1.1
+  // VAPT checks and form payloads run before it, up to `builtinDeadline`.
+  const regBudget = Math.max(0, Math.min(span * 0.45, span - 4000));
+  const builtinDeadline = deadline - regBudget;
   const vapt: [string, (c: Ctx, until: number) => Promise<void>, number][] = [
     ["passive checks", passive, 0.2],
     ["sensitive files and directory listings", files, 1],
@@ -44,7 +50,7 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   for (let i = 0; i < vapt.length; i++) {
     const [name, fn, weight] = vapt[i]!;
     s.check();
-    const left = deadline - Date.now();
+    const left = builtinDeadline - Date.now();
     if (left < 1500) {
       skipped.push(name);
       continue;
@@ -62,15 +68,24 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   s.markCheck("vapt", skipped.length ? `Not completed in the time budget: ${skipped.join(", ")}.` : undefined);
   if (s.cfg.safety === "safe") {
     s.markCheck("input-validation", "At the safe level only GET forms and query parameters were probed; POST forms were not submitted.");
-  } else if (deadline - Date.now() > 3000) {
+  } else if (builtinDeadline - Date.now() > 3000) {
     try {
-      await forms(c, deadline);
+      await forms(c, builtinDeadline);
       s.markCheck("input-validation");
     } catch (e) {
       if (e instanceof StopError || s.stoppedFlag) throw e;
       s.say(`Security: form payloads hit a problem: ${(e as Error).message}`);
     }
   } else s.noteCheck("input-validation", "Form payloads were not submitted: the security mode ran out of time.");
+  // The WSTG deep-security suite (security/tests/*), with the reserved budget.
+  if (deadline - Date.now() > 1500) {
+    try {
+      await runSecTests(new SecCtx(s, root, snaps), deadline);
+    } catch (e) {
+      if (e instanceof StopError || s.stoppedFlag) throw e;
+      s.say(`Security: the WSTG test suite hit a problem: ${(e as Error).message}`);
+    }
+  }
   await s.ensureInScope();
 }
 

@@ -185,3 +185,50 @@ The HTML report opens with an index table (numbered sections with links and coun
 16 checks with their status, findings grouped by category, and appendices (button coverage, pages, endpoints). Every
 finding shows: what we found (title, detail, page), what this means (plain language, no jargon), impact, how to fix,
 steps to reproduce, references and a screenshot when there is one.
+
+## v1.2: WSTG deep-security tests (the security mode's test registry)
+
+The `security` mode, after its built-in v1.1 VAPT checks, runs a registry of OWASP WSTG tests. Each test is a
+`SecTest` in one area file under `extension/src/engine/security/tests/<area>.ts`; they are collected by
+`tests/index.ts` and run by `security/run.ts` through a `SecCtx` (`security/context.ts`). Adding a test changes only
+its area file. Areas map 1:1 to Finding `Category` values and all roll up under the **vapt** check (check 16) in the
+16-check summary (input-validation findings still roll up under check 15).
+
+**Evidence screenshots.** Every security finding carries a screenshot of the exploited/affected page, embedded in the
+HTML report. Tests call `ctx.showInTab(url)` to put the proof on screen (in-scope GET only; the scope guard blocks any
+off-site hop), then `ctx.finding(...)`, which defaults `evidence: true` — `Session.addFinding` captures the shot even
+for info findings. Proof is **inert**: a benign marker element (`<b data-nsp=…>`), a harmless value, or an observed
+status/redirect — never attacker JavaScript actually executed, never real data read or changed.
+
+### Safety (unchanged model, applied to every test)
+
+- Scoped to the allowlisted origin(s); rate-limited to 4 requests/second (`Session.pace`); risky URLs refused.
+- `SecTest.needs` gates each test: `safe` = passive reads and harmless in-scope GET markers (reflection, headers,
+  cookies, storage keys, TLS details, observed redirects, sensitive-path probes); `standard` = adds form/payload
+  submission and non-GET read methods like TRACE/OPTIONS; `full` = adds state-changing write-method probes on recorded
+  endpoints. Tests whose level is not met are listed in the check note as not run.
+- Never: brute force, password guessing, DoS, exploitation beyond proof-of-presence, reading or storing secret values,
+  or any write at `safe`. Secret/credential values and file contents are never copied into a finding (key/parameter
+  names and sizes only). Authentication/session/authorization tests use only the configured **test accounts**, never
+  real users.
+- A browser-driven tester cannot do some classic tests safely or at all (raw TLS cipher negotiation, HTTP request
+  smuggling, padding-oracle timing). Those are implemented as passive/heuristic detection where CDP exposes the data
+  (e.g. cipher from `securityDetails`) and clearly marked in the finding and the check note as detection-only.
+
+### New finding kinds (every kind has a knowledge-base entry; the unit test enforces it)
+
+| Area (`Category`) | Kinds |
+|---|---|
+| `injection` | `sql-injection`, `nosql-injection`, `command-injection`, `file-inclusion`, `ssrf`, `xxe`, `xml-injection`, `ldap-injection`, `orm-injection`, `ssi-injection`, `xpath-injection`, `http-response-splitting`, `http-smuggling`, `parameter-pollution`, `host-header-injection` |
+| `client-side` | `html-injection`, `dom-xss`, `iframe-injection`, `client-url-redirect`, `css-injection`, `client-resource-manipulation`, `websocket-insecure`, `postmessage-insecure`, `web-storage-sensitive` |
+| `session` | `session-fixation`, `session-not-rotated`, `session-not-invalidated-logout`, `no-session-timeout`, `exposed-session-id`, `weak-session-id`, `session-puzzling` |
+| `authn` | `default-credentials`, `weak-lockout`, `auth-schema-bypass`, `username-enumeration`, `remember-password-insecure`, `browser-cache-sensitive`, `weak-password-policy`, `weak-security-question`, `insecure-password-reset`, `alt-channel-weak-auth` |
+| `authz` | `idor`, `privilege-escalation`, `authz-bypass`, `directory-traversal`, `oauth-misconfig` |
+| `logic` | `business-logic-validation`, `request-forgery-logic`, `integrity-check-missing`, `timing-leak`, `rate-limit-missing`, `workflow-bypass`, `app-misuse-defense`, `unexpected-file-type-upload`, `malicious-file-upload`, `race-condition` |
+| `crypto` | `weak-cipher`, `padding-oracle`, `cleartext-submission`, `cleartext-channel` |
+| `error-handling` | `error-code-disclosure`, `verbose-error` |
+
+`reflected-xss`, `cors-misconfig`, `clickjacking`, `open-redirect`, `sql-error-disclosure`, `trace-enabled`,
+`insecure-form-action`, `token-in-storage`, `missing-csrf-token`, `sensitive-data-in-url`, `password-autocomplete`,
+`exposed-sensitive-file`, `directory-listing`, `api-no-auth`, and the `input-validation` kinds stay as the v1.1
+built-in VAPT checks (not repeated in the registry).

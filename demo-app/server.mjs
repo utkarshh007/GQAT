@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { wstgDemo } from "./wstg/index.mjs";
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8" };
@@ -190,6 +191,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(302, { Location: "/", "Set-Cookie": "sid=; Path=/; Max-Age=0" });
       return res.end();
     }
+    // WSTG deep-security planted defects, one route module per area (demo-app/wstg/*). Returns true when it answered.
+    if (await wstgDemo(req, res, url, { send, page, esc, readBody, PRODUCTS, sessions, audit, DISCLOSE, PARTNER })) return;
     if (special(req, res, url)) return;
     let path = url.pathname === "/" ? "/index.html" : url.pathname;
     // DEFECT 10: the reports page takes 3.5 s to respond.

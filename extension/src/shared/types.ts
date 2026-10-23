@@ -74,7 +74,22 @@ export type CheckId =
   | "browsers"
   | "input-validation"
   | "vapt";
-export type Category = CheckId | "stability" | "accessibility" | "layout" | "api" | "ai-review";
+export type Category =
+  | CheckId
+  | "stability"
+  | "accessibility"
+  | "layout"
+  | "api"
+  | "ai-review"
+  // WSTG deep-security areas (all roll up under the "vapt" check in the 16-check summary):
+  | "injection"
+  | "client-side"
+  | "session"
+  | "authn"
+  | "authz"
+  | "logic"
+  | "crypto"
+  | "error-handling";
 
 export const CHECKS: { id: CheckId; name: string }[] = [
   { id: "https-headers", name: "HTTPS and security headers" },

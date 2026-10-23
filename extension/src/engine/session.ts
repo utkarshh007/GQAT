@@ -76,7 +76,7 @@ type Watch = { status?: number; error?: string; done: boolean; headers?: HeaderM
 type Waiter = { method: string; pred?: (p: any) => boolean; resolve: (p: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
 export const VERSION = "1.0.0";
-const MAX_SCREENSHOTS = 40;
+const MAX_SCREENSHOTS = 120;
 const REPLAY_HEADER = "X-Netras-Replay";
 
 const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
@@ -715,7 +715,7 @@ export class Session {
     }
   }
 
-  addFinding(f: { mode?: Mode; severity: Severity; kind: string; title: string; detail: string; url?: string; steps?: string[]; expectation?: string; screenshot?: boolean }): void {
+  addFinding(f: { mode?: Mode; severity: Severity; kind: string; title: string; detail: string; url?: string; steps?: string[]; expectation?: string; screenshot?: boolean; evidence?: boolean }): void {
     if (this.state === "done") return;
     const steps = f.steps ?? [...this.trailPrefix, ...this.trail, ...(f.expectation ? [f.expectation] : [])];
     // The knowledge base adds category, explanation, impact, remediation and references (engine/knowledge.ts).
@@ -735,7 +735,8 @@ export class Session {
     if (!res.added) return;
     this.say(`[${finding.severity}] ${finding.title}`);
     this.update(true);
-    if (f.screenshot !== false && finding.severity !== "info" && this.screenshots < MAX_SCREENSHOTS && !this.stopped) {
+    // `evidence` captures a screenshot of the exploited/affected page even for info findings (security proof shots).
+    if ((f.evidence || (f.screenshot !== false && finding.severity !== "info")) && this.screenshots < MAX_SCREENSHOTS && !this.stopped) {
       this.screenshots++;
       this.pendingShot = withTimeout(this.screenshot(), 8000, "screenshot")
         .then((s) => {

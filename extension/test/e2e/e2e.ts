@@ -16,6 +16,7 @@ import type { RunConfig, RunRecord, RunStatus } from "../../src/shared/types.ts"
 import { ALL_MODES, CHECKS } from "../../src/shared/types.ts";
 import { Browser, type Page, sleep } from "./chrome.ts";
 import { DEFECTS, NEW_DEFECTS, score, TRAPS } from "./defects.ts";
+import { WSTG_DEFECTS } from "./wstg/index.ts";
 
 const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const REPO = resolve(EXT, "..");
@@ -176,6 +177,21 @@ async function main(): Promise<void> {
   const sprung = score(record.findings, TRAPS).found;
   for (const t of sprung) console.log(`  TRAP    #${t.defect.id} ${t.defect.name}\n            ← [${t.by.severity}] ${t.by.title}`);
   check(sprung.length === 0, `no trap was reported as a defect (${TRAPS.length} traps)`);
+
+  // v1.2 WSTG deep-security defects (security mode's test registry). Needs at least standard safety to submit payloads.
+  if (WSTG_DEFECTS.length) {
+    const wstg = score(record.findings, WSTG_DEFECTS);
+    const needWstg = Math.ceil(WSTG_DEFECTS.length * 0.8);
+    console.log(`\nv1.2 WSTG planted defects found: ${wstg.found.length}/${WSTG_DEFECTS.length}`);
+    for (const f of wstg.found) console.log(`  FOUND   #${f.defect.id} ${f.defect.name}\n            ← [${f.by.severity}] ${f.by.title}`);
+    for (const m of wstg.missed) console.log(`  MISSED  #${m.id} ${m.name}`);
+    if (config.modes.includes("security")) check(wstg.found.length >= needWstg, `found at least ${needWstg} of ${WSTG_DEFECTS.length} v1.2 WSTG planted defects (${wstg.found.length})`);
+    // Every security-category finding must carry an evidence screenshot.
+    const secCats = new Set(["injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling", "vapt"]);
+    const secFindings = record.findings.filter((f) => f.category && secCats.has(f.category));
+    const noShot = secFindings.filter((f) => !f.screenshot || !f.screenshot.startsWith("data:image/"));
+    check(noShot.length === 0, `every security finding has an evidence screenshot (${secFindings.length - noShot.length}/${secFindings.length})`);
+  }
   writeFileSync(
     join(OUT, "defects-found.json"),
     JSON.stringify(

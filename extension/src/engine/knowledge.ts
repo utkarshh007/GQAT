@@ -4,6 +4,7 @@
 // Every kind in ARCHITECTURE.md's catalogue, and every `kind: "…"` the engine emits, has an entry (unit tested).
 import type { Category, CheckId, CheckResult, Finding, Mode } from "../shared/types.ts";
 import { CHECKS } from "../shared/types.ts";
+import { WSTG_KNOWLEDGE } from "./knowledge-wstg/index.ts";
 
 export type Knowledge = { category: Category; explanation: string; impact: string; remediation: string; references: string[] };
 
@@ -15,10 +16,18 @@ export const CATEGORY_NAMES: Record<Category, string> = {
   layout: "Layout and visual",
   api: "API behaviour",
   "ai-review": "AI page review",
+  injection: "Injection (SQL, NoSQL, command, XXE, SSRF and more)",
+  "client-side": "Client-side (XSS, HTML/CSS injection, redirects, storage, messaging)",
+  session: "Session management",
+  authn: "Authentication",
+  authz: "Authorization",
+  logic: "Business logic and file upload",
+  crypto: "Transport and cryptography",
+  "error-handling": "Error handling",
 };
 
 /** Every category in report order: the 16 checks, then the extra categories. */
-export const CATEGORY_ORDER: Category[] = [...CHECKS.map((c) => c.id), "stability", "accessibility", "layout", "api", "ai-review"];
+export const CATEGORY_ORDER: Category[] = [...CHECKS.map((c) => c.id), "injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling", "stability", "accessibility", "layout", "api", "ai-review"];
 
 /** One plain-language sentence per category: what it covers and why it matters. */
 export const CATEGORY_DESCRIPTIONS: Record<Category, string> = {
@@ -43,6 +52,14 @@ export const CATEGORY_DESCRIPTIONS: Record<Category, string> = {
   layout: "Visual problems such as overlapping or cut-off text and content that jumps around while loading.",
   api: "How the site's behind-the-scenes data requests (APIs) cope with unexpected input.",
   "ai-review": "Problems an AI reviewer spotted by looking at a page the way a person would.",
+  injection: "Whether untrusted input can change a command the server runs — a database query, a system command, an XML or template lookup, or a request the server makes on your behalf.",
+  "client-side": "Weaknesses that run in the visitor's browser: scripts or markup injected into the page, unsafe redirects, and data left in browser storage, messages or WebSocket connections.",
+  session: "How the site keeps you logged in: whether the session identifier is protected, renewed at login, cleared at logout and timed out safely.",
+  authn: "How the site checks who you are: password strength, lockout after wrong guesses, default accounts and the password-reset flow.",
+  authz: "How the site checks what you are allowed to see or do, so one user cannot reach another user's data or an admin-only action.",
+  logic: "Whether the site's rules can be bypassed by using features in an unexpected order or way, and whether file uploads are controlled.",
+  crypto: "Whether information is protected in transit: the strength of the HTTPS connection and whether anything sensitive travels unencrypted.",
+  "error-handling": "Whether error pages and messages give away technical detail (stack traces, versions, file paths) that helps an attacker.",
 };
 
 // ---- reference URLs (kept in one place so they are consistent) ----
@@ -865,6 +882,8 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "Open the page using the steps below, compare it with the screenshot and the description, and fix the problem if you agree it is one. If it is intended behaviour, note it so future runs can be judged against it.",
     [wcag("info-and-relationships"), "https://www.w3.org/WAI/test-evaluate/preliminary/"],
   ),
+  // The WSTG deep-security kinds (v1.2) live in per-area files under knowledge-wstg/; merged in here.
+  ...WSTG_KNOWLEDGE,
 };
 
 // ---- fallbacks for kinds without an entry ----
