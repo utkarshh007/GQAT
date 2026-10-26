@@ -998,14 +998,14 @@ export class Portal {
    * current term carry over and a paid term's new validity starts when the current one ends; credits and time from an
    * expired term are not carried, and free-plan time is never added to a paid plan.
    */
-  private activateTermPlan(actor: Actor, orgId: string, snap: Plan, billing: string, ref: string) {
+  private activateTermPlan(actor: Actor, orgId: string, snap: Plan, billing: string, ref: string, carryOver = snap.carryOver) {
     const cur = this.one("SELECT * FROM subscriptions WHERE org_id = ?", orgId);
     const now = this.now().getTime();
     let carried = 0;
     let from = now;
     const curSnap = cur?.plan_snapshot ? (JSON.parse(cur.plan_snapshot) as Plan) : null;
     const curStatus = this.effectiveStatus(cur);
-    if (cur && cur.credits_total !== null && snap.carryOver && !["expired", "cancelled"].includes(curStatus)) {
+    if (cur && cur.credits_total !== null && carryOver && !["expired", "cancelled"].includes(curStatus)) {
       const used = Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND term_id = ? AND status IN ('held', 'consumed')", orgId, cur.term_id)!.n);
       carried = Math.max(0, Number(cur.credits_total) - used);
       if (!curSnap?.isFree) from = Math.max(now, Date.parse(cur.period_end));
@@ -1019,21 +1019,61 @@ export class Portal {
     this.audit(actor, { action: "subscription.activate", resourceType: "subscription", resourceId: orgId, orgId, details: { plan: snap.name, planVersion: snap.version, scans: snap.scanQuota, carriedOver: carried, total, periodEnd: end, billing, ref, previous: cur ? { plan: cur.plan_id, periodEnd: cur.period_end, credits: cur.credits_total } : null } });
   }
 
-  /** An admin gives a workspace a plan without payment (audited). */
-  assignPlan(actor: Actor, orgId: string, planId: string, reason: string) {
+  /** Whether moving between plans is an upgrade, a downgrade (by price, then scans), the same plan, or a switch of plan type. */
+  planDirection(from: Plan | null, to: Plan): "upgrade" | "downgrade" | "same" | "switch" {
+    if (!from) return "upgrade";
+    if (from.id === to.id) return "same";
+    // A scan plan and an organization (monthly) plan measure different things: that is a switch, not up or down.
+    if (from.quotaMode !== to.quotaMode) return "switch";
+    const rank = (p: Plan) => [p.price ?? 0, p.quotaMode === "term" ? p.scanQuota : p.assessmentsPerMonth];
+    const [a, b] = [rank(from), rank(to)];
+    return b[0]! > a[0]! || (b[0] === a[0] && b[1]! > a[1]!) ? "upgrade" : b[0]! < a[0]! || b[1]! < a[1]! ? "downgrade" : "same";
+  }
+
+  /**
+   * An admin moves a workspace to another plan (upgrade or downgrade) without payment, effective now. For scan plans,
+   * `carryOver` decides whether the unused scans (and remaining paid time) are kept; by default the plan's own rule.
+   * Audited with the direction and before/after values.
+   */
+  assignPlan(actor: Actor, orgId: string, planId: string, reason: string, opts: { carryOver?: boolean } = {}) {
     if (!reason?.trim()) throw invalid("a reason is required");
     const r = this.one("SELECT * FROM plans WHERE id = ?", planId);
     if (!r) throw notFound("plan");
     this.organization(orgId);
     const plan = this.toPlan(r);
+    const before = this.entitlements(orgId);
+    const direction = this.planDirection(before.plan, plan);
     this.tx(() => {
-      if (plan.quotaMode === "term") this.activateTermPlan(actor, orgId, plan, "manual", `admin: ${reason.trim().slice(0, 200)}`);
-      else {
-        this.run("UPDATE subscriptions SET plan_id = ?, status = 'active', credits_total = NULL, plan_snapshot = NULL, period_start = ?, period_end = ?, grace_days = 7, billing = 'manual', updated_at = ? WHERE org_id = ?", planId, this.iso(), this.iso(30 * DAY), this.iso(), orgId);
-        this.audit(actor, { action: "subscription.assign", resourceType: "subscription", resourceId: orgId, orgId, reason, details: { plan: plan.name } });
-      }
+      if (plan.quotaMode === "term") this.activateTermPlan(actor, orgId, plan, "manual", `admin ${direction}: ${reason.trim().slice(0, 200)}`, opts.carryOver ?? plan.carryOver);
+      else this.run("UPDATE subscriptions SET plan_id = ?, status = 'active', credits_total = NULL, plan_snapshot = NULL, term_id = NULL, period_start = ?, period_end = ?, grace_days = 7, billing = 'manual', updated_at = ? WHERE org_id = ?", planId, this.iso(), this.iso(30 * DAY), this.iso(), orgId);
+      this.audit(actor, { action: `subscription.${direction === "same" ? "renew" : direction}`, resourceType: "subscription", resourceId: orgId, orgId, reason, details: { from: { plan: before.plan.name, scans: before.assessments.limit, used: before.assessments.used, until: before.assessments.resetsAt }, to: { plan: plan.name }, carryOver: plan.quotaMode === "term" ? (opts.carryOver ?? plan.carryOver) : null } });
     });
-    return this.subscription(orgId);
+    return { subscription: this.subscription(orgId), entitlements: this.entitlements(orgId), direction };
+  }
+
+  /**
+   * An admin increases or decreases the current scan plan: adds or removes scans and moves the end date. Scans can't
+   * go below those already used, and the plan can't end before it started. Audited with before and after values.
+   */
+  adjustTerm(actor: Actor, orgId: string, input: { scansDelta?: number; daysDelta?: number; reason: string }) {
+    if (!input.reason?.trim()) throw invalid("a reason is required");
+    const scans = input.scansDelta ?? 0;
+    const days = input.daysDelta ?? 0;
+    if (!Number.isInteger(scans) || !Number.isInteger(days) || Math.abs(scans) > 1_000_000 || Math.abs(days) > 3650) throw invalid("changes must be whole numbers (scans up to ±1,000,000, days up to ±3,650)");
+    if (!scans && !days) throw invalid("enter a change in scans or days");
+    return this.tx(() => {
+      const s = this.one("SELECT * FROM subscriptions WHERE org_id = ?", orgId);
+      if (!s) throw notFound("subscription");
+      if (s.credits_total === null) throw new PortalError(409, "not_a_scan_plan", "this workspace is on an organization plan; use Change subscription or a quota override");
+      const used = Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND term_id = ? AND status IN ('held', 'consumed')", orgId, s.term_id)!.n);
+      const total = Number(s.credits_total) + scans;
+      if (total < used) throw invalid(`scans can't go below the ${used} already used (the most you can remove is ${Number(s.credits_total) - used})`);
+      const end = new Date(Date.parse(s.period_end) + days * DAY);
+      if (end.getTime() <= Date.parse(s.period_start)) throw invalid("the plan can't end before it started");
+      this.run("UPDATE subscriptions SET credits_total = ?, period_end = ?, updated_at = ? WHERE org_id = ?", total, end.toISOString(), this.iso(), orgId);
+      this.audit(actor, { action: scans > 0 || (!scans && days > 0) ? "subscription.increase" : "subscription.decrease", resourceType: "subscription", resourceId: orgId, orgId, reason: input.reason, details: { scansDelta: scans, daysDelta: days, before: { scans: Number(s.credits_total), until: s.period_end }, after: { scans: total, until: end.toISOString() }, used } });
+      return this.entitlements(orgId);
+    });
   }
 
   /** Creates a payment order for a self-serve plan. The checkout link carries a one-time token (stored hashed). */

@@ -78,3 +78,14 @@ test("bad tokens, foreign webhooks and the checkout page", async () => {
   const portalSignup = await post("/api/v1/auth/register", { name: "P", email: "p@example.com", password: "p-pass-2026-ok", client: "portal" });
   assert.equal(portalSignup.status, 403, "portal sign-up needs the CSRF header and the portal's own origin");
 });
+
+test("only platform roles with subscriptions.manage can change or adjust a customer's plan", async () => {
+  const reg = (await (await post("/api/v1/auth/register", { name: "Plan Target", email: "target@example.com", password: "target-pass-2026", client: "extension" })).json()) as any;
+  const org = reg.account.workspace.id;
+  const body = JSON.stringify({ planId: "plan_yearly", reason: "test" });
+  // The customer themself cannot use the admin endpoints.
+  const self = await fetch(`${url}/api/v1/admin/organizations/${org}/change-plan`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${reg.token}` }, body });
+  assert.equal(self.status, 403);
+  const adj = await fetch(`${url}/api/v1/admin/organizations/${org}/adjust-plan`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${reg.token}` }, body: JSON.stringify({ scansDelta: 1000, reason: "free scans please" }) });
+  assert.equal(adj.status, 403);
+});

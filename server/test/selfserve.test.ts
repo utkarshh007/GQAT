@@ -239,3 +239,53 @@ test("dashboard: sign-ups, free vs paid, revenue, payments and scans come from t
   assert.deepEqual(o.revenue.map((x) => [x.currency, Number(x.amount)]), [["INR", 59900]]);
   assert.equal(o.charts.scansByPlan[0]!.plan, "Free");
 });
+
+test("admin upgrade/downgrade: direction is recorded; carrying unused scans is the admin's choice", async () => {
+  const s = setup();
+  const sa = s.A as Actor & { kind: "user" };
+  const org = s.p.account(s.user).workspace!.id;
+  const up = s.p.assignPlan(sa, org, "plan_yearly", "enterprise trial", { carryOver: true });
+  assert.equal(up.direction, "upgrade");
+  assert.equal(up.entitlements.assessments.limit, 1000 + 1, "the unused free scan is kept");
+  for (let i = 0; i < 3; i++) s.finish(s.scan().id);
+  const down = s.p.assignPlan(sa, org, "plan_weekly", "customer asked to downgrade", { carryOver: false });
+  assert.equal(down.direction, "downgrade");
+  assert.deepEqual([down.entitlements.assessments.limit, down.entitlements.assessments.used], [25, 0], "a fresh Weekly term, unused scans dropped");
+  assert.equal(down.subscription!.periodEnd, new Date(s.clock.now().getTime() + 7 * DAY).toISOString(), "starts now");
+  const actions = s.p.listAudit({ action: "subscription." }).map((e) => e.action);
+  assert.ok(actions.includes("subscription.upgrade") && actions.includes("subscription.downgrade"));
+  assert.equal(s.p.listAudit({ action: "subscription.downgrade" })[0]!.reason, "customer asked to downgrade");
+});
+
+test("admin increase/decrease: scans and days move within limits, and every change is audited", async () => {
+  const s = setup();
+  const sa = s.A as Actor & { kind: "user" };
+  const org = s.p.account(s.user).workspace!.id;
+  s.p.assignPlan(sa, org, "plan_monthly", "pilot", { carryOver: false });
+  for (let i = 0; i < 4; i++) s.finish(s.scan().id);
+  const end0 = Date.parse(s.p.account(s.user).subscription!.periodEnd);
+  let e = s.p.adjustTerm(sa, org, { scansDelta: 50, daysDelta: 10, reason: "extra for launch" });
+  assert.deepEqual([e.assessments.limit, e.assessments.used, e.assessments.remaining], [150, 4, 146]);
+  assert.equal(Date.parse(e.assessments.expiresAt!), end0 + 10 * DAY);
+  e = s.p.adjustTerm(sa, org, { scansDelta: -140, reason: "correction" });
+  assert.deepEqual([e.assessments.limit, e.assessments.remaining], [10, 6]);
+  assert.equal(await code(() => s.p.adjustTerm(sa, org, { scansDelta: -7, reason: "too much" })), "invalid_request", "can't go below the 4 used");
+  assert.equal(await code(() => s.p.adjustTerm(sa, org, { daysDelta: -400, reason: "too much" })), "invalid_request", "can't end before it started");
+  assert.equal(await code(() => s.p.adjustTerm(sa, org, { reason: "nothing" })), "invalid_request");
+  assert.equal(await code(() => s.p.adjustTerm(sa, org, { scansDelta: 1, reason: " " })), "invalid_request", "a reason is required");
+  const inc = s.p.listAudit({ action: "subscription.increase" })[0]!;
+  assert.deepEqual([inc.details.before.scans, inc.details.after.scans], [100, 150]);
+  assert.equal(s.p.listAudit({ action: "subscription.decrease" })[0]!.details.scansDelta, -140);
+  // Organization (monthly) plans are adjusted with Change subscription / quota overrides instead.
+  const { org: biz } = s.p.createOrganization(s.A, { name: "Biz", ownerEmail: "o@biz.test", planId: "plan_business" });
+  assert.equal(await code(() => s.p.adjustTerm(sa, biz.id, { scansDelta: 5, reason: "x" })), "not_a_scan_plan");
+});
+
+test("moving between a scan plan and an organization plan is a switch, not an upgrade or downgrade", () => {
+  const s = setup();
+  const sa = s.A as Actor & { kind: "user" };
+  const org = s.p.account(s.user).workspace!.id;
+  assert.equal(s.p.assignPlan(sa, org, "plan_business", "moved to a team contract").direction, "switch");
+  assert.equal(s.p.entitlements(org).quotaMode, "monthly");
+  assert.ok(s.p.listAudit({ action: "subscription.switch" }).length === 1);
+});

@@ -63,9 +63,34 @@ const PILL = {
 };
 const pill = (s, label) => h("span", { class: `pill ${PILL[s] ?? ""}` }, label ?? String(s ?? "–").replace(/_/g, " "));
 
+/**
+ * Splits a long list into pages in the browser: renders the first page with Previous/Next and a page-size choice,
+ * and re-renders only the list on change. Short lists (one page) get no controls.
+ */
+function paged(items, render, opts = {}) {
+  const sizes = opts.sizes ?? [25, 50, 100];
+  let size = sizes[0];
+  let page = 0;
+  const body = h("div", {});
+  const bar = h("div", { class: "pager", role: "navigation", "aria-label": opts.label ?? "Pages" });
+  const draw = () => {
+    const pages = Math.max(1, Math.ceil(items.length / size));
+    page = Math.min(page, pages - 1);
+    body.replaceChildren(...[render(items.slice(page * size, page * size + size))].flat(Infinity));
+    const prev = h("button", { class: "btn btn-sm", type: "button", disabled: page === 0, onclick: () => ((page -= 1), draw()) }, "Previous");
+    const next = h("button", { class: "btn btn-sm", type: "button", disabled: page >= pages - 1, onclick: () => ((page += 1), draw()) }, "Next");
+    const per = h("select", { "aria-label": "Rows per page", onchange: (e) => ((size = Number(e.target.value)), (page = 0), draw()) }, sizes.map((n) => h("option", { value: n, selected: n === size }, `${n} per page`)));
+    bar.replaceChildren(`${page * size + 1}–${Math.min(items.length, page * size + size)} of ${fmtNum(items.length)}`, h("span", { class: "muted" }, ` · page ${page + 1} of ${pages}`), per, prev, next);
+  };
+  if (items.length <= sizes[0]) return render(items);
+  draw();
+  return h("div", {}, body, bar);
+}
+
 function table(cols, rows, empty = "Nothing here yet.") {
   if (!rows.length) return h("div", { class: "table-wrap" }, h("div", { class: "empty" }, empty));
-  return h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.num ? "num" : null, scope: "col" }, c.label)))), h("tbody", {}, rows.map((r) => h("tr", {}, cols.map((c) => h("td", { class: c.num ? "num" : null }, c.cell(r))))))));
+  const head = h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.num ? "num" : null, scope: "col" }, c.label))));
+  return paged(rows, (slice) => h("div", { class: "table-wrap" }, h("table", {}, head.cloneNode(true), h("tbody", {}, slice.map((r) => h("tr", {}, cols.map((c) => h("td", { class: c.num ? "num" : null }, c.cell(r)))))))), { label: "Table pages" });
 }
 
 function kpi(label, value, def, note) {
@@ -450,6 +475,58 @@ function tabs(names, active, onpick) {
   return h("div", { class: "tabs", role: "tablist" }, names.map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === active), onclick: () => onpick(k) }, l)));
 }
 
+/** Upgrade/downgrade and increase/decrease controls for a workspace's plan (super admin and billing admin). */
+function planButtons(orgId, e) {
+  const term = e.quotaMode === "term";
+  const now = term ? `${e.plan.name}: ${fmtNum(e.assessments.used)} of ${fmtNum(e.assessments.limit)} scans used, valid until ${fmtDay(e.assessments.expiresAt)}` : `${e.plan.name}: ${fmtNum(e.assessments.limit)} assessments a month`;
+  const change = h("button", { class: "btn btn-primary", onclick: async () => {
+    const plans = (await api("/api/v1/admin/plans")).filter((p) => p.active);
+    const rank = (p) => [p.price ?? 0, p.quotaMode === "term" ? p.scanQuota : p.assessmentsPerMonth];
+    const cur = rank(e.plan);
+    const tag = (p) => {
+      if (p.id === e.plan.id) return "current";
+      if (p.quotaMode !== e.plan.quotaMode) return p.quotaMode === "term" ? "switch to a scan plan" : "switch to an organization plan";
+      const r = rank(p);
+      return r[0] > cur[0] || (r[0] === cur[0] && r[1] > cur[1]) ? "↑ upgrade" : "↓ downgrade";
+    };
+    const label = (p) => `${p.name} – ${p.quotaMode === "term" ? `${fmtNum(p.scanQuota)} scans / ${p.validityDays} days` : `${fmtNum(p.assessmentsPerMonth)} assessments / month`}${p.price ? ` · ${money(p.price, p.currency)}` : ""} (${tag(p)})`;
+    const out = await ask({
+      title: "Upgrade or downgrade plan",
+      intro: `Now: ${now}. The new plan starts today without payment. Audited.`,
+      fields: [
+        { name: "planId", label: "New plan", type: "select", value: e.plan.id, options: plans.map((p) => ({ value: p.id, label: label(p) })) },
+        { name: "carryOver", label: "Keep the unused scans (and remaining paid time)", type: "checkbox", value: true, hint: "Untick for a clean downgrade: the new plan's scans only, starting today." },
+        reasonField,
+      ],
+      submitLabel: "Change plan",
+      submit: (v) => api(`/api/v1/admin/organizations/${orgId}/change-plan`, { method: "POST", body: v }),
+    });
+    if (out?.direction) {
+      await route();
+      flash("ok", `Plan ${{ same: "renewed", switch: "switched", upgrade: "upgraded", downgrade: "downgraded" }[out.direction]}: now ${out.entitlements.plan.name}.`);
+    }
+  } }, "Change plan");
+  if (!term) return [change];
+  const adjust = h("button", { class: "btn", onclick: async () => {
+    const out = await ask({
+      title: "Increase or decrease the plan",
+      intro: `Now: ${now}. Use positive numbers to add, negative to remove. Scans can't go below the ${fmtNum(e.assessments.used)} already used.`,
+      fields: [
+        { name: "scansDelta", label: "Change in scans (e.g. 50 or -20)", type: "number", value: 0, step: 1 },
+        { name: "daysDelta", label: "Change in validity days (e.g. 7 or -3)", type: "number", value: 0, step: 1 },
+        reasonField,
+      ],
+      submitLabel: "Apply",
+      submit: (v) => api(`/api/v1/admin/organizations/${orgId}/adjust-plan`, { method: "POST", body: { scansDelta: v.scansDelta ?? 0, daysDelta: v.daysDelta ?? 0, reason: v.reason } }),
+    });
+    if (out?.assessments) {
+      await route();
+      flash("ok", `Now ${fmtNum(out.assessments.limit)} scans, valid until ${fmtDay(out.assessments.expiresAt)}.`);
+    }
+  } }, "Increase / decrease");
+  return [change, adjust];
+}
+
 async function adminOrganization(id, params) {
   const d = await api(`/api/v1/admin/organizations/${id}`);
   const perms = state.me.platform.permissions;
@@ -484,6 +561,7 @@ async function adminOrganization(id, params) {
       ], submit: (v) => api(`/api/v1/admin/organizations/${id}/quota-overrides`, { method: "POST", body: { ...v, expiresAt: new Date(`${v.expiresAt}T23:59:59Z`).toISOString() } }) })) reload();
     } }, "Quota override"));
   }
+  if (perms.includes("platform.subscriptions.manage")) actions.unshift(...planButtons(id, d.entitlements));
   const pick = (k) => (location.hash = `#/admin/organizations/${id}?tab=${k}`);
   const body = {
     overview: () => orgOverviewBody(d),
@@ -573,15 +651,7 @@ async function adminUser(id, params) {
       if (out?.resetPath) await showSecret("Password reset link", out.note, location.origin + out.resetPath);
     } }, "Reset password link"));
   }
-  if (d.main && perms.includes("platform.subscriptions.manage")) {
-    actions.push(h("button", { class: "btn", onclick: async () => {
-      const plans = await api("/api/v1/admin/plans");
-      if (await ask({ title: "Assign a plan", intro: "Activates the plan for this user's main workspace without payment. Scan plans start a new term today (unused credits carry over when the plan allows). Audited.", fields: [
-        { name: "planId", label: "Plan", type: "select", options: plans.filter((p) => p.active).map((p) => ({ value: p.id, label: p.quotaMode === "term" ? `${p.name} – ${p.scanQuota} scans / ${p.validityDays} days` : `${p.name} – ${p.assessmentsPerMonth} assessments / month` })) },
-        reasonField,
-      ], submitLabel: "Assign", submit: (v) => api(`/api/v1/admin/users/${u.id}/assign-plan`, { method: "POST", body: v }) })) route();
-    } }, "Assign plan"));
-  }
+  if (d.main && perms.includes("platform.subscriptions.manage")) actions.push(...planButtons(d.main.orgId, d.main.entitlements));
   if (!self && perms.includes("platform.admins.manage")) {
     actions.push(h("button", { class: "btn", onclick: async () => {
       if (await ask({ title: `Platform role for ${u.email}`, intro: "Platform roles give access to this administration area. The user is signed out so the change applies at once.", fields: [
@@ -844,7 +914,7 @@ function projectsBody(projects, ctx) {
   const canProj = can && ctx.org.permissions.includes("projects.manage");
   const canScope = can && ctx.org.permissions.includes("scopes.manage");
   if (!projects.length) return h("div", { class: "card empty" }, "No projects yet.");
-  return projects.map((p) => h("div", { class: "card", style: "margin-bottom:12px" },
+  return paged(projects, (slice) => slice.map((p) => h("div", { class: "card", style: "margin-bottom:12px" },
     h("div", { class: "head", style: "margin-bottom:8px" },
       h("div", {}, h("h2", { style: "margin:0" }, p.name, " ", pill(p.environment === "production" ? "suspended" : "info", p.environment)), p.description ? h("p", { class: "muted small" }, p.description) : null),
       h("div", { class: "actions" },
@@ -870,7 +940,7 @@ function projectsBody(projects, ctx) {
         if (await ask({ title: `Remove ${s.origin}`, intro: "Running assessments are told to stop at their next page.", fields: [reasonField], danger: true, submitLabel: "Remove", submit: (v) => api(`/api/v1/orgs/${ctx.org.id}/projects/${p.id}/scopes/${s.id}/remove`, { method: "POST", body: v }) })) route();
       } }, "Remove") } : null,
     ].filter(Boolean), p.scopes, "No origins authorized: assessments cannot start for this project yet."),
-  ));
+  )), { sizes: [10, 25, 50], label: "Project pages" });
 }
 
 function usageBody(u) {

@@ -93,7 +93,8 @@ const S = {
   verify: z.object({ paymentId: z.string().max(60), token: z.string().max(200), razorpayOrderId: z.string().max(100), razorpayPaymentId: z.string().max(100), razorpaySignature: z.string().max(200) }),
   fail: z.object({ paymentId: z.string().max(60), token: z.string().max(200), reason: z.string().max(300), cancelled: z.boolean().optional() }),
   devComplete: z.object({ paymentId: z.string().max(60), token: z.string().max(200), outcome: z.enum(["paid", "failed"]) }),
-  assignPlan: z.object({ planId: z.string().max(60), reason }),
+  assignPlan: z.object({ planId: z.string().max(60), reason, carryOver: z.boolean().optional() }),
+  adjust: z.object({ scansDelta: z.number().int().optional(), daysDelta: z.number().int().optional(), reason }),
   finish: z.object({ status: z.enum(["completed", "failed", "cancelled", "interrupted"]), pages: z.number().optional(), actions: z.number().optional(), findings: z.object({ critical: z.number().optional(), major: z.number().optional(), minor: z.number().optional(), info: z.number().optional() }).optional(), error: z.string().max(500).optional() }),
 };
 
@@ -156,8 +157,14 @@ export function portalRoutes(deps: PortalHttpDeps) {
     const b = parse(S.assignPlan, c.body);
     const d = p.userDetail(c.params[0]!);
     if (!d.main) throw new PortalError(409, "no_workspace", "this user has no workspace");
-    return p.assignPlan(a, d.main.orgId, b.planId, b.reason);
+    return p.assignPlan(a, d.main.orgId, b.planId, b.reason, { carryOver: b.carryOver });
   });
+  // Upgrade or downgrade a workspace's plan, or increase/decrease its current scan plan (super admin, billing admin).
+  add("POST", "/api/v1/admin/organizations/:id/change-plan", "user", (c) => {
+    const b = parse(S.assignPlan, c.body);
+    return p.assignPlan(admin(c, "platform.subscriptions.manage"), c.params[0]!, b.planId, b.reason, { carryOver: b.carryOver });
+  });
+  add("POST", "/api/v1/admin/organizations/:id/adjust-plan", "user", (c) => p.adjustTerm(admin(c, "platform.subscriptions.manage"), c.params[0]!, parse(S.adjust, c.body)));
   add("POST", "/api/v1/admin/users/:id/password-reset", "user", (c) => {
     const r = p.createPasswordReset(admin(c, "platform.users.manage"), c.params[0]!);
     return { ...r, note: "No email service is configured: send this link to the user yourself. It works once, for 24 hours." };
