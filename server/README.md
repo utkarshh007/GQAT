@@ -1,5 +1,8 @@
 # Netras service
 
+> The **SpiderNetra Operations Portal** (organizations, users, plans, usage, projects, assessments, audit) is served by
+> this service at `/portal` and `/api/v1/*`. See [PORTAL.md](PORTAL.md).
+
 The brain behind the SpiderNetra Chrome extension. It authenticates each client by licence key, meters
 usage per month, rate-limits per licence, and answers four calls: `decide` (next action), `judge` (is this
 page broken?), `report` (executive summary) and `me` (licence status). The API contract is in
@@ -40,6 +43,8 @@ curl -H "Authorization: Bearer ns_live_..." http://127.0.0.1:8787/v1/me
 | `ALLOWED_EXTENSION_IDS` | unset | Comma-separated Chrome extension ids allowed by CORS. Unset: any `chrome-extension://` origin. Set this in production to your published extension id (and your unpacked dev id if needed). |
 | `BODY_LIMIT_BYTES` | `2097152` | Maximum request body (2 MB, enough for a 1280px JPEG screenshot). |
 | `NETRAS_MODEL_TIMEOUT_MS` | `25000` | Timeout for each model call. Each call is retried once on timeout, network error, 408/409/429 or 5xx. |
+| `PORTAL_ORIGIN` | unset | Public origin of the operations portal (for the CSRF origin check). https also enables Secure cookies. |
+| `COOKIE_SECURE` | unset | `1` forces the Secure flag on portal session cookies. |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Override for a proxy/gateway. |
 
 ## Licences

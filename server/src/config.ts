@@ -12,6 +12,10 @@ export type Config = {
   bodyLimitBytes: number;
   modelTimeoutMs: number;
   anthropicBaseUrl: string;
+  /** The operations portal's public origin (PORTAL_ORIGIN), used for the CSRF origin check; unset: the Host header. */
+  portalOrigin: string | undefined;
+  /** Session cookies get the Secure flag: true when PORTAL_ORIGIN is https, or COOKIE_SECURE=1. */
+  secureCookies: boolean;
 };
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -32,6 +36,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bodyLimitBytes: intFrom(env.BODY_LIMIT_BYTES, 2 * 1024 * 1024),
     modelTimeoutMs: intFrom(env.NETRAS_MODEL_TIMEOUT_MS, 25_000),
     anthropicBaseUrl: nonEmpty(env.ANTHROPIC_BASE_URL) ?? "https://api.anthropic.com",
+    portalOrigin: nonEmpty(env.PORTAL_ORIGIN)?.replace(/\/+$/, ""),
+    secureCookies: env.COOKIE_SECURE === "1" || /^https:/i.test(env.PORTAL_ORIGIN ?? ""),
   };
 }
 

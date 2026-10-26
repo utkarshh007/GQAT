@@ -3,6 +3,8 @@ import { createServer as createHttpServer, type IncomingMessage, type Server, ty
 import type { z } from "zod";
 import type { Brain, Logger } from "./brain.ts";
 import type { Config } from "./config.ts";
+import { portalRoutes } from "./portal/http.ts";
+import type { Portal } from "./portal/portal.ts";
 import { DEFAULT_RATE_LIMITS, LicenceStore, PLANS, RateLimiter, type Licence, type MeterKind, type RateLimits } from "./licences.ts";
 import {
   DecideRequestSchema,
@@ -20,6 +22,8 @@ export type AppDeps = {
   brain: Brain;
   rateLimits?: RateLimits;
   log?: Logger;
+  /** The operations portal (/portal and /api/v1/*); omitted, those paths answer 404. */
+  portal?: Portal;
 };
 
 class HttpError extends Error {
@@ -155,7 +159,15 @@ export function createApp(deps: AppDeps): Server {
     }
   };
 
+  const portalHandler = deps.portal
+    ? portalRoutes({ portal: deps.portal, readJson, isAllowedExtensionOrigin: (o) => isAllowedOrigin(o, config.allowedExtensionIds), publicOrigin: config.portalOrigin, secureCookies: config.secureCookies })
+    : null;
+
   const handle = async (req: IncomingMessage, res: ServerResponse, state: { licenceId?: string }) => {
+    if (portalHandler) {
+      const status = await portalHandler(req, res);
+      if (status !== null) return status;
+    }
     const origin = req.headers.origin;
     if (origin !== undefined) {
       if (!isAllowedOrigin(origin, config.allowedExtensionIds)) throw new HttpError(403, "origin not allowed");

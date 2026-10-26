@@ -13,7 +13,8 @@
     "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "issue-licence": "node scripts/issue-licence.ts",
-    "revoke-licence": "node scripts/revoke-licence.ts"
+    "revoke-licence": "node scripts/revoke-licence.ts",
+    "create-admin": "node scripts/create-admin.ts"
   },
   "dependencies": {
     "zod": "^4.1.0"

@@ -2,13 +2,15 @@
 import { createBrain } from "./brain.ts";
 import { loadConfig } from "./config.ts";
 import { LicenceStore } from "./licences.ts";
+import { Portal } from "./portal/portal.ts";
 import { createApp } from "./server.ts";
 
 const config = loadConfig();
 const log = (e: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), ...e }));
 const store = new LicenceStore(config.databasePath);
 const brain = createBrain(config, { log });
-const server = createApp({ config, store, brain, log });
+const portal = new Portal(store.db);
+const server = createApp({ config, store, brain, log, portal });
 
 server.requestTimeout = 60_000;
 server.headersTimeout = 15_000;
