@@ -1,6 +1,6 @@
 # Netras service
 
-The brain behind the Netras Spider Chrome extension. It authenticates each client by licence key, meters
+The brain behind the SpiderNetra Chrome extension. It authenticates each client by licence key, meters
 usage per month, rate-limits per licence, and answers four calls: `decide` (next action), `judge` (is this
 page broken?), `report` (executive summary) and `me` (licence status). The API contract is in
 [`../ARCHITECTURE.md`](../ARCHITECTURE.md).

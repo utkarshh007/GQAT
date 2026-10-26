@@ -1,4 +1,4 @@
-# Netras Spider: Chrome extension
+# SpiderNetra: Chrome extension
 
 An AI QA tester for any web application. Open your app, click the spider in the toolbar, choose what to test and
 watch it work in the side panel. It explores every reachable page, tests forms with good and bad data, checks the UI at
@@ -18,7 +18,7 @@ npm run build        # writes the unpacked extension to dist/
 
 1. Open `chrome://extensions` and switch on **Developer mode**.
 2. Click **Load unpacked** and choose `extension/dist`.
-3. Pin **Netras Spider** to the toolbar. Clicking the icon opens and closes the side panel ("Toggle Netras Spider").
+3. Pin **SpiderNetra** to the toolbar. Clicking the icon opens and closes the side panel ("Toggle SpiderNetra").
 
 Requires Chrome 116 or later.
 

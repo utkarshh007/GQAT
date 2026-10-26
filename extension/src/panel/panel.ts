@@ -110,7 +110,7 @@ $("run-form").addEventListener("submit", async (e) => {
   // Host access for the scope only, asked at the moment of use (this handler runs in the click's user gesture).
   try {
     const granted = await chrome.permissions.request({ origins: permissionPatterns(cfg.scope) });
-    if (!granted) return runError("Netras Spider needs permission for the scope's sites to test them.");
+    if (!granted) return runError("SpiderNetra needs permission for the scope's sites to test them.");
   } catch (err) {
     return runError(`Permission request failed: ${(err as Error).message}`);
   }

@@ -1,4 +1,4 @@
-# Netras Spider — architecture (v1)
+# SpiderNetra — architecture (v1)
 
 An AI QA tester for any web application, shipped as a **Chrome extension** with a toolbar toggle (like Gemini's).
 A QA engineer opens their app, clicks the spider, picks what to test, and watches it work in a side panel. The

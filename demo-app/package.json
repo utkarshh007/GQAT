@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A deliberately buggy demo shop for proving Netras Spider (see DEFECTS.md).",
+  "description": "A deliberately buggy demo shop for proving SpiderNetra (see DEFECTS.md).",
   "scripts": { "start": "node server.mjs" }
 }

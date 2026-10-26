@@ -2,7 +2,7 @@
   "name": "netras-spider-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Netras service: the brain behind the Netras Spider Chrome extension (licences, metering, decide/judge/report).",
+  "description": "Netras service: the brain behind the SpiderNetra Chrome extension (licences, metering, decide/judge/report).",
   "type": "module",
   "engines": {
     "node": ">=24"

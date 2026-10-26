@@ -182,7 +182,7 @@ export type MeResponse = {
 /** What a stored run looks like (chrome.storage.local "report:<id>", and the JSON export). Passwords are never stored. */
 export type RunRecord = {
   id: string;
-  tool: "Netras Spider";
+  tool: "SpiderNetra";
   version: string;
   startedAt: string;
   endedAt: string;

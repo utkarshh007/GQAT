@@ -1,6 +1,6 @@
 # Acme Shop demo: planted defects
 
-A deliberately buggy shop used to prove Netras Spider works. Run it with `node server.mjs [port]` (default
+A deliberately buggy shop used to prove SpiderNetra works. Run it with `node server.mjs [port]` (default
 `http://localhost:4517`). The extension's end-to-end test (`cd ../extension && npm run e2e`) starts it, runs the spider
 against it and checks which of these it finds. Matchers live in `extension/test/e2e/defects.ts`.
 

@@ -14,7 +14,7 @@ const record = (fs: Finding[] = findings, extra: Partial<RunRecord> = {}): RunRe
   const stats = buildStats(fs, { actions: 10, pages: 3, endpoints: 2, durationSeconds: 125.4 });
   return {
     id: "run-1",
-    tool: "Netras Spider",
+    tool: "SpiderNetra",
     version: "1.0.0",
     startedAt: "2026-01-01T00:00:00.000Z",
     endedAt: "2026-01-01T00:02:05.000Z",

@@ -1,6 +1,7 @@
 // Report building: statistics, a local executive summary (used offline or when the service is unavailable), the
 // self-contained HTML report and the JSON export. Pure, unit tested.
 import type { Category, CheckResult, Finding, Mode, RunRecord, RunStats, Severity } from "../shared/types.ts";
+import { spiderNetraLogo } from "../shared/logo.ts";
 import { ALL_MODES, SEVERITIES } from "../shared/types.ts";
 import { buildChecks, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_ORDER, categoryOf, CHECKS_BY_MODE, enrichFinding } from "./knowledge.ts";
 
@@ -53,7 +54,7 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
     ? ` Of the ${checks.length} site checks, ${checks.filter((c) => c.status === "passed").length} passed, ${checks.filter((c) => c.status === "issues").length} found issues and ${checks.filter((c) => c.status === "not-run").length} did not run.`
     : "";
   if (!findings.length) {
-    return `Netras Spider tested ${where} for ${plural(mins, "minute")}, visiting ${plural(stats.pages, "page")} and performing ${stats.actions} actions. No defects were found in the areas it could reach.${checkLine} Coverage is limited to what was reachable within the time budget and safety level.`;
+    return `SpiderNetra tested ${where} for ${plural(mins, "minute")}, visiting ${plural(stats.pages, "page")} and performing ${stats.actions} actions. No defects were found in the areas it could reach.${checkLine} Coverage is limited to what was reachable within the time budget and safety level.`;
   }
   const bySev = (a: Finding, b: Finding) => SEV_RANK[a.severity] - SEV_RANK[b.severity];
   const security = findings.filter(isSecurityFinding).sort(bySev);
@@ -77,7 +78,7 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
   const top = worst.length ? ` ${security.length ? "Other important issues" : "The most important"}: ${worst.map((f) => f.title).join("; ")}.` : "";
   // Paragraphs (blank lines): the verdict, then security, then everything else.
   const rest = `${top}${checkLine} Findings by area: ${areas}.`.trim();
-  return [`Netras Spider tested ${where} for ${plural(mins, "minute")}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.`, securityLine.trim(), rest].filter(Boolean).join("\n\n");
+  return [`SpiderNetra tested ${where} for ${plural(mins, "minute")}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.`, securityLine.trim(), rest].filter(Boolean).join("\n\n");
 }
 
 export function escapeHtml(s: string): string {
@@ -216,7 +217,7 @@ ${items.map(({ f, n }) => card(f, n)).join("\n")}</section>`;
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Netras Spider report: ${e(r.config.scope.join(", "))}</title>
+<title>SpiderNetra report: ${e(r.config.scope.join(", "))}</title>
 <style>
 :root{--red:#e10600;--ink:#16181d;--muted:#5b6270;--line:#e3e5ea;--bg:#fff;--soft:#f6f7f9}
 *{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
@@ -258,7 +259,7 @@ a{color:#0b57d0}
 @media (max-width:640px){.cards{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}table.findex td:nth-child(5),table.findex th:nth-child(5){display:none}}
 @media print{body{font-size:12px}.wrap{max-width:none;padding:0}.cov{max-height:none;overflow:visible}.finding,.card,tr{break-inside:avoid}h2,h3{break-after:avoid}#findings,#appendices{break-before:page}a{color:inherit}.back{display:none}}
 </style></head><body><div class="wrap">
-<div class="brand"><svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><g stroke="#e10600" stroke-width="4" fill="none" stroke-linecap="round"><path d="M24 30 10 18 4 22M24 34 8 32 2 38M26 38 12 48 8 58M40 30 54 18 60 22M40 34 56 32 62 38M38 38 52 48 56 58"/></g><circle cx="32" cy="24" r="7" fill="#e10600"/><ellipse cx="32" cy="40" rx="11" ry="13" fill="#e10600"/></svg><b>Netras Spider</b><span>QA and security report</span></div>
+<div class="brand">${spiderNetraLogo({ idPrefix: "rp" }).replace("<svg ", '<svg width="40" height="40" ')}<b>SpiderNetra</b><span>QA and security report</span></div>
 <h1>${e(r.config.scope.join(", "))}</h1>
 <p class="muted">Run ${e(r.id)} · ${e(new Date(r.startedAt).toLocaleString())} – ${e(new Date(r.endedAt).toLocaleString())} (${mins} min) · modes: ${e(r.config.modes.map(modeName).join(", "))} · safety level <b>${e(r.config.safety)}</b> · brain: ${r.brain === "netras" ? "Netras service" : "built-in rules (offline)"} · seed ${e(String(r.config.seed))} · ended: ${e(r.stoppedBy)}</p>
 
@@ -322,7 +323,7 @@ ${list(r.coverage.endpoints, "None recorded")}
 ${r.log?.length ? `<h3 class="sub" id="app-log">E. Run log</h3>\n<p class="muted">What the spider did, in order: what it tested, and what it skipped or could not finish, and why.</p>\n<pre style="white-space:pre-wrap;font-size:12px;max-height:600px;overflow:auto">${e(r.log.join("\n"))}</pre>` : ""}
 </section>
 
-<p class="meta" style="margin-top:40px">Generated by Netras Spider ${e(r.version)}. Test accounts: ${r.config.accounts.map((a) => e(`${a.role} (${a.username})`)).join(", ") || "none"}. Passwords are never stored in reports.</p>
+<p class="meta" style="margin-top:40px">Generated by SpiderNetra ${e(r.version)}. Test accounts: ${r.config.accounts.map((a) => e(`${a.role} (${a.username})`)).join(", ") || "none"}. Passwords are never stored in reports.</p>
 </div></body></html>`;
 }
 

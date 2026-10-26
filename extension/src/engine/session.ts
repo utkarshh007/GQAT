@@ -307,7 +307,7 @@ export class Session {
     }
     const record: RunRecord = {
       id: this.runId,
-      tool: "Netras Spider",
+      tool: "SpiderNetra",
       version: VERSION,
       startedAt: this.startedAt,
       endedAt,
