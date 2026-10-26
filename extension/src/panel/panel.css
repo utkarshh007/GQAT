@@ -132,6 +132,9 @@ input:focus, textarea:focus { border-color: var(--red); box-shadow: 0 0 0 2px va
 
 .log { background: var(--field); color: #e3d9db; border: 1px solid var(--line); border-radius: 6px; padding: 8px; height: 220px; overflow: auto; font: 11px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; word-break: break-word; margin: 0; }
 
+.reports-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.btn-danger { color: var(--critical); border-color: rgba(255, 77, 106, .55); }
+.btn-danger:hover { background: var(--red-soft); border-color: var(--critical); }
 .reports .report { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: var(--surface); }
 .reports .report .when { font-weight: 600; }
 .reports .report .scope { color: var(--muted); word-break: break-all; font-size: 12px; }

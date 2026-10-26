@@ -314,6 +314,8 @@ function download(name: string, type: string, content: string): void {
 async function renderReports(): Promise<void> {
   const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
   const box = $("reports");
+  $("reports-bar").hidden = !reports.length;
+  $("reports-count").textContent = `${reports.length} saved report${reports.length === 1 ? "" : "s"}`;
   if (!reports.length) {
     box.innerHTML = '<p class="empty">No reports yet. Finished runs appear here.</p>';
     return;
@@ -345,8 +347,18 @@ $("reports").addEventListener("click", async (e) => {
   }
   const rec = await getRecord(id);
   if (!rec) return;
-  if (act === "html") download(`netras-spider-${stamp}.html`, "text/html", buildHtmlReport(rec));
-  else download(`netras-spider-${stamp}.json`, "application/json", buildJsonReport(rec));
+  if (act === "html") download(`spidernetra-${stamp}.html`, "text/html", buildHtmlReport(rec));
+  else download(`spidernetra-${stamp}.json`, "application/json", buildJsonReport(rec));
+});
+
+$("delete-all-reports").addEventListener("click", async () => {
+  const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
+  if (!reports.length) return renderReports();
+  if (!confirm(`Delete all ${reports.length} saved report${reports.length === 1 ? "" : "s"}, with their screenshots? This cannot be undone.`)) return;
+  // Every stored report, including any the index lost track of.
+  const keys = Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith("report:"));
+  await chrome.storage.local.remove([...keys, "reports"]);
+  await renderReports();
 });
 
 // ---------- settings ----------
