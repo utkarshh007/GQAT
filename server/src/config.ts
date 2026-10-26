@@ -16,6 +16,14 @@ export type Config = {
   portalOrigin: string | undefined;
   /** Session cookies get the Secure flag: true when PORTAL_ORIGIN is https, or COOKIE_SECURE=1. */
   secureCookies: boolean;
+  /** Payments: PAYMENT_PROVIDER=razorpay (with RAZORPAY_* keys) or dev (development only); unset: purchases are off. */
+  paymentProvider: string | undefined;
+  razorpayKeyId: string | undefined;
+  razorpayKeySecret: string | undefined;
+  razorpayWebhookSecret: string | undefined;
+  /** ALLOW_PRIVATE_TARGETS=1 lets self-serve users scan localhost/private addresses (local development only). */
+  allowPrivateTargets: boolean;
+  production: boolean;
 };
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -37,6 +45,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     modelTimeoutMs: intFrom(env.NETRAS_MODEL_TIMEOUT_MS, 25_000),
     anthropicBaseUrl: nonEmpty(env.ANTHROPIC_BASE_URL) ?? "https://api.anthropic.com",
     portalOrigin: nonEmpty(env.PORTAL_ORIGIN)?.replace(/\/+$/, ""),
+    paymentProvider: nonEmpty(env.PAYMENT_PROVIDER),
+    razorpayKeyId: nonEmpty(env.RAZORPAY_KEY_ID),
+    razorpayKeySecret: nonEmpty(env.RAZORPAY_KEY_SECRET),
+    razorpayWebhookSecret: nonEmpty(env.RAZORPAY_WEBHOOK_SECRET),
+    allowPrivateTargets: env.ALLOW_PRIVATE_TARGETS === "1",
+    production: env.NODE_ENV === "production",
     secureCookies: env.COOKIE_SECURE === "1" || /^https:/i.test(env.PORTAL_ORIGIN ?? ""),
   };
 }

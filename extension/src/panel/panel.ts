@@ -1,4 +1,5 @@
 // Side panel UI: configure and start a run, watch it live, download past reports, settings.
+import { initAccount, refreshAccount, showUpgrade, signOut } from "./accountview.ts";
 import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
 import { buildHtmlReport, buildJsonReport, modeName, richText } from "../engine/report.ts";
@@ -107,6 +108,8 @@ $("run-form").addEventListener("submit", async (e) => {
     return runError(`Type ${cfg.scope[0]} exactly to confirm the full safety level.`);
   }
   for (const a of cfg.accounts) if (!parseScopeEntry(a.loginUrl)) return runError(`The login URL for "${a.role}" is not a valid URL.`);
+  if (!($("authorized") as HTMLInputElement).checked) return runError("Confirm that you own this site or have permission to test it.");
+  cfg.authorized = true;
   // Host access for the scope only, asked at the moment of use (this handler runs in the click's user gesture).
   try {
     const granted = await chrome.permissions.request({ origins: permissionPatterns(cfg.scope) });
@@ -116,7 +119,14 @@ $("run-form").addEventListener("submit", async (e) => {
   }
   await saveLastConfig(cfg);
   const r = await send<StartReply>({ type: "start", config: cfg, tabId });
-  if (!r.ok) return runError(r.error);
+  if (!r.ok) {
+    runError(r.error);
+    if (r.code === "signed_out") await signOut(false);
+    else if (r.code === "quota_exhausted" || r.code === "subscription_inactive") await showUpgrade(r.code);
+    void refreshAccount();
+    return;
+  }
+  void refreshAccount();
   openFindings.clear();
   openMore.clear();
   shots.clear();
@@ -287,7 +297,10 @@ chrome.runtime.onMessage.addListener((msg: BackgroundBroadcast) => {
     const wasRunning = status.state === "running" || status.state === "stopping";
     status = msg.status;
     renderStatus();
-    if (wasRunning && status.state === "done") void renderReports();
+    if (wasRunning && status.state === "done") {
+      void renderReports();
+      void refreshAccount();
+    }
   }
 });
 setInterval(() => {
@@ -452,7 +465,9 @@ async function bindTab(): Promise<void> {
 
 async function init(): Promise<void> {
   await bindTab();
-  await loadSettings();
+  const settings = await loadSettings();
+  // Signed out: only the sign-in screen shows; the rest of the panel appears once the user is signed in.
+  await initAccount(settings, () => {});
   await loadLastConfig();
   await pollStatus();
   if (status.state === "running" || status.state === "stopping" || status.findings.length) showTab("live");

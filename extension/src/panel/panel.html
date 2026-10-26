@@ -13,6 +13,47 @@
     <span id="state-pill" class="pill pill-idle" role="status" aria-live="polite">Idle</span>
   </header>
 
+  <!-- SIGNED OUT -->
+  <section id="auth" class="auth" hidden>
+    <p class="auth-intro">Find bugs, broken flows, accessibility problems and common security gaps in your web app. <b>Your first URL scan is free.</b></p>
+    <div id="auth-tabs" class="tabs" role="tablist" aria-label="Account">
+      <button role="tab" type="button" id="auth-tab-login" aria-selected="true">Sign in</button>
+      <button role="tab" type="button" id="auth-tab-signup" aria-selected="false">Create account</button>
+    </div>
+    <form id="login-form" class="auth-form" novalidate>
+      <div class="field"><label for="login-email">Email</label><input id="login-email" type="email" autocomplete="username" required></div>
+      <div class="field">
+        <label for="login-password">Password</label>
+        <div class="inline"><input id="login-password" type="password" autocomplete="current-password" required><button type="button" class="btn btn-ghost" data-toggle-pw="login-password" aria-pressed="false" aria-label="Show password">Show</button></div>
+      </div>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <div class="actions"><button type="submit" class="btn btn-primary">Sign in</button><button type="button" id="forgot-link" class="btn btn-ghost">Forgot password?</button></div>
+    </form>
+    <form id="signup-form" class="auth-form" novalidate hidden>
+      <div class="field"><label for="signup-name">Your name</label><input id="signup-name" type="text" autocomplete="name" required></div>
+      <div class="field"><label for="signup-email">Email</label><input id="signup-email" type="email" autocomplete="username" required></div>
+      <div class="field">
+        <label for="signup-password">Password <span class="hint">at least 12 characters</span></label>
+        <div class="inline"><input id="signup-password" type="password" autocomplete="new-password" required><button type="button" class="btn btn-ghost" data-toggle-pw="signup-password" aria-pressed="false" aria-label="Show password">Show</button></div>
+      </div>
+      <p id="signup-error" class="error" role="alert" hidden></p>
+      <div class="actions"><button type="submit" class="btn btn-primary">Create free account</button></div>
+      <p class="hint small">The same account signs in to the SpiderNetra portal. Free plan: 1 URL scan. Paid plans: weekly, monthly or yearly.</p>
+    </form>
+    <form id="forgot-form" class="auth-form" novalidate hidden>
+      <h2>Reset your password</h2>
+      <div class="field"><label for="forgot-email">Email</label><input id="forgot-email" type="email" autocomplete="username"></div>
+      <p id="forgot-msg" class="msg" role="status" aria-live="polite"></p>
+      <div class="actions"><button type="submit" class="btn btn-primary">Request a reset</button><button type="button" id="forgot-back" class="btn btn-ghost">Back to sign in</button></div>
+      <p class="hint small">Email delivery is not set up yet: support sends you a one-time reset link.</p>
+    </form>
+    <details class="server">
+      <summary>Server</summary>
+      <div class="field"><label for="auth-server">SpiderNetra server address</label><input id="auth-server" type="url" spellcheck="false" placeholder="https://portal.spidernetra.example"></div>
+    </details>
+  </section>
+
+  <div id="app" hidden>
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="tab-run" aria-controls="view-run" aria-selected="true">Run</button>
     <button role="tab" id="tab-live" aria-controls="view-live" aria-selected="false" tabindex="-1">Live <span id="live-count" class="count" hidden></span></button>
@@ -23,6 +64,18 @@
   <main>
     <!-- RUN -->
     <section id="view-run" role="tabpanel" aria-labelledby="tab-run">
+      <div id="acct-card" class="acct" hidden>
+        <div class="acct-row"><span><b id="acct-plan">Plan</b> <span id="acct-status" class="pill"></span></span><span id="acct-left" class="acct-left"></span></div>
+        <div class="meter"><div id="acct-meter"></div></div>
+        <div class="acct-row small"><span id="acct-expiry" class="hint"></span><span id="acct-who" class="hint"></span></div>
+        <div class="actions"><button type="button" id="acct-upgrade" class="btn btn-ghost btn-small">Upgrade</button><button type="button" id="acct-refresh" class="btn btn-ghost btn-small">Refresh</button><button type="button" id="acct-portal" class="btn btn-ghost btn-small">Open portal</button></div>
+      </div>
+      <div id="upgrade" class="upgrade" hidden>
+        <h2>Choose a plan to keep scanning</h2>
+        <p id="upgrade-why" class="error"></p>
+        <div id="upgrade-plans" class="plans"></div>
+        <p id="upgrade-note" class="hint small"></p>
+      </div>
       <form id="run-form" novalidate>
         <div class="field">
           <label for="scope">Scope <span class="hint">origins the spider may visit, one per line</span></label>
@@ -74,6 +127,7 @@
           <button type="button" id="add-account" class="btn btn-ghost">+ Add test account</button>
         </fieldset>
 
+        <label class="check"><input type="checkbox" id="authorized"><span><b>I own this site or have permission to test it</b><small>Required. One run is one URL scan, whatever it discovers inside the site.</small></span></label>
         <p id="run-error" class="error" role="alert" hidden></p>
         <div class="actions">
           <button type="submit" id="start" class="btn btn-primary">Start testing</button>
@@ -118,9 +172,17 @@
 
     <!-- SETTINGS -->
     <section id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <div class="me acct-settings">
+        <dl>
+          <dt>Signed in as</dt><dd id="set-acct-email">–</dd>
+          <dt>Workspace</dt><dd id="set-acct-workspace">–</dd>
+          <dt>Plan</dt><dd id="set-acct-plan">–</dd>
+        </dl>
+        <div class="actions"><button type="button" id="open-portal" class="btn btn-ghost btn-small">Open portal</button><button type="button" id="sign-out" class="btn btn-ghost btn-small btn-danger">Sign out</button></div>
+      </div>
       <form id="settings-form" novalidate>
         <div class="field">
-          <label for="service-url">Netras service URL</label>
+          <label for="service-url">AI service URL <span class="hint">optional, for the AI brain</span></label>
           <input id="service-url" type="url" spellcheck="false" placeholder="https://api.netras.example">
         </div>
         <div class="field">
@@ -141,6 +203,7 @@
       </form>
     </section>
   </main>
+  </div>
   <template id="account-tpl">
     <div class="account">
       <input class="a-role" type="text" placeholder="Role (e.g. admin)" aria-label="Role">

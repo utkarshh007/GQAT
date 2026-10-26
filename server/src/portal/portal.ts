@@ -4,7 +4,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ORG_RANK, orgCan, platformCan, PLATFORM_ROLES, type OrgRole, type Permission, type PlatformRole, ORG_ROLES, ORG_MATRIX, PLATFORM_MATRIX } from "./rbac.ts";
 import { MODULES, migrate, type Module } from "./schema.ts";
-import { hashPassword, newId, newToken, normalizeOrigin, originAuthorized, passwordProblem, sha256, verifyPassword, type ScopeRule } from "./security.ts";
+import type { DevProvider, PaymentProvider } from "./payments.ts";
+import { hashPassword, isRestrictedHost, newId, newToken, normalizeOrigin, originAuthorized, passwordProblem, sha256, verifyPassword, type ScopeRule } from "./security.ts";
 
 export class PortalError extends Error {
   readonly status: number;
@@ -41,19 +42,49 @@ export const TRANSITIONS: Record<AssessmentStatus, AssessmentStatus[]> = {
 
 type Row = Record<string, any>;
 
-export type PortalOptions = { now?: () => Date; sessionIdleHours?: number; sessionMaxDays?: number; inviteDays?: number; staleAssessmentMinutes?: number };
+export type PlanPatch = Partial<{
+  name: string; description: string; price: number | null; currency: string; maxUsers: number; maxProjects: number; assessmentsPerMonth: number; maxConcurrent: number; retentionDays: number; modules: Module[];
+  exportAllowed: boolean; trialDays: number; active: boolean; quotaMode: "monthly" | "term"; validityDays: number; scanQuota: number; billingInterval: string; selfServe: boolean; isFree: boolean; carryOver: boolean; sort: number;
+}>;
+
+export type PortalOptions = {
+  now?: () => Date;
+  sessionIdleHours?: number;
+  sessionMaxDays?: number;
+  extensionSessionDays?: number;
+  extensionIdleDays?: number;
+  inviteDays?: number;
+  staleAssessmentMinutes?: number;
+  /** Allow self-serve scans of loopback/private/internal hosts (local development only). */
+  allowPrivateTargets?: boolean;
+  payments?: PaymentProvider | null;
+};
+
+const DAY = 86_400_000;
+
+export type Plan = ReturnType<Portal["planView"]>;
 
 export class Portal {
   readonly db: DatabaseSync;
   readonly now: () => Date;
   /** The current request's correlation id, set by the HTTP layer just before a (synchronous) call. */
   correlationId: string | null = null;
-  private readonly opts: Required<Omit<PortalOptions, "now">>;
+  private readonly opts: Required<Omit<PortalOptions, "now" | "payments">>;
+  readonly payments: PaymentProvider | null;
 
   constructor(db: DatabaseSync, opts: PortalOptions = {}) {
     this.db = db;
     this.now = opts.now ?? (() => new Date());
-    this.opts = { sessionIdleHours: opts.sessionIdleHours ?? 12, sessionMaxDays: opts.sessionMaxDays ?? 7, inviteDays: opts.inviteDays ?? 7, staleAssessmentMinutes: opts.staleAssessmentMinutes ?? 120 };
+    this.payments = opts.payments ?? null;
+    this.opts = {
+      sessionIdleHours: opts.sessionIdleHours ?? 12,
+      sessionMaxDays: opts.sessionMaxDays ?? 7,
+      extensionSessionDays: opts.extensionSessionDays ?? 30,
+      extensionIdleDays: opts.extensionIdleDays ?? 14,
+      inviteDays: opts.inviteDays ?? 7,
+      staleAssessmentMinutes: opts.staleAssessmentMinutes ?? 120,
+      allowPrivateTargets: opts.allowPrivateTargets ?? false,
+    };
     db.exec("PRAGMA foreign_keys = ON");
     migrate(db, this.now);
   }
@@ -138,29 +169,32 @@ export class Portal {
   }
 
   /** Signs in. The error never says whether the email exists. Returns the session token (set as a cookie). */
-  login(email: string, password: string): { token: string; user: User } {
+  login(email: string, password: string, kind: "portal" | "extension" = "portal"): { token: string; user: User } {
     const r = this.one("SELECT * FROM users WHERE email = ?", email.trim().toLowerCase());
     const ok = r ? verifyPassword(password, r.password_hash) : (verifyPassword(password, DUMMY_HASH), false);
     if (!r || !ok || r.status !== "active") {
       this.audit({ kind: "system", label: `sign-in attempt for ${email.trim().slice(0, 254)}` }, { action: "auth.login", resourceType: "user", resourceId: r?.id ?? null, outcome: "denied", reason: !r || !ok ? "wrong email or password" : "account disabled" });
       throw new PortalError(401, "invalid_credentials", "wrong email or password");
     }
-    const { token, hash } = newToken("sns_");
+    // Extension sessions are bearer tokens kept in the extension's private storage: longer-lived, separately revocable.
+    const { token, hash } = newToken(kind === "extension" ? "sne_" : "sns_");
     const at = this.iso();
-    this.run("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)", hash, r.id, at, at, this.iso(this.opts.sessionMaxDays * 86_400_000));
+    const maxDays = kind === "extension" ? this.opts.extensionSessionDays : this.opts.sessionMaxDays;
+    this.run("INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at, kind) VALUES (?, ?, ?, ?, ?, ?)", hash, r.id, at, at, this.iso(maxDays * 86_400_000), kind);
     this.run("UPDATE users SET last_login_at = ? WHERE id = ?", at, r.id);
     const user = this.toUser(r);
-    this.audit({ kind: "user", user }, { action: "auth.login", resourceType: "user", resourceId: user.id });
+    this.audit({ kind: "user", user }, { action: "auth.login", resourceType: "user", resourceId: user.id, details: { client: kind } });
     return { token, user };
   }
 
-  /** The signed-in user for a session token, or null (expired by age or idleness, revoked, or user disabled). */
-  sessionUser(token: string | undefined): User | null {
+  /** The signed-in user for a session token of the given kind, or null (expired by age or idleness, revoked, disabled). */
+  sessionUser(token: string | undefined, kind: "portal" | "extension" = "portal"): User | null {
     if (!token) return null;
     const s = this.one("SELECT * FROM sessions WHERE token_hash = ?", sha256(token));
-    if (!s || s.revoked_at) return null;
+    if (!s || s.revoked_at || s.kind !== kind) return null;
     const now = this.now().getTime();
-    if (now > Date.parse(s.expires_at) || now - Date.parse(s.last_seen_at) > this.opts.sessionIdleHours * 3_600_000) return null;
+    const idleMs = kind === "extension" ? this.opts.extensionIdleDays * 86_400_000 : this.opts.sessionIdleHours * 3_600_000;
+    if (now > Date.parse(s.expires_at) || now - Date.parse(s.last_seen_at) > idleMs) return null;
     const user = this.userById(s.user_id);
     if (!user || user.status !== "active") return null;
     if (now - Date.parse(s.last_seen_at) > 60_000) this.run("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", this.iso(), s.token_hash);
@@ -413,34 +447,81 @@ export class Portal {
 
   // ---------------------------------------------------------------- plans, subscriptions, entitlements
 
+  /** A plan as the API shows it. `price` is in the currency's minor unit (paise for INR) per billing interval. */
+  planView(r: Row) {
+    return {
+      id: r.id as string, name: r.name as string, description: r.description as string, price: r.price_monthly_cents as number | null, currency: r.currency as string,
+      maxUsers: r.max_users as number, maxProjects: r.max_projects as number, assessmentsPerMonth: r.assessments_per_month as number, maxConcurrent: r.max_concurrent as number, retentionDays: r.retention_days as number,
+      modules: JSON.parse(r.modules) as Module[], exportAllowed: !!r.export_allowed, trialDays: r.trial_days as number, version: r.version as number, active: !!r.active,
+      quotaMode: r.quota_mode as "monthly" | "term", validityDays: r.validity_days as number, scanQuota: r.scan_quota as number, billingInterval: r.billing_interval as string,
+      selfServe: !!r.self_serve, isFree: !!r.is_free, carryOver: !!r.carry_over, sort: r.sort as number,
+    };
+  }
   private toPlan(r: Row) {
-    return { id: r.id as string, name: r.name as string, description: r.description as string, priceMonthlyCents: r.price_monthly_cents as number | null, currency: r.currency as string, maxUsers: r.max_users as number, maxProjects: r.max_projects as number, assessmentsPerMonth: r.assessments_per_month as number, maxConcurrent: r.max_concurrent as number, retentionDays: r.retention_days as number, modules: JSON.parse(r.modules) as Module[], exportAllowed: !!r.export_allowed, trialDays: r.trial_days as number, version: r.version as number, active: !!r.active };
+    return this.planView(r);
   }
 
   listPlans() {
-    return this.all("SELECT * FROM plans ORDER BY assessments_per_month").map((r) => ({ ...this.toPlan(r), subscribers: Number(this.one("SELECT COUNT(*) AS n FROM subscriptions WHERE plan_id = ?", r.id)!.n) }));
+    return this.all("SELECT * FROM plans ORDER BY quota_mode DESC, sort, assessments_per_month").map((r) => ({ ...this.toPlan(r), subscribers: Number(this.one("SELECT COUNT(*) AS n FROM subscriptions WHERE plan_id = ?", r.id)!.n) }));
   }
 
-  /** Updates a plan's limits; each change bumps the plan version and is audited with before/after values. */
-  updatePlan(actor: Actor, planId: string, patch: Partial<{ description: string; priceMonthlyCents: number | null; currency: string; maxUsers: number; maxProjects: number; assessmentsPerMonth: number; maxConcurrent: number; retentionDays: number; modules: Module[]; exportAllowed: boolean; trialDays: number; active: boolean }>) {
+  /** The plans a customer can see and buy in the extension and the portal (active, self-serve), cheapest first. */
+  publicPlans() {
+    return this.all("SELECT * FROM plans WHERE active = 1 AND self_serve = 1 ORDER BY sort, price_monthly_cents").map((r) => {
+      const p = this.toPlan(r);
+      return { id: p.id, name: p.name, description: p.description, price: p.price ?? 0, currency: p.currency, validityDays: p.validityDays, scanQuota: p.scanQuota, billingInterval: p.billingInterval, isFree: p.isFree };
+    });
+  }
+
+  private validatePlan(next: Plan): void {
+    for (const k of ["maxUsers", "maxProjects", "assessmentsPerMonth", "maxConcurrent", "retentionDays", "trialDays", "scanQuota", "sort"] as const) {
+      if (!Number.isInteger(next[k]) || next[k] < 0 || next[k] > 10_000_000) throw invalid(`${k} must be a whole number from 0 to 10,000,000`);
+    }
+    if (next.maxConcurrent < 1) throw invalid("maxConcurrent must be at least 1");
+    if (!Number.isInteger(next.validityDays) || next.validityDays < 1 || next.validityDays > 3650) throw invalid("validityDays must be 1-3650");
+    if (next.price !== null && (!Number.isInteger(next.price) || next.price < 0 || next.price > 1_000_000_000)) throw invalid("price must be a whole number of the currency's minor unit (paise), or empty");
+    if (!/^[A-Z]{3}$/.test(next.currency)) throw invalid("currency must be a 3-letter code");
+    if (!next.modules.length || next.modules.some((m) => !MODULES.includes(m))) throw invalid(`modules must be from: ${MODULES.join(", ")}`);
+    if (!["monthly", "term"].includes(next.quotaMode)) throw invalid("quotaMode must be monthly or term");
+    if (!["one_time", "week", "month", "year", "custom"].includes(next.billingInterval)) throw invalid("billingInterval must be one_time, week, month, year or custom");
+    if (next.isFree && next.price) throw invalid("a free plan must have price 0");
+    if (next.selfServe && next.quotaMode !== "term") throw invalid("self-serve plans must use the term quota mode");
+    if (next.selfServe && !next.isFree && !next.price) throw invalid("a paid self-serve plan needs a price");
+    if (!next.name.trim() || next.name.length > 60) throw invalid("name must be 1-60 characters");
+  }
+
+  /** Updates a plan; each change bumps its version and is audited. Existing term subscriptions keep what they bought. */
+  updatePlan(actor: Actor, planId: string, patch: PlanPatch) {
     const r = this.one("SELECT * FROM plans WHERE id = ?", planId);
     if (!r) throw notFound("plan");
     const before = this.toPlan(r);
     const next = { ...before, ...patch };
-    for (const k of ["maxUsers", "maxProjects", "assessmentsPerMonth", "maxConcurrent", "retentionDays", "trialDays"] as const) {
-      if (!Number.isInteger(next[k]) || next[k] < 0 || next[k] > 10_000_000) throw invalid(`${k} must be a whole number from 0 to 10,000,000`);
-    }
-    if (next.maxConcurrent < 1) throw invalid("maxConcurrent must be at least 1");
-    if (next.priceMonthlyCents !== null && (!Number.isInteger(next.priceMonthlyCents) || next.priceMonthlyCents < 0)) throw invalid("price must be a whole number of cents, or empty");
-    if (!/^[A-Z]{3}$/.test(next.currency)) throw invalid("currency must be a 3-letter code");
-    if (!next.modules.length || next.modules.some((m) => !MODULES.includes(m))) throw invalid(`modules must be from: ${MODULES.join(", ")}`);
+    this.validatePlan(next);
+    if (next.name !== before.name && this.one("SELECT 1 FROM plans WHERE name = ? AND id != ?", next.name, planId)) throw conflict("plan_exists", "another plan has this name");
     this.run(
-      "UPDATE plans SET description = ?, price_monthly_cents = ?, currency = ?, max_users = ?, max_projects = ?, assessments_per_month = ?, max_concurrent = ?, retention_days = ?, modules = ?, export_allowed = ?, trial_days = ?, active = ?, version = version + 1, updated_at = ? WHERE id = ?",
-      next.description, next.priceMonthlyCents, next.currency, next.maxUsers, next.maxProjects, next.assessmentsPerMonth, next.maxConcurrent, next.retentionDays, JSON.stringify(next.modules), next.exportAllowed ? 1 : 0, next.trialDays, next.active ? 1 : 0, this.iso(), planId,
+      "UPDATE plans SET name = ?, description = ?, price_monthly_cents = ?, currency = ?, max_users = ?, max_projects = ?, assessments_per_month = ?, max_concurrent = ?, retention_days = ?, modules = ?, export_allowed = ?, trial_days = ?, active = ?, quota_mode = ?, validity_days = ?, scan_quota = ?, billing_interval = ?, self_serve = ?, is_free = ?, carry_over = ?, sort = ?, version = version + 1, updated_at = ? WHERE id = ?",
+      next.name.trim(), next.description, next.price, next.currency, next.maxUsers, next.maxProjects, next.assessmentsPerMonth, next.maxConcurrent, next.retentionDays, JSON.stringify(next.modules), next.exportAllowed ? 1 : 0, next.trialDays, next.active ? 1 : 0,
+      next.quotaMode, next.validityDays, next.scanQuota, next.billingInterval, next.selfServe ? 1 : 0, next.isFree ? 1 : 0, next.carryOver ? 1 : 0, next.sort, this.iso(), planId,
     );
     const after = this.toPlan(this.one("SELECT * FROM plans WHERE id = ?", planId)!);
     this.audit(actor, { action: "plan.update", resourceType: "plan", resourceId: planId, details: { before, after } });
     return after;
+  }
+
+  /** Creates a plan (inactive until switched on, so a half-configured plan is never sold). */
+  createPlan(actor: Actor, input: PlanPatch & { name: string }) {
+    if (this.one("SELECT 1 FROM plans WHERE name = ?", input.name.trim())) throw conflict("plan_exists", "a plan with this name exists");
+    const id = newId("plan");
+    const at = this.iso();
+    this.run("INSERT INTO plans (id, name, max_users, max_projects, assessments_per_month, max_concurrent, retention_days, modules, active, created_at, updated_at) VALUES (?, ?, 1, 1, 0, 1, 90, ?, 0, ?, ?)", id, input.name.trim().slice(0, 60), JSON.stringify([...MODULES]), at, at);
+    try {
+      const plan = this.updatePlan(actor, id, { active: false, ...input });
+      this.audit(actor, { action: "plan.create", resourceType: "plan", resourceId: id, details: { plan } });
+      return plan;
+    } catch (e) {
+      this.run("DELETE FROM plans WHERE id = ?", id);
+      throw e;
+    }
   }
 
   /** The subscription status right now: past period end it is in grace for grace_days, then expired. */
@@ -491,20 +572,27 @@ export class Portal {
   entitlements(orgId: string) {
     const org = this.organization(orgId);
     const s = this.one("SELECT * FROM subscriptions WHERE org_id = ?", orgId);
-    const plan = this.toPlan(this.one("SELECT * FROM plans WHERE id = ?", s?.plan_id ?? "plan_starter")!);
+    const live = this.toPlan(this.one("SELECT * FROM plans WHERE id = ?", s?.plan_id ?? "plan_starter")!);
+    // A term subscription uses the plan as it was bought (snapshot), so later plan edits do not change it.
+    const term = live.quotaMode === "term" && s?.credits_total !== null && s?.credits_total !== undefined;
+    const plan: Plan = term && s?.plan_snapshot ? { ...live, ...JSON.parse(s.plan_snapshot) } : live;
     const status = this.effectiveStatus(s);
     const period = this.period();
     const extra = Number(this.one("SELECT COALESCE(SUM(extra_assessments), 0) AS n FROM quota_overrides WHERE org_id = ? AND expires_at > ?", orgId, this.iso())!.n);
-    const used = Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND period = ? AND status IN ('held', 'consumed')", orgId, period)!.n);
+    // Term plans: scans since the term started count against its credits. Monthly plans: this calendar month.
+    const used = term
+      ? Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND term_id = ? AND status IN ('held', 'consumed')", orgId, s!.term_id)!.n)
+      : Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND period = ? AND status IN ('held', 'consumed')", orgId, period)!.n);
     const running = Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND status = 'held'", orgId)!.n);
-    const limit = plan.assessmentsPerMonth + extra;
+    const base = term ? Number(s!.credits_total) : plan.assessmentsPerMonth;
+    const limit = base + extra;
     const reasons: string[] = [];
     if (org.status !== "active") reasons.push("organization_suspended");
     if (!["trialing", "active", "past_due", "grace"].includes(status)) reasons.push("subscription_inactive");
     if (used >= limit) reasons.push("quota_exhausted");
     if (running >= plan.maxConcurrent) reasons.push("concurrency_limit");
-    const next = new Date(Date.UTC(this.now().getUTCFullYear(), this.now().getUTCMonth() + 1, 1)).toISOString();
-    return { orgStatus: org.status as string, plan, subscriptionStatus: status, period, assessments: { limit, base: plan.assessmentsPerMonth, extra, used, remaining: Math.max(0, limit - used), running, maxConcurrent: plan.maxConcurrent, resetsAt: next }, canStart: reasons.length === 0, blockedBy: reasons };
+    const next = term ? s!.period_end : new Date(Date.UTC(this.now().getUTCFullYear(), this.now().getUTCMonth() + 1, 1)).toISOString();
+    return { orgStatus: org.status as string, plan, quotaMode: term ? ("term" as const) : ("monthly" as const), subscriptionStatus: status, period, assessments: { limit, base, extra, used, remaining: Math.max(0, limit - used), running, maxConcurrent: plan.maxConcurrent, resetsAt: next, expiresAt: term ? (s!.period_end as string) : null }, canStart: reasons.length === 0, blockedBy: reasons };
   }
 
   // ---------------------------------------------------------------- projects and authorized scopes
@@ -654,8 +742,8 @@ export class Portal {
       if (input.safety === "full" && project.environment === "production") return block(403, "safety_not_allowed", "the full safety level is not allowed on a production project");
       if (ent.blockedBy.includes("quota_exhausted")) return block(402, "quota_exhausted", `the monthly assessment quota (${ent.assessments.limit}) is used up; it resets ${ent.assessments.resetsAt.slice(0, 10)}`);
       if (ent.blockedBy.includes("concurrency_limit")) return block(429, "concurrency_limit", `the plan allows ${ent.plan.maxConcurrent} assessment(s) at a time`);
-      this.run("INSERT INTO assessments (id, org_id, project_id, installation_id, target_origin, modules, safety, status, extension_version, start_key, last_activity_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?)", id, inst.orgId, project.id, inst.id, target, JSON.stringify(input.modules), input.safety, input.extensionVersion ?? null, input.startKey, at, at);
-      this.run("INSERT INTO usage_reservations (assessment_id, org_id, period, status, created_at, updated_at) VALUES (?, ?, ?, 'held', ?, ?)", id, inst.orgId, this.period(), at, at);
+      this.run("INSERT INTO assessments (id, org_id, project_id, installation_id, target_origin, modules, safety, status, extension_version, start_key, last_activity_at, created_at, plan_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)", id, inst.orgId, project.id, inst.id, target, JSON.stringify(input.modules), input.safety, input.extensionVersion ?? null, input.startKey, at, at, ent.plan.id);
+      this.run("INSERT INTO usage_reservations (assessment_id, org_id, period, status, created_at, updated_at, term_id) VALUES (?, ?, ?, 'held', ?, ?, (SELECT term_id FROM subscriptions WHERE org_id = ?))", id, inst.orgId, this.period(), at, at, inst.orgId);
       this.recordUsage({ orgId: inst.orgId, projectId: project.id, assessmentId: id, installationId: inst.id, type: "assessment.started", quantity: 1, unit: "assessment", billable: false, key: `start:${id}` });
       this.audit({ kind: "installation", installation: inst }, { action: "assessment.start", resourceType: "assessment", resourceId: id, orgId: inst.orgId, details: { project: project.id, target, modules: input.modules, safety: input.safety } });
       return this.one("SELECT * FROM assessments WHERE id = ?", id)!;
@@ -773,6 +861,367 @@ export class Portal {
     return { period, entitlements: ent, percentUsed: pct, warning: pct >= 100 ? "exhausted" : pct >= 85 ? "85" : pct >= 70 ? "70" : null, byType, byProject, daily, periods, recent };
   }
 
+  // ---------------------------------------------------------------- self-serve accounts (sign-up from the extension)
+
+  /**
+   * Self-service sign-up: the user, a personal workspace on the Free plan and a default project, created together or
+   * not at all. Emails are normalized and unique, so an address can only ever get one account (and one free scan).
+   */
+  register(input: { name: string; email: string; password: string; source: "extension" | "portal" }): User {
+    const free = this.one("SELECT * FROM plans WHERE is_free = 1 AND active = 1 AND quota_mode = 'term' ORDER BY sort LIMIT 1");
+    if (!free) throw new PortalError(503, "signup_unavailable", "sign-up is not available right now");
+    return this.tx(() => {
+      const user = this.createUser({ email: input.email, name: input.name, password: input.password });
+      this.run("UPDATE users SET signup_source = ? WHERE id = ?", input.source, user.id);
+      const orgId = newId("org");
+      const at = this.iso();
+      this.run("INSERT INTO organizations (id, name, created_at, created_by, personal_owner_id) VALUES (?, ?, ?, ?, ?)", orgId, `${user.name}'s workspace`.slice(0, 120), at, user.id, user.id);
+      this.run("INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)", orgId, user.id, at);
+      const snap = this.toPlan(free);
+      this.run("INSERT INTO subscriptions (org_id, plan_id, status, period_start, period_end, grace_days, billing, credits_total, plan_snapshot, created_at, updated_at, term_id) VALUES (?, ?, 'active', ?, ?, 0, 'free', ?, ?, ?, ?, ?)", orgId, free.id, at, this.iso(snap.validityDays * DAY), snap.scanQuota, JSON.stringify(snap), at, at, newId("term"));
+      this.run("INSERT INTO projects (id, org_id, name, description, environment, created_by, created_at) VALUES (?, ?, 'My scans', 'Sites scanned from the SpiderNetra extension.', 'qa', ?, ?)", newId("prj"), orgId, user.id, at);
+      this.audit({ kind: "user", user, role: "owner" }, { action: "account.register", resourceType: "user", resourceId: user.id, orgId, details: { source: input.source, plan: snap.name, scans: snap.scanQuota } });
+      return user;
+    });
+  }
+
+  private workspaces(userId: string): Row[] {
+    // The personal workspace first, then the others in the order joined.
+    return this.all("SELECT m.org_id, m.role, o.name, o.status, o.personal_owner_id FROM memberships m JOIN organizations o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY (o.personal_owner_id = m.user_id) DESC, m.created_at", userId);
+  }
+
+  /** The workspace a user scans in: the one asked for (if a member), else their personal workspace, else the first. */
+  scanWorkspace(user: User, orgId?: string): { orgId: string; role: OrgRole; personal: boolean } {
+    const rows = this.workspaces(user.id);
+    const pick = orgId ? rows.find((r) => r.org_id === orgId) : rows[0];
+    if (!pick) throw notFound("workspace");
+    return { orgId: pick.org_id, role: pick.role as OrgRole, personal: pick.personal_owner_id === user.id };
+  }
+
+  /** The per-user installation that attributes a user's extension scans (it has no usable token of its own). */
+  private userInstallation(user: User, orgId: string): Installation {
+    let r = this.one("SELECT * FROM installations WHERE org_id = ? AND user_id = ?", orgId, user.id);
+    if (!r) {
+      const id = newId("ins");
+      this.run("INSERT INTO installations (id, org_id, label, token_hash, token_prefix, created_by, created_at, user_id) VALUES (?, ?, ?, ?, 'signed-in user', ?, ?, ?)", id, orgId, `Extension (${user.email})`.slice(0, 80), newToken("unused_").hash, user.id, this.iso(), user.id);
+      r = this.one("SELECT * FROM installations WHERE id = ?", id)!;
+    }
+    if (r.revoked_at) throw new PortalError(403, "installation_revoked", "extension access for this account was revoked by an admin");
+    return { id: r.id, orgId: r.org_id, label: r.label, tokenPrefix: r.token_prefix, createdAt: r.created_at, lastSeenAt: r.last_seen_at, extensionVersion: r.extension_version, revokedAt: r.revoked_at };
+  }
+
+  /** Everything the extension shows about the signed-in account. */
+  account(user: User, orgId?: string) {
+    const rows = this.workspaces(user.id);
+    const base = { user: { id: user.id, name: user.name, email: user.email }, workspaces: rows.map((r) => ({ id: r.org_id, name: r.name, role: r.role, personal: r.personal_owner_id === user.id, status: r.status })) };
+    if (!rows.length) return { ...base, workspace: null, plan: null, subscription: null, scans: null, canScan: false, blockedBy: ["no_workspace"], canPurchase: false, recentScans: [] };
+    const ws = this.scanWorkspace(user, orgId);
+    const org = this.organization(ws.orgId);
+    const ent = this.entitlements(ws.orgId);
+    const sub = this.subscription(ws.orgId);
+    const mayScan = orgCan(ws.role, "assessments.execute");
+    const blockedBy = [...ent.blockedBy, ...(mayScan ? [] : ["not_permitted"])];
+    const p = ent.plan;
+    return {
+      ...base,
+      workspace: { id: org.id, name: org.name, role: ws.role, personal: ws.personal, status: org.status },
+      plan: { id: p.id, name: p.name, isFree: p.isFree, price: p.price ?? 0, currency: p.currency, validityDays: p.validityDays, scanQuota: p.scanQuota, quotaMode: ent.quotaMode },
+      subscription: sub ? { status: sub.effectiveStatus, periodStart: sub.periodStart, periodEnd: sub.periodEnd, billing: sub.billing } : null,
+      scans: { total: ent.assessments.limit, used: ent.assessments.used, remaining: ent.assessments.remaining, running: ent.assessments.running, renewsOrExpiresAt: ent.assessments.resetsAt },
+      canScan: blockedBy.length === 0,
+      blockedBy,
+      canPurchase: !!this.payments && orgCan(ws.role, "organizations.update"),
+      recentScans: this.listAssessments({ orgId: ws.orgId, limit: 5 }).items.map((a) => ({ id: a.id, target: a.targetOrigin, status: a.status, createdAt: a.createdAt, pages: a.pages, findings: a.findings })),
+    };
+  }
+
+  /**
+   * Starts a scan for a signed-in user. One scan = one target URL, whatever the extension discovers inside it.
+   * Restricted (internal) hosts are refused. Origins not yet authorized for the workspace are added only when the
+   * user confirms they may test them, and only in their personal workspace or with the scopes.manage permission.
+   * Quota is then reserved atomically by startAssessment (idempotent per startKey; refusals use no credit).
+   */
+  startUserScan(user: User, input: { orgId?: string; targetUrl: string; scopeOrigins?: string[]; modules: string[]; safety: "safe" | "standard" | "full"; startKey: string; extensionVersion?: string; authorizationConfirmed?: boolean }) {
+    const ws = this.scanWorkspace(user, input.orgId);
+    if (!orgCan(ws.role, "assessments.execute")) throw forbidden("your role in this workspace cannot run scans");
+    const inst = this.userInstallation(user, ws.orgId);
+    const again = this.one("SELECT * FROM assessments WHERE installation_id = ? AND start_key = ?", inst.id, input.startKey);
+    if (again && again.status !== "blocked") return this.assessmentView(again);
+    const origins: string[] = [];
+    for (const raw of [input.targetUrl, ...(input.scopeOrigins ?? [])].slice(0, 10)) {
+      let o: string | null = null;
+      try {
+        o = normalizeOrigin(new URL(raw).origin);
+      } catch {
+        /* invalid */
+      }
+      if (!o) throw invalid(`not a valid http(s) URL: ${String(raw).slice(0, 100)}`);
+      if (!this.opts.allowPrivateTargets && isRestrictedHost(new URL(o).hostname)) throw new PortalError(400, "target_restricted", `${o} is an internal or private address and cannot be scanned`);
+      if (!origins.includes(o)) origins.push(o);
+    }
+    const ent = this.entitlements(ws.orgId);
+    // Refuse early, without side effects, when no new scan is allowed anyway.
+    if (!ent.canStart) {
+      const why = ent.blockedBy[0]!;
+      const status = why === "organization_suspended" ? 403 : why === "concurrency_limit" ? 429 : 402;
+      throw new PortalError(status, why, why === "quota_exhausted" ? "you have used all your scans; choose a plan to continue" : why === "subscription_inactive" ? "your plan has expired; renew to continue scanning" : why === "concurrency_limit" ? "another scan is still running" : "this workspace is suspended");
+    }
+    let project = this.one("SELECT * FROM projects WHERE org_id = ? AND archived_at IS NULL ORDER BY created_at LIMIT 1", ws.orgId);
+    const canAuthorize = ws.personal || orgCan(ws.role, "scopes.manage");
+    if (!project) {
+      if (!canAuthorize) throw new PortalError(403, "no_project", "ask a workspace admin to create a project and authorize the site");
+      this.run("INSERT INTO projects (id, org_id, name, description, environment, created_by, created_at) VALUES (?, ?, 'Extension scans', '', 'qa', ?, ?)", newId("prj"), ws.orgId, user.id, this.iso());
+      project = this.one("SELECT * FROM projects WHERE org_id = ? AND archived_at IS NULL ORDER BY created_at LIMIT 1", ws.orgId)!;
+    }
+    const rules = this.scopeRules(project.id);
+    const missing = origins.filter((o) => !originAuthorized(o, rules));
+    if (missing.length) {
+      if (!canAuthorize) throw new PortalError(403, "target_not_authorized", `${missing.join(", ")} is not authorized for this workspace; ask a workspace admin`);
+      if (!input.authorizationConfirmed) throw new PortalError(403, "authorization_required", "confirm that you own or are authorized to test this site");
+      const actor: Actor = { kind: "user", user, role: ws.role };
+      for (const o of missing) this.addScope(actor, ws.orgId, project.id, { origin: o, reason: `Authorization confirmed by ${user.email} when starting a scan from the extension` });
+    }
+    return this.startAssessment(inst, { projectId: project.id, targetUrl: origins[0]!, modules: input.modules, safety: input.safety, startKey: input.startKey, extensionVersion: input.extensionVersion });
+  }
+
+  /** The user's own scan, for progress and completion reports (other members' scans are not reachable). */
+  userScanInstallation(user: User, assessmentId: string): Installation {
+    const a = this.one("SELECT org_id FROM assessments WHERE id = ?", assessmentId);
+    if (!a || !this.roleIn(user.id, a.org_id)) throw notFound("scan");
+    return this.userInstallation(user, a.org_id);
+  }
+
+  // ---------------------------------------------------------------- term plans, purchases and payments
+
+  /**
+   * Activates a term plan for a workspace. Renewal policy (when the plan's carryOver is on): unused credits of a
+   * current term carry over and a paid term's new validity starts when the current one ends; credits and time from an
+   * expired term are not carried, and free-plan time is never added to a paid plan.
+   */
+  private activateTermPlan(actor: Actor, orgId: string, snap: Plan, billing: string, ref: string) {
+    const cur = this.one("SELECT * FROM subscriptions WHERE org_id = ?", orgId);
+    const now = this.now().getTime();
+    let carried = 0;
+    let from = now;
+    const curSnap = cur?.plan_snapshot ? (JSON.parse(cur.plan_snapshot) as Plan) : null;
+    const curStatus = this.effectiveStatus(cur);
+    if (cur && cur.credits_total !== null && snap.carryOver && !["expired", "cancelled"].includes(curStatus)) {
+      const used = Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND term_id = ? AND status IN ('held', 'consumed')", orgId, cur.term_id)!.n);
+      carried = Math.max(0, Number(cur.credits_total) - used);
+      if (!curSnap?.isFree) from = Math.max(now, Date.parse(cur.period_end));
+    }
+    const at = this.iso();
+    const end = new Date(from + snap.validityDays * DAY).toISOString();
+    const total = snap.scanQuota + carried;
+    const termId = newId("term");
+    if (cur) this.run("UPDATE subscriptions SET plan_id = ?, status = 'active', period_start = ?, period_end = ?, grace_days = 0, billing = ?, credits_total = ?, plan_snapshot = ?, term_id = ?, updated_at = ? WHERE org_id = ?", snap.id, at, end, billing, total, JSON.stringify(snap), termId, at, orgId);
+    else this.run("INSERT INTO subscriptions (org_id, plan_id, status, period_start, period_end, grace_days, billing, credits_total, plan_snapshot, term_id, created_at, updated_at) VALUES (?, ?, 'active', ?, ?, 0, ?, ?, ?, ?, ?, ?)", orgId, snap.id, at, end, billing, total, JSON.stringify(snap), termId, at, at);
+    this.audit(actor, { action: "subscription.activate", resourceType: "subscription", resourceId: orgId, orgId, details: { plan: snap.name, planVersion: snap.version, scans: snap.scanQuota, carriedOver: carried, total, periodEnd: end, billing, ref, previous: cur ? { plan: cur.plan_id, periodEnd: cur.period_end, credits: cur.credits_total } : null } });
+  }
+
+  /** An admin gives a workspace a plan without payment (audited). */
+  assignPlan(actor: Actor, orgId: string, planId: string, reason: string) {
+    if (!reason?.trim()) throw invalid("a reason is required");
+    const r = this.one("SELECT * FROM plans WHERE id = ?", planId);
+    if (!r) throw notFound("plan");
+    this.organization(orgId);
+    const plan = this.toPlan(r);
+    this.tx(() => {
+      if (plan.quotaMode === "term") this.activateTermPlan(actor, orgId, plan, "manual", `admin: ${reason.trim().slice(0, 200)}`);
+      else {
+        this.run("UPDATE subscriptions SET plan_id = ?, status = 'active', credits_total = NULL, plan_snapshot = NULL, period_start = ?, period_end = ?, grace_days = 7, billing = 'manual', updated_at = ? WHERE org_id = ?", planId, this.iso(), this.iso(30 * DAY), this.iso(), orgId);
+        this.audit(actor, { action: "subscription.assign", resourceType: "subscription", resourceId: orgId, orgId, reason, details: { plan: plan.name } });
+      }
+    });
+    return this.subscription(orgId);
+  }
+
+  /** Creates a payment order for a self-serve plan. The checkout link carries a one-time token (stored hashed). */
+  async createCheckout(user: User, input: { planId: string; orgId?: string }) {
+    if (!this.payments) throw new PortalError(503, "payments_unavailable", "payments are not configured on this server yet");
+    const ws = this.scanWorkspace(user, input.orgId);
+    if (!orgCan(ws.role, "organizations.update")) throw forbidden("only the workspace owner or an admin can buy a plan");
+    const r = this.one("SELECT * FROM plans WHERE id = ? AND active = 1 AND self_serve = 1 AND is_free = 0 AND quota_mode = 'term'", input.planId);
+    if (!r) throw invalid("this plan cannot be bought");
+    const plan = this.toPlan(r);
+    if (!plan.price) throw invalid("this plan has no price");
+    const id = newId("pay");
+    const { token, hash } = newToken("snc_");
+    const { orderId } = await this.payments.createOrder({ amount: plan.price, currency: plan.currency, receipt: id, notes: { payment: id, workspace: ws.orgId, plan: plan.id } });
+    const at = this.iso();
+    this.run("INSERT INTO payments (id, org_id, user_id, plan_id, plan_snapshot, provider, provider_order_id, checkout_token_hash, amount, currency, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?)", id, ws.orgId, user.id, plan.id, JSON.stringify(plan), this.payments.name, orderId, hash, plan.price, plan.currency, at, at);
+    this.audit({ kind: "user", user, role: ws.role }, { action: "payment.create", resourceType: "payment", resourceId: id, orgId: ws.orgId, details: { plan: plan.name, amount: plan.price, currency: plan.currency, provider: this.payments.name } });
+    return { paymentId: id, checkoutPath: `/portal/checkout.html#${id}.${token}` };
+  }
+
+  private paymentForCheckout(paymentId: string, token: string): Row {
+    const p = this.one("SELECT * FROM payments WHERE id = ? AND checkout_token_hash = ?", paymentId, sha256(token));
+    if (!p) throw notFound("payment");
+    return p;
+  }
+
+  /** What the checkout page needs. Only with the payment's one-time checkout token. */
+  checkoutSession(paymentId: string, token: string) {
+    const p = this.paymentForCheckout(paymentId, token);
+    const user = this.userById(p.user_id)!;
+    const plan = JSON.parse(p.plan_snapshot) as Plan;
+    return { paymentId: p.id, status: p.status, provider: p.provider, keyId: this.payments?.publicKey ?? null, orderId: p.provider_order_id, amount: p.amount, currency: p.currency, plan: { name: plan.name, scanQuota: plan.scanQuota, validityDays: plan.validityDays }, email: user.email, name: user.name };
+  }
+
+  /** Marks a payment paid and activates its plan, exactly once (a repeat is a no-op). */
+  private markPaid(p: Row, providerPaymentId: string, via: string) {
+    return this.tx(() => {
+      const cur = this.one("SELECT * FROM payments WHERE id = ?", p.id)!;
+      if (cur.status === "paid") return this.paymentView(cur);
+      if (!["created", "failed"].includes(cur.status)) throw conflict("payment_closed", `the payment is ${cur.status}`);
+      const at = this.iso();
+      this.run("UPDATE payments SET status = 'paid', provider_payment_id = ?, paid_at = ?, updated_at = ?, failure_reason = NULL WHERE id = ?", providerPaymentId, at, at, cur.id);
+      const actor: Actor = { kind: "system", label: `payment ${cur.provider} (${via})` };
+      this.audit(actor, { action: "payment.paid", resourceType: "payment", resourceId: cur.id, orgId: cur.org_id, details: { amount: cur.amount, currency: cur.currency, providerPaymentId, via } });
+      this.activateTermPlan(actor, cur.org_id, JSON.parse(cur.plan_snapshot) as Plan, cur.provider, cur.id);
+      return this.paymentView(this.one("SELECT * FROM payments WHERE id = ?", cur.id)!);
+    });
+  }
+
+  /** Verifies the provider's signature from the checkout page, then activates the plan. */
+  verifyCheckout(paymentId: string, token: string, r: { providerOrderId: string; providerPaymentId: string; signature: string }) {
+    const p = this.paymentForCheckout(paymentId, token);
+    if (!this.payments || p.provider !== this.payments.name) throw new PortalError(503, "payments_unavailable", "this payment's provider is not configured");
+    if (r.providerOrderId !== p.provider_order_id || !this.payments.verifyPayment({ orderId: p.provider_order_id, paymentId: r.providerPaymentId, signature: r.signature })) {
+      this.audit({ kind: "system", label: "checkout verification" }, { action: "payment.verify_failed", resourceType: "payment", resourceId: p.id, orgId: p.org_id, outcome: "denied", reason: "signature mismatch" });
+      throw new PortalError(400, "payment_unverified", "the payment could not be verified");
+    }
+    return this.markPaid(p, r.providerPaymentId, "checkout");
+  }
+
+  /** The checkout page reports a failure or cancellation (nothing is activated). */
+  failCheckout(paymentId: string, token: string, reason: string, cancelled = false) {
+    const p = this.paymentForCheckout(paymentId, token);
+    if (p.status === "created") {
+      this.run("UPDATE payments SET status = ?, failure_reason = ?, updated_at = ? WHERE id = ?", cancelled ? "cancelled" : "failed", reason.slice(0, 300), this.iso(), p.id);
+      this.audit({ kind: "system", label: "checkout" }, { action: cancelled ? "payment.cancelled" : "payment.failed", resourceType: "payment", resourceId: p.id, orgId: p.org_id, outcome: "failure", reason: reason.slice(0, 300) });
+    }
+    return this.paymentView(this.one("SELECT * FROM payments WHERE id = ?", p.id)!);
+  }
+
+  /** Development provider only: simulate the provider's result, signed the same way a real one is verified. */
+  devCompleteCheckout(paymentId: string, token: string, outcome: "paid" | "failed") {
+    const p = this.paymentForCheckout(paymentId, token);
+    if (this.payments?.name !== "dev" || p.provider !== "dev") throw forbidden("test payments are only available with the development provider");
+    if (outcome === "failed") return this.failCheckout(paymentId, token, "test payment declined");
+    const dev = this.payments as DevProvider;
+    const providerPaymentId = `dev_pay_${newId("x").slice(2)}`;
+    return this.verifyCheckout(paymentId, token, { providerOrderId: p.provider_order_id, providerPaymentId, signature: dev.sign(p.provider_order_id, providerPaymentId) });
+  }
+
+  /** A provider webhook, already signature-checked by the HTTP layer. Each event id is processed once. */
+  handleWebhook(provider: string, eventId: string, type: string, payload: { orderId?: string; paymentId?: string; reason?: string }) {
+    const fresh = this.run("INSERT OR IGNORE INTO webhook_events (provider, event_id, type, received_at, outcome) VALUES (?, ?, ?, ?, 'received')", provider, eventId, type, this.iso());
+    if (!fresh) return { duplicate: true };
+    const p = payload.orderId ? this.one("SELECT * FROM payments WHERE provider = ? AND provider_order_id = ?", provider, payload.orderId) : payload.paymentId ? this.one("SELECT * FROM payments WHERE provider = ? AND provider_payment_id = ?", provider, payload.paymentId) : undefined;
+    if (!p) return { ignored: "unknown payment" };
+    const actor: Actor = { kind: "system", label: `${provider} webhook` };
+    if ((type === "payment.captured" || type === "order.paid") && payload.paymentId) this.markPaid(p, payload.paymentId, "webhook");
+    else if (type === "payment.failed" && p.status === "created") {
+      this.run("UPDATE payments SET status = 'failed', failure_reason = ?, updated_at = ? WHERE id = ?", (payload.reason ?? "failed at the provider").slice(0, 300), this.iso(), p.id);
+      this.audit(actor, { action: "payment.failed", resourceType: "payment", resourceId: p.id, orgId: p.org_id, outcome: "failure", reason: payload.reason ?? null });
+    } else if (type.startsWith("refund.") && p.status === "paid") {
+      // Credits are not removed automatically: an admin decides (the refund is visible in the portal and audit log).
+      this.run("UPDATE payments SET status = 'refunded', updated_at = ? WHERE id = ?", this.iso(), p.id);
+      this.audit(actor, { action: "payment.refunded", resourceType: "payment", resourceId: p.id, orgId: p.org_id, details: { note: "review the workspace's plan manually" } });
+    }
+    return { processed: true };
+  }
+
+  private paymentView(p: Row) {
+    const plan = JSON.parse(p.plan_snapshot) as Plan;
+    return { id: p.id, orgId: p.org_id, userId: p.user_id, plan: plan.name, planId: p.plan_id, provider: p.provider, providerOrderId: p.provider_order_id, providerPaymentId: p.provider_payment_id, amount: p.amount, currency: p.currency, status: p.status, failureReason: p.failure_reason, createdAt: p.created_at, paidAt: p.paid_at };
+  }
+
+  listPayments(f: { orgId?: string; userId?: string; status?: string; limit?: number; offset?: number } = {}) {
+    const where: string[] = [];
+    const p: unknown[] = [];
+    if (f.orgId) where.push("pm.org_id = ?"), p.push(f.orgId);
+    if (f.userId) where.push("pm.user_id = ?"), p.push(f.userId);
+    if (f.status) where.push("pm.status = ?"), p.push(f.status);
+    const w = where.length ? "WHERE " + where.join(" AND ") : "";
+    const total = Number(this.one(`SELECT COUNT(*) AS n FROM payments pm ${w}`, ...p)!.n);
+    const rows = this.all(`SELECT pm.*, u.email, o.name AS org_name FROM payments pm JOIN users u ON u.id = pm.user_id JOIN organizations o ON o.id = pm.org_id ${w} ORDER BY pm.created_at DESC LIMIT ? OFFSET ?`, ...p, Math.min(100, f.limit ?? 25), f.offset ?? 0);
+    return { total, items: rows.map((r) => ({ ...this.paymentView(r), email: r.email, orgName: r.org_name })) };
+  }
+
+  // ---------------------------------------------------------------- password resets (no email service: admin links)
+
+  /** An admin creates a one-time, 24-hour password reset link for a user. */
+  createPasswordReset(actor: Actor, userId: string) {
+    const u = this.userById(userId);
+    if (!u) throw notFound("user");
+    const { token, hash } = newToken("snr_");
+    const id = newId("pwr");
+    this.run("INSERT INTO password_resets (id, token_hash, user_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)", id, hash, userId, actor.kind === "user" ? actor.user.id : null, this.iso(), this.iso(DAY));
+    this.audit(actor, { action: "user.password_reset_link", resourceType: "user", resourceId: userId });
+    return { resetPath: `/portal/#/reset/${token}`, expiresAt: this.iso(DAY) };
+  }
+
+  /** Sets a new password with a reset token; signs the user out everywhere. */
+  completePasswordReset(token: string, password: string) {
+    const problem = passwordProblem(password);
+    if (problem) throw invalid(problem);
+    return this.tx(() => {
+      const r = this.one("SELECT * FROM password_resets WHERE token_hash = ?", sha256(token));
+      if (!r || r.used_at || Date.parse(r.expires_at) < this.now().getTime()) throw new PortalError(410, "reset_invalid", "this reset link is invalid, already used or expired");
+      this.run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(password), r.user_id);
+      this.run("UPDATE password_resets SET used_at = ? WHERE id = ?", this.iso(), r.id);
+      this.revokeSessions(r.user_id);
+      const user = this.userById(r.user_id)!;
+      this.audit({ kind: "user", user }, { action: "user.password_reset", resourceType: "user", resourceId: user.id });
+      return user;
+    });
+  }
+
+  /** A "forgot password" request: recorded for admins (no email is sent; the answer never says if the email exists). */
+  requestPasswordReset(email: string) {
+    const u = this.one("SELECT id FROM users WHERE email = ?", email.trim().toLowerCase());
+    this.audit({ kind: "system", label: `password reset request for ${email.trim().slice(0, 254)}` }, { action: "user.password_reset_request", resourceType: "user", resourceId: u?.id ?? null, outcome: u ? "success" : "denied" });
+  }
+
+  // ---------------------------------------------------------------- platform: users with their plan
+
+  /** Users with the plan of their main workspace (personal, else first), filterable by plan, status, source and usage. */
+  listUsersWithPlans(f: { q?: string; planId?: string; subscription?: string; source?: string; nearLimit?: boolean; limit?: number; offset?: number } = {}) {
+    const w = f.q ? "WHERE u.email LIKE ? OR u.name LIKE ?" : "";
+    const p = f.q ? [`%${f.q}%`, `%${f.q}%`] : [];
+    const users = this.all(`SELECT u.*, (SELECT GROUP_CONCAT(o.name || ' (' || m.role || ')', ', ') FROM memberships m JOIN organizations o ON o.id = m.org_id WHERE m.user_id = u.id) AS memberships FROM users u ${w} ORDER BY u.created_at DESC LIMIT 5000`, ...p);
+    const rows = users.map((u) => {
+      const ws = this.workspaces(u.id)[0];
+      const ent = ws ? this.entitlements(ws.org_id) : null;
+      return {
+        id: u.id, email: u.email, name: u.name, platform_role: u.platform_role, status: u.status, created_at: u.created_at, last_login_at: u.last_login_at, signup_source: u.signup_source, memberships: u.memberships,
+        workspaceId: ws?.org_id ?? null, planId: ent?.plan.id ?? null, plan: ent?.plan.name ?? null, isFree: ent?.plan.isFree ?? null, subscription: ent?.subscriptionStatus ?? "none",
+        scansUsed: ent?.assessments.used ?? 0, scansLimit: ent?.assessments.limit ?? 0, expiresAt: ent?.assessments.expiresAt ?? null,
+      };
+    });
+    const filtered = rows.filter((r) => (!f.planId || r.planId === f.planId) && (!f.subscription || r.subscription === f.subscription) && (!f.source || r.signup_source === f.source) && (!f.nearLimit || (r.scansLimit > 0 && r.scansUsed / r.scansLimit >= 0.8)));
+    const offset = f.offset ?? 0;
+    return { total: filtered.length, items: filtered.slice(offset, offset + Math.min(100, f.limit ?? 25)) };
+  }
+
+  /** One user's profile, workspaces, plan, scans, payments and audit trail, for platform admins. */
+  userDetail(userId: string) {
+    const u = this.one("SELECT * FROM users WHERE id = ?", userId);
+    if (!u) throw notFound("user");
+    const ws = this.workspaces(userId);
+    const main = ws[0];
+    return {
+      user: { id: u.id, email: u.email, name: u.name, platformRole: u.platform_role, status: u.status, createdAt: u.created_at, lastLoginAt: u.last_login_at, signupSource: u.signup_source },
+      workspaces: ws.map((r) => ({ id: r.org_id, name: r.name, role: r.role, personal: r.personal_owner_id === userId, status: r.status })),
+      main: main ? { orgId: main.org_id, entitlements: this.entitlements(main.org_id), subscription: this.subscription(main.org_id) } : null,
+      scans: main ? this.listAssessments({ orgId: main.org_id, limit: 20 }).items : [],
+      payments: this.listPayments({ userId, limit: 50 }).items,
+      audit: this.all("SELECT * FROM audit_events WHERE actor_id = ? OR resource_id = ? ORDER BY seq DESC LIMIT 50", userId, userId).map((r) => ({ seq: r.seq, at: r.at, actor: r.actor_label, actorRole: r.actor_role, orgId: r.org_id, action: r.action, resourceType: r.resource_type, resourceId: r.resource_id, outcome: r.outcome, reason: r.reason, details: JSON.parse(r.details) })),
+    };
+  }
+
   // ---------------------------------------------------------------- dashboards
 
   /** The customer workspace overview, from the organization's own records. */
@@ -799,8 +1248,16 @@ export class Portal {
     const period = this.period();
     const soon = this.iso(14 * 86_400_000);
     const n = (sql: string, ...p: unknown[]) => Number(this.one(sql, ...p)!.n);
-    const subs = this.all("SELECT s.status, s.period_end, s.grace_days, p.name AS plan FROM subscriptions s JOIN plans p ON p.id = s.plan_id");
-    const eff = subs.map((s) => ({ plan: s.plan, status: this.effectiveStatus(s), end: s.period_end }));
+    const subs = this.all("SELECT s.org_id, s.status, s.period_end, s.grace_days, s.credits_total, s.term_id, p.name AS plan, p.is_free FROM subscriptions s JOIN plans p ON p.id = s.plan_id");
+    const eff = subs.map((s) => ({ org: s.org_id as string, plan: s.plan, free: !!s.is_free, term: s.credits_total !== null, status: this.effectiveStatus(s), end: s.period_end, credits: s.credits_total as number | null, termId: s.term_id as string | null }));
+    const live = (s: (typeof eff)[number]) => ["active", "trialing", "past_due", "grace"].includes(s.status);
+    // Term workspaces that used 80% or more of their credits and still have some left.
+    const nearLimit = eff
+      .filter((s) => s.term && live(s) && (s.credits ?? 0) > 0)
+      .map((s) => ({ ...s, used: n("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND term_id = ? AND status IN ('held', 'consumed')", s.org, s.termId) }))
+      .filter((s) => s.used / (s.credits ?? 1) >= 0.8 && s.used < (s.credits ?? 0))
+      .map((s) => ({ orgId: s.org, name: String(this.one("SELECT name FROM organizations WHERE id = ?", s.org)?.name ?? s.org), plan: s.plan, used: s.used, total: s.credits }));
+    const revenue = this.all("SELECT currency, SUM(amount) AS amount, COUNT(*) AS payments FROM payments WHERE status = 'paid' AND paid_at >= ? GROUP BY currency", since);
     const metrics = {
       organizations: n("SELECT COUNT(*) AS n FROM organizations"),
       activeOrganizations: n("SELECT COUNT(*) AS n FROM organizations WHERE status = 'active'"),
@@ -818,6 +1275,14 @@ export class Portal {
       blockedStarts: n("SELECT COUNT(*) AS n FROM assessments WHERE status = 'blocked' AND created_at >= ?", since),
       assessmentsThisPeriod: n("SELECT COUNT(*) AS n FROM usage_reservations WHERE period = ? AND status IN ('held', 'consumed')", period),
       monthlyActiveOrganizations: n("SELECT COUNT(DISTINCT org_id) AS n FROM usage_reservations WHERE period = ? AND status IN ('held', 'consumed')", period),
+      selfServeSignups: n("SELECT COUNT(*) AS n FROM users WHERE signup_source IN ('extension', 'portal') AND created_at >= ?", since),
+      freeWorkspaces: eff.filter((s) => s.free && live(s)).length,
+      paidWorkspaces: eff.filter((s) => s.term && !s.free && live(s)).length,
+      expiredSubscriptions: eff.filter((s) => s.status === "expired").length,
+      successfulPayments: n("SELECT COUNT(*) AS n FROM payments WHERE status = 'paid' AND paid_at >= ?", since),
+      failedPayments: n("SELECT COUNT(*) AS n FROM payments WHERE status IN ('failed', 'cancelled') AND updated_at >= ?", since),
+      totalScans: n("SELECT COUNT(*) AS n FROM assessments WHERE status != 'blocked' AND created_at >= ?", since),
+      workspacesNearLimit: nearLimit.length,
     };
     const definitions: Record<keyof typeof metrics, string> = {
       organizations: "All organizations.",
@@ -836,6 +1301,14 @@ export class Portal {
       blockedStarts: `Assessment starts refused (scope, quota, plan, suspension) in the last ${days} days.`,
       assessmentsThisPeriod: `Assessments counted against quotas in ${period} (running or billed).`,
       monthlyActiveOrganizations: `Organizations that ran at least one assessment in ${period}.`,
+      selfServeSignups: `Accounts created by self sign-up (extension or portal) in the last ${days} days.`,
+      freeWorkspaces: "Workspaces on a free plan now.",
+      paidWorkspaces: "Workspaces on an active paid scan plan (weekly, monthly, yearly…).",
+      expiredSubscriptions: "Subscriptions past their end and grace period.",
+      successfulPayments: `Payments verified as paid in the last ${days} days.`,
+      failedPayments: `Payments that failed or were cancelled in the last ${days} days.`,
+      totalScans: `Scans (assessments) that started in the last ${days} days.`,
+      workspacesNearLimit: "Workspaces on a scan plan that used 80% or more of their scans and have some left.",
     };
     const byDay = this.all("SELECT substr(created_at, 1, 10) AS day, SUM(status = 'completed') AS completed, SUM(status IN ('failed', 'interrupted', 'cancelled')) AS failed, SUM(status = 'running') AS running FROM assessments WHERE created_at >= ? AND status != 'blocked' GROUP BY day ORDER BY day", since);
     const newOrgs = this.all("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS n FROM organizations WHERE created_at >= ? GROUP BY day ORDER BY day", since);
@@ -844,7 +1317,8 @@ export class Portal {
     const severity = this.one("SELECT COALESCE(SUM(findings_critical), 0) AS critical, COALESCE(SUM(findings_major), 0) AS major, COALESCE(SUM(findings_minor), 0) AS minor, COALESCE(SUM(findings_info), 0) AS info FROM assessments WHERE created_at >= ?", since)!;
     const versions = this.all("SELECT COALESCE(extension_version, 'unknown') AS version, COUNT(*) AS n FROM installations WHERE revoked_at IS NULL GROUP BY version ORDER BY n DESC");
     const topUsage = this.all("SELECT o.id, o.name, COUNT(*) AS assessments FROM usage_reservations r JOIN organizations o ON o.id = r.org_id WHERE r.period = ? AND r.status IN ('held', 'consumed') GROUP BY o.id ORDER BY assessments DESC LIMIT 10", period);
-    return { generatedAt: this.iso(), windowDays: days, period, metrics, definitions, charts: { assessmentsByDay: byDay, newOrganizationsByDay: newOrgs, subscriptionsByPlan: planMix, findingsBySeverity: severity, extensionVersions: versions, usageByOrganization: topUsage } };
+    const scansByPlan = this.all("SELECT COALESCE(p.name, 'unknown') AS plan, COUNT(*) AS n FROM assessments a LEFT JOIN plans p ON p.id = a.plan_id WHERE a.status != 'blocked' AND a.created_at >= ? GROUP BY plan ORDER BY n DESC", since);
+    return { generatedAt: this.iso(), windowDays: days, period, metrics, definitions, revenue, nearLimit, charts: { assessmentsByDay: byDay, newOrganizationsByDay: newOrgs, subscriptionsByPlan: planMix, findingsBySeverity: severity, extensionVersions: versions, usageByOrganization: topUsage, scansByPlan } };
   }
 }
 

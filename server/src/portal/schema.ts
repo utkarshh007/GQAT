@@ -217,6 +217,80 @@ CREATE TRIGGER usage_events_no_update BEFORE UPDATE ON usage_events BEGIN SELECT
 CREATE TRIGGER usage_events_no_delete BEFORE DELETE ON usage_events BEGIN SELECT RAISE(ABORT, 'usage events are append-only'); END;
 `,
   },
+  {
+    version: 2,
+    name: "self-serve accounts, term plans, payments",
+    sql: `
+-- Plans: 'monthly' plans give assessments_per_month each calendar month (organizations, manual billing);
+-- 'term' plans give scan_quota scans valid for validity_days from purchase (self-serve, paid in the extension).
+ALTER TABLE plans ADD COLUMN quota_mode TEXT NOT NULL DEFAULT 'monthly' CHECK (quota_mode IN ('monthly', 'term'));
+ALTER TABLE plans ADD COLUMN validity_days INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE plans ADD COLUMN scan_quota INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plans ADD COLUMN billing_interval TEXT NOT NULL DEFAULT 'month';
+ALTER TABLE plans ADD COLUMN self_serve INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plans ADD COLUMN is_free INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plans ADD COLUMN carry_over INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE plans ADD COLUMN sort INTEGER NOT NULL DEFAULT 100;
+-- Term subscriptions keep their own copy of what was bought, so later plan edits never change them.
+ALTER TABLE subscriptions ADD COLUMN credits_total INTEGER;
+-- Each activation starts a new term; reservations record the term they count against.
+ALTER TABLE subscriptions ADD COLUMN term_id TEXT;
+ALTER TABLE usage_reservations ADD COLUMN term_id TEXT;
+CREATE INDEX usage_reservations_term ON usage_reservations(term_id, status);
+ALTER TABLE subscriptions ADD COLUMN plan_snapshot TEXT;
+ALTER TABLE users ADD COLUMN signup_source TEXT NOT NULL DEFAULT 'invitation';
+ALTER TABLE organizations ADD COLUMN personal_owner_id TEXT REFERENCES users(id);
+CREATE UNIQUE INDEX organizations_personal ON organizations(personal_owner_id) WHERE personal_owner_id IS NOT NULL;
+ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'portal';
+ALTER TABLE assessments ADD COLUMN plan_id TEXT;
+ALTER TABLE installations ADD COLUMN user_id TEXT REFERENCES users(id);
+CREATE UNIQUE INDEX installations_user ON installations(org_id, user_id) WHERE user_id IS NOT NULL;
+CREATE TABLE payments (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  user_id TEXT NOT NULL REFERENCES users(id),
+  plan_id TEXT NOT NULL REFERENCES plans(id),
+  plan_snapshot TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  provider_order_id TEXT UNIQUE,
+  provider_payment_id TEXT UNIQUE,
+  checkout_token_hash TEXT NOT NULL UNIQUE,
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  currency TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('created', 'paid', 'failed', 'cancelled', 'refunded')),
+  failure_reason TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  paid_at TEXT
+);
+CREATE INDEX payments_org ON payments(org_id, created_at);
+CREATE TABLE webhook_events (
+  provider TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  PRIMARY KEY (provider, event_id)
+);
+CREATE TABLE password_resets (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  created_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+`,
+  },
+];
+
+/** Self-serve plans (prices in paise, INR). Defaults only: every value is editable in the portal. */
+const SEED_TERM_PLANS = [
+  { id: "plan_free", name: "Free", description: "Try SpiderNetra: one URL scan.", price: 0, interval: "one_time", days: 3650, scans: 1, free: 1, sort: 0 },
+  { id: "plan_weekly", name: "Weekly", description: "25 URL scans for 7 days.", price: 59900, interval: "week", days: 7, scans: 25, free: 0, sort: 10 },
+  { id: "plan_monthly", name: "Monthly", description: "100 URL scans for 30 days.", price: 159900, interval: "month", days: 30, scans: 100, free: 0, sort: 20 },
+  { id: "plan_yearly", name: "Yearly", description: "1,000 URL scans for 365 days.", price: 999900, interval: "year", days: 365, scans: 1000, free: 0, sort: 30 },
 ];
 
 /** Default plans, created once. Limits are editable by a platform admin; prices start unset (no invented prices). */
@@ -239,6 +313,11 @@ export function migrate(db: DatabaseSync, now: () => Date): void {
         const at = now().toISOString();
         const ins = db.prepare("INSERT INTO plans (id, name, description, max_users, max_projects, assessments_per_month, max_concurrent, retention_days, modules, export_allowed, trial_days, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         for (const p of SEED_PLANS) ins.run(p.id, p.name, p.description, p.users, p.projects, p.assessments, p.concurrent, p.retention, JSON.stringify(p.modules), p.export, p.trial, at, at);
+      }
+      if (m.version === 2) {
+        const at = now().toISOString();
+        const ins = db.prepare("INSERT INTO plans (id, name, description, price_monthly_cents, currency, max_users, max_projects, assessments_per_month, max_concurrent, retention_days, modules, export_allowed, trial_days, quota_mode, validity_days, scan_quota, billing_interval, self_serve, is_free, sort, created_at, updated_at) VALUES (?, ?, ?, ?, 'INR', 1, 3, 0, 1, 90, ?, 1, 0, 'term', ?, ?, ?, 1, ?, ?, ?, ?)");
+        for (const p of SEED_TERM_PLANS) ins.run(p.id, p.name, p.description, p.price, JSON.stringify([...MODULES]), p.days, p.scans, p.interval, p.free, p.sort, at, at);
       }
       db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(m.version, m.name, now().toISOString());
       db.exec("COMMIT");

@@ -65,6 +65,22 @@ export function normalizeOrigin(raw: string): string | null {
 
 export type ScopeRule = { origin: string; includeSubdomains: boolean };
 
+/**
+ * Loopback, private, link-local (including cloud metadata 169.254.169.254), unspecified and internal-only hosts.
+ * Self-serve scans of these are refused unless the server allows private targets (local development).
+ */
+export function isRestrictedHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h === "metadata.google.internal") return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  if (h.includes(":")) return h === "::" || h === "::1" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:");
+  return false;
+}
+
 /** True when the URL's origin is an authorized origin, or a subdomain of one whose rule explicitly allows that. */
 export function originAuthorized(url: string, rules: ScopeRule[]): boolean {
   let u: URL;

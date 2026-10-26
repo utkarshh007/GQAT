@@ -153,6 +153,7 @@ const PLATFORM_NAV = [
   ["organizations", "Organizations", "platform.organizations.read"],
   ["users", "Users", "platform.users.read"],
   ["plans", "Plans", "platform.organizations.read"],
+  ["payments", "Payments", "platform.usage.read"],
   ["assessments", "Assessments", "platform.assessments.read"],
   ["audit", "Audit log", "platform.audit.read"],
 ];
@@ -218,7 +219,53 @@ function loginPage() {
       err.textContent = x.message;
     }
   });
-  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Operations Portal"))), h("h2", {}, "Sign in"), form));
+  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Operations Portal"))), h("h2", {}, "Sign in"), form, h("p", { class: "small muted", style: "margin-top:12px;text-align:center" }, "New to SpiderNetra? ", h("a", { href: "#/signup" }, "Create an account"), " (includes 1 free scan)")));
+}
+
+function signupPage() {
+  const err = h("p", { class: "error", role: "alert" });
+  const name = h("input", { id: "name", autocomplete: "name", required: true });
+  const email = h("input", { id: "email", type: "email", autocomplete: "username", required: true });
+  const password = h("input", { id: "password", type: "password", autocomplete: "new-password", required: true });
+  const btn = h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Create account");
+  const form = h("form", { novalidate: true },
+    h("div", { class: "field" }, h("label", { for: "name" }, "Your name"), name),
+    h("div", { class: "field" }, h("label", { for: "email" }, "Email"), email),
+    h("div", { class: "field" }, h("label", { for: "password" }, "Password"), password, h("span", { class: "hint" }, "At least 12 characters, not only letters or only digits.")),
+    err, btn,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    err.textContent = "";
+    btn.disabled = true;
+    try {
+      state.me = await api("/api/v1/auth/register", { method: "POST", body: { name: name.value, email: email.value, password: password.value, client: "portal" } });
+      location.hash = defaultRoute();
+    } catch (x) {
+      err.textContent = x.message;
+      btn.disabled = false;
+    }
+  });
+  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Create your account"))), h("h2", {}, "Sign up"), h("p", { class: "small muted" }, "The same account works in the SpiderNetra extension. Your first URL scan is free."), form, h("p", { class: "small muted", style: "margin-top:12px;text-align:center" }, "Already have an account? ", h("a", { href: "#/login" }, "Sign in"))));
+}
+
+function resetPage(token) {
+  const err = h("p", { class: "error", role: "alert" });
+  const password = h("input", { id: "password", type: "password", autocomplete: "new-password", required: true });
+  const form = h("form", { novalidate: true }, h("div", { class: "field" }, h("label", { for: "password" }, "New password"), password, h("span", { class: "hint" }, "At least 12 characters, not only letters or only digits.")), err, h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Set new password"));
+  const card = h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Reset password"))), h("h2", {}, "Choose a new password"), form);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    err.textContent = "";
+    try {
+      await api("/api/v1/auth/password-reset/complete", { method: "POST", body: { token, password: password.value } });
+      history.replaceState(null, "", "#/login");
+      card.replaceChildren(h("h2", {}, "Password changed"), h("p", {}, "You were signed out everywhere. Sign in with your new password in the portal or the extension."), h("a", { class: "btn btn-primary", href: "#/login" }, "Sign in"));
+    } catch (x) {
+      err.textContent = x.message;
+    }
+  });
+  return h("div", { class: "auth" }, card);
 }
 
 async function acceptPage(token) {
@@ -289,9 +336,9 @@ function hbars(entries, cls = () => "") {
 function quotaMeter(a) {
   const pct = a.limit ? Math.min(100, Math.round((a.used / a.limit) * 100)) : 100;
   return h("div", {},
-    h("div", { class: "small" }, h("b", {}, `${fmtNum(a.used)} of ${fmtNum(a.limit)} assessments used`), a.extra ? h("span", { class: "muted" }, ` (includes ${a.extra} from an override)`) : null),
+    h("div", { class: "small" }, h("b", {}, `${fmtNum(a.used)} of ${fmtNum(a.limit)} ${a.expiresAt ? "scans" : "assessments"} used`), a.extra ? h("span", { class: "muted" }, ` (includes ${a.extra} from an override)`) : null),
     h("div", { class: `meter ${pct >= 100 ? "bad" : pct >= 85 ? "warn" : ""}`, role: "meter", "aria-valuemin": 0, "aria-valuemax": a.limit, "aria-valuenow": a.used, "aria-label": "Assessment quota" }, h("div", { style: `width:${pct}%` })),
-    h("div", { class: "small muted" }, `${fmtNum(a.remaining)} left · ${a.running} running (max ${a.maxConcurrent} at once) · resets ${fmtDay(a.resetsAt)}`),
+    h("div", { class: "small muted" }, `${fmtNum(a.remaining)} left · ${a.running} running (max ${a.maxConcurrent} at once) · ${a.expiresAt ? "valid until" : "resets"} ${fmtDay(a.resetsAt)}`),
   );
 }
 
@@ -321,12 +368,25 @@ async function adminOverview(params) {
       kpi("Completed", fmtNum(m.completedAssessments), d.completedAssessments, `failed or interrupted: ${fmtNum(m.failedAssessments)}`),
       kpi("Blocked starts", fmtNum(m.blockedStarts), d.blockedStarts),
     ),
+    h("h3", {}, "Self-serve customers and revenue"),
+    h("div", { class: "kpis" },
+      kpi("Sign-ups", fmtNum(m.selfServeSignups), d.selfServeSignups, `last ${days} days`),
+      kpi("Free workspaces", fmtNum(m.freeWorkspaces), d.freeWorkspaces),
+      kpi("Paid workspaces", fmtNum(m.paidWorkspaces), d.paidWorkspaces),
+      kpi("Expired subscriptions", fmtNum(m.expiredSubscriptions), d.expiredSubscriptions),
+      kpi("Revenue", o.revenue.length ? o.revenue.map((r) => money(Number(r.amount), r.currency)).join(" + ") : money(0, "INR"), `Verified payments in the last ${days} days.`, `${fmtNum(m.successfulPayments)} payments`),
+      kpi("Failed payments", fmtNum(m.failedPayments), d.failedPayments),
+      kpi("Scans", fmtNum(m.totalScans), d.totalScans, `last ${days} days`),
+      kpi("Near their limit", fmtNum(m.workspacesNearLimit), d.workspacesNearLimit),
+    ),
     h("div", { class: "grid g2" },
       h("div", { class: "card" }, h("h2", {}, "Assessments per day"), stackedBars(o.charts.assessmentsByDay, [{ key: "completed", label: "Completed", cls: "c-ok" }, { key: "failed", label: "Failed / interrupted / cancelled", cls: "c-bad" }, { key: "running", label: "Running", cls: "c-run" }], "Assessments per day", range)),
       h("div", { class: "card" }, h("h2", {}, "New organizations per day"), stackedBars(o.charts.newOrganizationsByDay, [{ key: "n", label: "New organizations", cls: "c-brand" }], "New organizations per day", range)),
       h("div", { class: "card" }, h("h2", {}, "Subscriptions by plan"), hbars(Object.entries(o.charts.subscriptionsByPlan))),
       h("div", { class: "card" }, h("h2", {}, `Findings by severity (last ${days} days)`), hbars(SEV.map((s) => [s, o.charts.findingsBySeverity[s]]), (k) => `c-${k}`)),
       h("div", { class: "card" }, h("h2", {}, `Usage by organization (${o.period})`), table([{ label: "Organization", cell: (r) => h("a", { href: `#/admin/organizations/${r.id}` }, r.name) }, { label: "Assessments", num: true, cell: (r) => fmtNum(r.assessments) }], o.charts.usageByOrganization, "No assessments this period.")),
+      h("div", { class: "card" }, h("h2", {}, `Scans by plan (last ${days} days)`), hbars(o.charts.scansByPlan.map((r) => [r.plan, r.n]))),
+      h("div", { class: "card" }, h("h2", {}, "Workspaces near their scan limit"), table([{ label: "Workspace", cell: (r) => h("a", { href: `#/admin/organizations/${r.orgId}` }, r.name) }, { label: "Plan", cell: (r) => r.plan }, { label: "Used", num: true, cell: (r) => `${fmtNum(r.used)} / ${fmtNum(r.total)}` }], o.nearLimit, "None right now.")),
       h("div", { class: "card" }, h("h2", {}, "Extension versions"), table([{ label: "Version", cell: (r) => h("span", { class: "mono" }, r.version) }, { label: "Installations", num: true, cell: (r) => fmtNum(r.n) }], o.charts.extensionVersions, "No installations registered.")),
     ),
   ];
@@ -463,83 +523,202 @@ function orgOverviewBody(d) {
   ];
 }
 
+const money = (minor, currency = "INR") => (minor === null || minor === undefined ? "–" : new Intl.NumberFormat(currency === "INR" ? "en-IN" : undefined, { style: "currency", currency }).format(minor / 100));
+const INTERVAL = { one_time: "one-time", week: "week", month: "month", year: "year", custom: "custom" };
+
 async function adminUsers(params) {
-  const q = params.get("q") ?? "";
+  const f = { q: params.get("q") ?? "", plan: params.get("plan") ?? "", subscription: params.get("subscription") ?? "", source: params.get("source") ?? "", nearLimit: params.get("nearLimit") ?? "" };
   const offset = Number(params.get("offset")) || 0;
-  const data = await api(`/api/v1/admin/users?${qs({ q, offset, limit: 25 })}`);
-  const perms = state.me.platform.permissions;
-  const search = h("input", { type: "search", placeholder: "Search name or email", value: q, "aria-label": "Search users" });
-  search.addEventListener("keydown", (e) => e.key === "Enter" && (location.hash = `#/admin/users?${qs({ q: search.value.trim() })}`));
-  const act = (u) => {
-    const out = [];
-    if (u.id === state.me.user.id) return h("span", { class: "muted small" }, "you");
-    if (perms.includes("platform.users.manage")) {
-      const disable = u.status === "active";
-      out.push(h("button", { class: `btn btn-sm ${disable ? "btn-danger" : ""}`, onclick: async () => {
-        if (await ask({ title: disable ? `Disable ${u.email}` : `Enable ${u.email}`, intro: disable ? "Signs them out everywhere and blocks sign-in. Memberships and audit history are kept." : "Allows sign-in again.", fields: [reasonField], danger: disable, submitLabel: disable ? "Disable" : "Enable", submit: (v) => api(`/api/v1/admin/users/${u.id}/status`, { method: "POST", body: { status: disable ? "disabled" : "active", reason: v.reason } }) })) route();
-      } }, disable ? "Disable" : "Enable"));
-    }
-    if (perms.includes("platform.admins.manage")) {
-      out.push(h("button", { class: "btn btn-sm", onclick: async () => {
-        if (await ask({ title: `Platform role for ${u.email}`, intro: "Platform roles give access to this administration area. The user is signed out so the change applies at once.", fields: [
-          { name: "role", label: "Platform role", type: "select", value: u.platform_role ?? "", options: [{ value: "", label: "None (customer only)" }, ...["super_admin", "operations_admin", "billing_admin", "security_auditor"].map((r) => ({ value: r, label: r.replace(/_/g, " ") }))] },
-          reasonField,
-        ], submit: (v) => api(`/api/v1/admin/users/${u.id}/platform-role`, { method: "POST", body: { role: v.role || null, reason: v.reason } }) })) route();
-      } }, "Platform role"));
-    }
-    return out;
-  };
+  const [data, plans] = await Promise.all([api(`/api/v1/admin/users?${qs({ ...f, offset, limit: 25 })}`), api("/api/v1/admin/plans")]);
+  const search = h("input", { type: "search", placeholder: "Search name or email", value: f.q, "aria-label": "Search users" });
+  const planSel = h("select", { "aria-label": "Plan" }, [h("option", { value: "" }, "All plans"), ...plans.map((p) => h("option", { value: p.id, selected: p.id === f.plan }, p.name))]);
+  const subSel = h("select", { "aria-label": "Subscription" }, [["", "Any status"], ["active", "Active"], ["trialing", "Trialing"], ["grace", "Grace"], ["expired", "Expired"], ["cancelled", "Cancelled"], ["none", "No workspace"]].map(([v, l]) => h("option", { value: v, selected: v === f.subscription }, l)));
+  const srcSel = h("select", { "aria-label": "Sign-up source" }, [["", "Any source"], ["extension", "Extension sign-up"], ["portal", "Portal sign-up"], ["invitation", "Invited"]].map(([v, l]) => h("option", { value: v, selected: v === f.source }, l)));
+  const near = h("input", { type: "checkbox", id: "near", checked: f.nearLimit === "1" });
+  const go = () => (location.hash = `#/admin/users?${qs({ q: search.value.trim(), plan: planSel.value, subscription: subSel.value, source: srcSel.value, nearLimit: near.checked ? "1" : "" })}`);
+  search.addEventListener("keydown", (e) => e.key === "Enter" && go());
+  for (const el of [planSel, subSel, srcSel, near]) el.addEventListener("change", go);
   return [
-    header("Users", `${fmtNum(data.total)} accounts`),
-    h("div", { class: "toolbar" }, search),
+    header("Users", `${fmtNum(data.total)} accounts match`),
+    h("div", { class: "toolbar" }, search, planSel, subSel, srcSel, h("label", { class: "check small", for: "near" }, near, "80%+ of scans used")),
     table([
-      { label: "Name", cell: (u) => [h("b", {}, u.name), h("div", { class: "small muted" }, u.email)] },
-      { label: "Memberships", cell: (u) => u.memberships ?? h("span", { class: "muted" }, "none") },
+      { label: "User", cell: (u) => [h("a", { href: `#/admin/users/${u.id}` }, u.name), h("div", { class: "small muted" }, u.email)] },
+      { label: "Plan", cell: (u) => (u.plan ? [u.plan, " ", pill(u.subscription)] : h("span", { class: "muted" }, "no workspace")) },
+      { label: "Scans used", num: true, cell: (u) => (u.scansLimit ? `${fmtNum(u.scansUsed)} / ${fmtNum(u.scansLimit)}` : "–") },
+      { label: "Plan ends", cell: (u) => (u.expiresAt ? fmtDay(u.expiresAt) : "–") },
+      { label: "Source", cell: (u) => u.signup_source },
       { label: "Platform role", cell: (u) => (u.platform_role ? pill("info", u.platform_role.replace(/_/g, " ")) : "–") },
       { label: "Status", cell: (u) => pill(u.status) },
       { label: "Last sign-in", cell: (u) => fmtDate(u.last_login_at) },
-      { label: "Created", cell: (u) => fmtDay(u.created_at) },
-      { label: "", cell: act },
-    ], data.items),
-    pager(data.total, offset, 25, (o) => `#/admin/users?${qs({ q, offset: o })}`),
+      { label: "Registered", cell: (u) => fmtDay(u.created_at) },
+    ], data.items, "No users match."),
+    pager(data.total, offset, 25, (o) => `#/admin/users?${qs({ ...f, offset: o })}`),
   ];
+}
+
+async function adminUser(id, params) {
+  const d = await api(`/api/v1/admin/users/${id}`);
+  const perms = state.me.platform.permissions;
+  const u = d.user;
+  const self = u.id === state.me.user.id;
+  const tab = params.get("tab") ?? "overview";
+  const actions = [];
+  if (!self && perms.includes("platform.users.manage")) {
+    const disable = u.status === "active";
+    actions.push(h("button", { class: `btn ${disable ? "btn-danger" : ""}`, onclick: async () => {
+      if (await ask({ title: disable ? `Suspend ${u.email}` : `Reactivate ${u.email}`, intro: disable ? "Signs them out everywhere (portal and extension) and blocks sign-in. Their data and audit history are kept." : "Allows sign-in again.", fields: [reasonField], danger: disable, submitLabel: disable ? "Suspend" : "Reactivate", submit: (v) => api(`/api/v1/admin/users/${u.id}/status`, { method: "POST", body: { status: disable ? "disabled" : "active", reason: v.reason } }) })) route();
+    } }, disable ? "Suspend account" : "Reactivate account"));
+    actions.push(h("button", { class: "btn", onclick: async () => {
+      const out = await ask({ title: `Password reset link for ${u.email}`, intro: "Creates a one-time link valid for 24 hours. Send it to the user yourself (no email service is configured).", fields: [], submitLabel: "Create link", submit: () => api(`/api/v1/admin/users/${u.id}/password-reset`, { method: "POST" }) });
+      if (out?.resetPath) await showSecret("Password reset link", out.note, location.origin + out.resetPath);
+    } }, "Reset password link"));
+  }
+  if (d.main && perms.includes("platform.subscriptions.manage")) {
+    actions.push(h("button", { class: "btn", onclick: async () => {
+      const plans = await api("/api/v1/admin/plans");
+      if (await ask({ title: "Assign a plan", intro: "Activates the plan for this user's main workspace without payment. Scan plans start a new term today (unused credits carry over when the plan allows). Audited.", fields: [
+        { name: "planId", label: "Plan", type: "select", options: plans.filter((p) => p.active).map((p) => ({ value: p.id, label: p.quotaMode === "term" ? `${p.name} – ${p.scanQuota} scans / ${p.validityDays} days` : `${p.name} – ${p.assessmentsPerMonth} assessments / month` })) },
+        reasonField,
+      ], submitLabel: "Assign", submit: (v) => api(`/api/v1/admin/users/${u.id}/assign-plan`, { method: "POST", body: v }) })) route();
+    } }, "Assign plan"));
+  }
+  if (!self && perms.includes("platform.admins.manage")) {
+    actions.push(h("button", { class: "btn", onclick: async () => {
+      if (await ask({ title: `Platform role for ${u.email}`, intro: "Platform roles give access to this administration area. The user is signed out so the change applies at once.", fields: [
+        { name: "role", label: "Platform role", type: "select", value: u.platformRole ?? "", options: [{ value: "", label: "None (customer only)" }, ...["super_admin", "operations_admin", "billing_admin", "security_auditor"].map((r) => ({ value: r, label: r.replace(/_/g, " ") }))] },
+        reasonField,
+      ], submit: (v) => api(`/api/v1/admin/users/${u.id}/platform-role`, { method: "POST", body: { role: v.role || null, reason: v.reason } }) })) route();
+    } }, "Platform role"));
+  }
+  const e = d.main?.entitlements;
+  const pick = (k) => (location.hash = `#/admin/users/${id}?tab=${k}`);
+  const body = {
+    overview: () => h("div", { class: "grid g2" },
+      h("div", { class: "card" }, h("h2", {}, "Profile"), h("dl", { class: "kv" },
+        h("dt", {}, "Email"), h("dd", {}, u.email),
+        h("dt", {}, "Status"), h("dd", {}, pill(u.status)),
+        h("dt", {}, "Registered"), h("dd", {}, `${fmtDate(u.createdAt)} (${u.signupSource})`),
+        h("dt", {}, "Last sign-in"), h("dd", {}, fmtDate(u.lastLoginAt)),
+        h("dt", {}, "Platform role"), h("dd", {}, u.platformRole ? u.platformRole.replace(/_/g, " ") : "none"),
+        h("dt", {}, "Workspaces"), h("dd", {}, d.workspaces.length ? d.workspaces.map((w, i) => [i ? ", " : null, h("a", { href: `#/admin/organizations/${w.id}` }, w.name), ` (${w.role}${w.personal ? ", personal" : ""})`]) : "none"),
+      )),
+      h("div", { class: "card" }, h("h2", {}, "Plan and scans"), e ? [
+        h("dl", { class: "kv" },
+          h("dt", {}, "Plan"), h("dd", {}, e.plan.name),
+          h("dt", {}, "Status"), h("dd", {}, pill(e.subscriptionStatus)),
+          h("dt", {}, e.quotaMode === "term" ? "Valid until" : "Resets"), h("dd", {}, fmtDate(e.assessments.resetsAt)),
+          h("dt", {}, "Billing"), h("dd", {}, d.main.subscription?.billing ?? "–"),
+        ),
+        h("h3", {}, "Scans"), quotaMeter(e.assessments),
+      ] : h("p", { class: "muted" }, "No workspace.")),
+    ),
+    scans: () => assessmentsTable(d.scans, null),
+    payments: () => paymentsTable(d.payments, false),
+    audit: () => auditTable(d.audit),
+  }[tab]?.();
+  return [
+    h("div", { class: "crumbs" }, h("a", { href: "#/admin/users" }, "Users"), " / ", u.email),
+    header(u.name, u.email, actions),
+    tabs([["overview", "Overview"], ["scans", `Scans (${d.scans.length})`], ["payments", `Payments (${d.payments.length})`], ["audit", "Activity"]], tab, pick),
+    body,
+  ];
+}
+
+function paymentsTable(rows, withUser = true) {
+  return table([
+    { label: "Date", cell: (r) => [fmtDate(r.createdAt), h("div", { class: "mono muted" }, r.id)] },
+    withUser ? { label: "Customer", cell: (r) => [h("a", { href: `#/admin/users/${r.userId}` }, r.email), h("div", { class: "small muted" }, r.orgName)] } : null,
+    { label: "Plan", cell: (r) => r.plan },
+    { label: "Amount", num: true, cell: (r) => money(r.amount, r.currency) },
+    { label: "Status", cell: (r) => [pill(r.status === "paid" ? "completed" : r.status === "created" ? "pending" : r.status, r.status === "created" ? "awaiting payment" : r.status), r.failureReason ? h("div", { class: "small muted" }, r.failureReason) : null] },
+    { label: "Provider", cell: (r) => [r.provider, h("div", { class: "mono muted" }, r.providerPaymentId ?? r.providerOrderId ?? "")] },
+    { label: "Paid", cell: (r) => fmtDate(r.paidAt) },
+  ].filter(Boolean), rows, "No payments.");
+}
+
+async function adminPayments(params) {
+  const status = params.get("status") ?? "";
+  const offset = Number(params.get("offset")) || 0;
+  const data = await api(`/api/v1/admin/payments?${qs({ status, offset, limit: 25 })}`);
+  const sel = h("select", { "aria-label": "Status", onchange: (e) => (location.hash = `#/admin/payments?${qs({ status: e.target.value })}`) }, [["", "All payments"], ["paid", "Paid"], ["created", "Awaiting payment"], ["failed", "Failed"], ["cancelled", "Cancelled"], ["refunded", "Refunded"]].map(([v, l]) => h("option", { value: v, selected: v === status }, l)));
+  return [header("Payments", `${fmtNum(data.total)} transactions · plans activate only after the payment is verified by the server`), h("div", { class: "toolbar" }, sel), paymentsTable(data.items), pager(data.total, offset, 25, (o) => `#/admin/payments?${qs({ status, offset: o })}`)];
+}
+
+const MODULES_ALL = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
+
+function planFields(p) {
+  const term = !p || p.quotaMode === "term";
+  return [
+    ...(p ? [] : [{ name: "name", label: "Name", required: true }]),
+    { name: "description", label: "Description", value: p?.description ?? "" },
+    { name: "quotaMode", label: "Type", type: "select", value: p?.quotaMode ?? "term", options: [{ value: "term", label: "Scan plan: a number of scans valid for N days (self-serve)" }, { value: "monthly", label: "Organization plan: assessments per calendar month" }] },
+    { name: "price", label: `Price in ${p?.currency ?? "INR"} (empty: not set)`, type: "number", value: p ? (p.price === null ? "" : p.price / 100) : "", step: "0.01", min: 0 },
+    { name: "currency", label: "Currency (3 letters)", value: p?.currency ?? "INR" },
+    { name: "billingInterval", label: "Billing interval", type: "select", value: p?.billingInterval ?? "month", options: Object.entries(INTERVAL).map(([v, l]) => ({ value: v, label: l })) },
+    { name: "validityDays", label: "Validity (days) – scan plans", type: "number", value: p?.validityDays ?? 30, min: 1 },
+    { name: "scanQuota", label: "Scans included – scan plans", type: "number", value: p?.scanQuota ?? 0, min: 0 },
+    { name: "assessmentsPerMonth", label: "Assessments per month – organization plans", type: "number", value: p?.assessmentsPerMonth ?? 0, min: 0 },
+    { name: "maxUsers", label: "Members", type: "number", value: p?.maxUsers ?? 1, min: 0 },
+    { name: "maxProjects", label: "Projects", type: "number", value: p?.maxProjects ?? 3, min: 0 },
+    { name: "maxConcurrent", label: "Scans at once", type: "number", value: p?.maxConcurrent ?? 1, min: 1 },
+    { name: "retentionDays", label: "Retention (days)", type: "number", value: p?.retentionDays ?? 90, min: 0 },
+    { name: "trialDays", label: "Trial days (organization plans)", type: "number", value: p?.trialDays ?? 0, min: 0 },
+    { name: "sort", label: "Display order (lower first)", type: "number", value: p?.sort ?? 100, min: 0 },
+    { name: "selfServe", label: "Sold in the extension and portal (self-serve)", type: "checkbox", value: p ? p.selfServe : term },
+    { name: "isFree", label: "Free plan (given at sign-up)", type: "checkbox", value: p?.isFree ?? false },
+    { name: "carryOver", label: "Renewal: carry unused scans over and extend from the current end date", type: "checkbox", value: p?.carryOver ?? true },
+    ...MODULES_ALL.map((m) => ({ name: `m_${m}`, label: `Module: ${m}`, type: "checkbox", value: p ? p.modules.includes(m) : true })),
+    { name: "active", label: "Active (available for new subscriptions and purchases)", type: "checkbox", value: p?.active ?? false },
+  ];
+}
+
+function planBody(v) {
+  return {
+    ...(v.name ? { name: v.name } : {}),
+    description: v.description, quotaMode: v.quotaMode, price: v.price === null ? null : Math.round(v.price * 100), currency: (v.currency || "INR").toUpperCase(), billingInterval: v.billingInterval,
+    validityDays: v.validityDays, scanQuota: v.scanQuota, assessmentsPerMonth: v.assessmentsPerMonth, maxUsers: v.maxUsers, maxProjects: v.maxProjects, maxConcurrent: v.maxConcurrent, retentionDays: v.retentionDays, trialDays: v.trialDays, sort: v.sort,
+    selfServe: v.selfServe, isFree: v.isFree, carryOver: v.carryOver, active: v.active, modules: MODULES_ALL.filter((m) => v[`m_${m}`]),
+  };
 }
 
 async function adminPlans() {
   const plans = await api("/api/v1/admin/plans");
   const canEdit = state.me.platform.permissions.includes("platform.plans.manage");
-  const MODULES = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
   const edit = async (p) => {
-    if (await ask({ title: `Edit ${p.name}`, intro: `Version ${p.version}. Saving creates version ${p.version + 1}; the change is audited with before and after values.`, fields: [
-      { name: "description", label: "Description", value: p.description },
-      { name: "price", label: `Monthly price in ${p.currency} (empty: not set)`, type: "number", value: p.priceMonthlyCents === null ? "" : p.priceMonthlyCents / 100, step: "0.01", min: 0 },
-      { name: "maxUsers", label: "Members", type: "number", value: p.maxUsers, min: 0 },
-      { name: "maxProjects", label: "Projects", type: "number", value: p.maxProjects, min: 0 },
-      { name: "assessmentsPerMonth", label: "Assessments per month", type: "number", value: p.assessmentsPerMonth, min: 0 },
-      { name: "maxConcurrent", label: "Assessments at once", type: "number", value: p.maxConcurrent, min: 1 },
-      { name: "retentionDays", label: "Retention (days)", type: "number", value: p.retentionDays, min: 0 },
-      { name: "trialDays", label: "Trial days", type: "number", value: p.trialDays, min: 0 },
-      ...MODULES.map((m) => ({ name: `m_${m}`, label: `Module: ${m}`, type: "checkbox", value: p.modules.includes(m) })),
-      { name: "active", label: "Available for new subscriptions", type: "checkbox", value: p.active },
-    ], submit: (v) => api(`/api/v1/admin/plans/${p.id}`, { method: "PATCH", body: {
-      description: v.description, priceMonthlyCents: v.price === null ? null : Math.round(v.price * 100), maxUsers: v.maxUsers, maxProjects: v.maxProjects, assessmentsPerMonth: v.assessmentsPerMonth, maxConcurrent: v.maxConcurrent, retentionDays: v.retentionDays, trialDays: v.trialDays, active: v.active, modules: MODULES.filter((m) => v[`m_${m}`]),
-    } }) })) route();
+    if (await ask({ title: `Edit ${p.name}`, intro: `Version ${p.version}. Saving creates version ${p.version + 1} and is audited. Customers who already bought a scan plan keep what they bought; changes apply to new purchases.`, fields: planFields(p), submit: (v) => api(`/api/v1/admin/plans/${p.id}`, { method: "PATCH", body: planBody(v) }) })) route();
   };
+  const create = async () => {
+    if (await ask({ title: "New plan", intro: "New plans are created inactive unless you tick Active, so a half-configured plan is never sold.", fields: planFields(null), submitLabel: "Create", submit: (v) => api("/api/v1/admin/plans", { method: "POST", body: planBody(v) }) })) route();
+  };
+  const term = plans.filter((p) => p.quotaMode === "term");
+  const monthly = plans.filter((p) => p.quotaMode !== "term");
+  const editCell = { label: "", cell: (p) => (canEdit ? h("button", { class: "btn btn-sm", onclick: () => edit(p) }, "Edit") : null) };
   return [
-    header("Plans", "Limits apply immediately to every organization on the plan."),
+    header("Plans", "Prices, validity and limits are read by the extension and the portal from here; nothing is hard-coded.", canEdit ? [h("button", { class: "btn btn-primary", onclick: create }, "New plan")] : []),
+    h("h3", {}, "Scan plans (self-serve)"),
+    table([
+      { label: "Plan", cell: (p) => [h("b", {}, p.name), " ", p.active ? null : pill("cancelled", "inactive"), p.selfServe ? null : pill("info", "not sold"), h("div", { class: "small muted" }, p.description)] },
+      { label: "Price", num: true, cell: (p) => (p.isFree ? "Free" : p.price === null ? h("span", { class: "muted" }, "not set") : `${money(p.price, p.currency)} / ${INTERVAL[p.billingInterval] ?? p.billingInterval}`) },
+      { label: "Validity", num: true, cell: (p) => `${fmtNum(p.validityDays)} days` },
+      { label: "Scans", num: true, cell: (p) => fmtNum(p.scanQuota) },
+      { label: "Renewal", cell: (p) => (p.carryOver ? "carry over" : "replace") },
+      { label: "Subscribers", num: true, cell: (p) => p.subscribers },
+      { label: "Version", num: true, cell: (p) => p.version },
+      editCell,
+    ], term, "No scan plans."),
+    h("h3", {}, "Organization plans (manual billing)"),
     table([
       { label: "Plan", cell: (p) => [h("b", {}, p.name), " ", p.active ? null : pill("cancelled", "inactive"), h("div", { class: "small muted" }, p.description)] },
-      { label: "Price / month", num: true, cell: (p) => (p.priceMonthlyCents === null ? h("span", { class: "muted" }, "not set") : `${(p.priceMonthlyCents / 100).toFixed(2)} ${p.currency}`) },
+      { label: "Price", num: true, cell: (p) => (p.price === null ? h("span", { class: "muted" }, "not set") : `${money(p.price, p.currency)} / ${INTERVAL[p.billingInterval] ?? p.billingInterval}`) },
       { label: "Members", num: true, cell: (p) => fmtNum(p.maxUsers) },
       { label: "Projects", num: true, cell: (p) => fmtNum(p.maxProjects) },
       { label: "Assessments / month", num: true, cell: (p) => fmtNum(p.assessmentsPerMonth) },
       { label: "At once", num: true, cell: (p) => p.maxConcurrent },
-      { label: "Retention", num: true, cell: (p) => `${p.retentionDays} d` },
       { label: "Modules", cell: (p) => h("span", { class: "small" }, p.modules.join(", ")) },
       { label: "Subscribers", num: true, cell: (p) => p.subscribers },
       { label: "Version", num: true, cell: (p) => p.version },
-      { label: "", cell: (p) => (canEdit ? h("button", { class: "btn btn-sm", onclick: () => edit(p) }, "Edit") : null) },
-    ], plans),
+      editCell,
+    ], monthly, "No organization plans."),
   ];
 }
 
@@ -773,23 +952,58 @@ async function orgPage(ctx, section, params) {
   }
   if (section === "usage") return [suspended, header("Usage", "Current period and history, from the usage ledger."), usageBody(await api(`/api/v1/orgs/${id}/usage`))];
   if (section === "subscription") {
-    const { subscription: s, entitlements: e } = await api(`/api/v1/orgs/${id}/subscription`);
-    return [suspended, header("Subscription", "Plan changes and renewals are handled by SpiderNetra (manual billing)."),
+    const [{ subscription: sub, entitlements: e }, acc, plans, pays] = await Promise.all([
+      api(`/api/v1/orgs/${id}/subscription`),
+      api(`/api/v1/account?orgId=${id}`),
+      api("/api/v1/plans"),
+      api(`/api/v1/orgs/${id}/payments`),
+    ]);
+    const term = e.quotaMode === "term";
+    const buy = async (p) => {
+      try {
+        const r = await api("/api/v1/account/checkout", { method: "POST", body: { planId: p.id, orgId: id } });
+        window.open(r.checkoutPath, "_blank", "noopener");
+        flash("info", "Checkout opened in a new tab. Come back here and refresh after paying.");
+      } catch (x) {
+        flash("bad", x.message);
+      }
+    };
+    const paid = plans.filter((p) => !p.isFree);
+    return [suspended, header("Subscription", term ? "Your scan plan, what is left, and plans you can buy." : "Plan changes and renewals for organization plans are handled by SpiderNetra (manual billing)."),
       h("div", { class: "grid g2" },
-        h("div", { class: "card" }, h("h2", {}, s?.planName ?? "No plan"), s ? h("dl", { class: "kv" },
-          h("dt", {}, "Status"), h("dd", {}, pill(s.effectiveStatus)),
-          h("dt", {}, "Current period"), h("dd", {}, `${fmtDay(s.periodStart)} – ${fmtDay(s.periodEnd)}`),
-          h("dt", {}, "Grace period"), h("dd", {}, `${s.graceDays} days after the period ends`),
-        ) : null, s?.effectiveStatus === "grace" ? h("div", { class: "banner warn", style: "margin-top:10px" }, "Your subscription period has ended. Assessments still work during the grace period; renew to avoid interruption.") : null, s?.effectiveStatus === "expired" ? h("div", { class: "banner bad", style: "margin-top:10px" }, "Your subscription has expired. New assessments are blocked; your reports remain available.") : null),
+        h("div", { class: "card" }, h("h2", {}, sub?.planName ?? "No plan"), sub ? h("dl", { class: "kv" },
+          h("dt", {}, "Status"), h("dd", {}, pill(sub.effectiveStatus)),
+          h("dt", {}, term ? "Valid" : "Current period"), h("dd", {}, `${fmtDay(sub.periodStart)} – ${fmtDay(sub.periodEnd)}`),
+          term ? null : [h("dt", {}, "Grace period"), h("dd", {}, `${sub.graceDays} days after the period ends`)],
+        ) : null,
+          h("h3", {}, term ? "Scans" : "Assessments this month"), quotaMeter(e.assessments),
+          sub?.effectiveStatus === "grace" ? h("div", { class: "banner warn", style: "margin-top:10px" }, "Your subscription period has ended. Assessments still work during the grace period; renew to avoid interruption.") : null,
+          sub?.effectiveStatus === "expired" ? h("div", { class: "banner bad", style: "margin-top:10px" }, "Your plan has expired. New scans are blocked; your reports remain available. Buy a plan to continue.") : null,
+          !sub || e.assessments.remaining > 0 || sub.effectiveStatus === "expired" ? null : h("div", { class: "banner bad", style: "margin-top:10px" }, "You have used all your scans. Buy a plan to continue."),
+        ),
         h("div", { class: "card" }, h("h2", {}, "What your plan includes"), h("dl", { class: "kv" },
           h("dt", {}, "Members"), h("dd", {}, fmtNum(e.plan.maxUsers)),
           h("dt", {}, "Projects"), h("dd", {}, fmtNum(e.plan.maxProjects)),
-          h("dt", {}, "Assessments / month"), h("dd", {}, fmtNum(e.plan.assessmentsPerMonth)),
+          term ? [h("dt", {}, "Scans"), h("dd", {}, `${fmtNum(e.plan.scanQuota)} for ${fmtNum(e.plan.validityDays)} days`)] : [h("dt", {}, "Assessments / month"), h("dd", {}, fmtNum(e.plan.assessmentsPerMonth))],
           h("dt", {}, "At once"), h("dd", {}, e.plan.maxConcurrent),
-          h("dt", {}, "Retention"), h("dd", {}, `${e.plan.retentionDays} days`),
           h("dt", {}, "Modules"), h("dd", {}, e.plan.modules.join(", ")),
         )),
-      )];
+      ),
+      term && paid.length ? [
+        h("h3", {}, "Plans"),
+        acc.canPurchase ? null : h("div", { class: "banner info" }, ctx.org.permissions.includes("organizations.update") ? "Online payment is not configured on this server yet. Contact SpiderNetra to change your plan." : "Only the workspace owner or an admin can buy a plan."),
+        h("div", { class: "grid g3" }, paid.map((p) => h("div", { class: "card" },
+          h("h2", {}, p.name),
+          h("div", { class: "kpi", style: "border:0;padding:0" }, h("div", { class: "v" }, money(p.price, p.currency)), h("div", { class: "d" }, `for ${p.validityDays} days`)),
+          h("p", { style: "margin:8px 0" }, `${fmtNum(p.scanQuota)} URL scans`),
+          h("p", { class: "small muted" }, p.description),
+          h("button", { class: "btn btn-primary", disabled: !acc.canPurchase, onclick: () => buy(p) }, sub?.planId === p.id ? "Renew" : "Buy"),
+        ))),
+        h("p", { class: "small muted", style: "margin-top:8px" }, "Buying while a plan is active adds the new scans to your unused ones and extends from your current end date. Prices include applicable taxes as configured by SpiderNetra."),
+      ] : null,
+      h("h3", {}, "Payments"),
+      paymentsTable(pays.items, false),
+    ];
   }
   if (section === "audit") return [suspended, header("Audit log", "Changes made in this organization."), auditTable(await api(`/api/v1/orgs/${id}/audit?limit=100`))];
   return h("div", { class: "card empty" }, "Page not found.");
@@ -814,6 +1028,8 @@ async function route() {
   const parts = pathPart.split("/").filter(Boolean);
   const params = new URLSearchParams(query);
   if (parts[0] === "accept" && parts[1]) return app.replaceChildren(await acceptPage(parts[1]));
+  if (parts[0] === "reset" && parts[1]) return app.replaceChildren(resetPage(parts[1]));
+  if (parts[0] === "signup") return app.replaceChildren(signupPage());
   if (!state.me) await refreshMe();
   if (!state.me || parts[0] === "login") {
     if (state.me && parts[0] === "login") return (location.hash = defaultRoute());
@@ -831,7 +1047,9 @@ async function route() {
       if (section === "overview") content = await adminOverview(params);
       else if (section === "organizations" && parts[2]) content = await adminOrganization(parts[2], params);
       else if (section === "organizations") content = await adminOrganizations(params);
+      else if (section === "users" && parts[2]) content = await adminUser(parts[2], params);
       else if (section === "users") content = await adminUsers(params);
+      else if (section === "payments") content = await adminPayments(params);
       else if (section === "plans") content = await adminPlans();
       else if (section === "assessments") content = await adminAssessments(params);
       else if (section === "audit") content = await adminAudit(params);

@@ -1,7 +1,8 @@
 // Background service worker: toolbar toggle, one run per tab, chrome.debugger (CDP) control of the tested tab,
 // keeps runs alive when the panel is closed, stores finished reports.
 import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
-import { normalizeScope, scopeRoot } from "./engine/scope.ts";
+import { normalizeScope, parseScopeEntry, scopeRoot } from "./engine/scope.ts";
+import { accountApi, BLOCK_REASONS, getAccount, setAccount } from "./shared/account.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
 import type { BackgroundBroadcast, PanelMessage, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
 import { trustedSender } from "./shared/trust.ts";
@@ -103,9 +104,28 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     await chrome.tabs.update(tabId, { url: root });
     await new Promise((r) => setTimeout(r, 1500));
   }
+  // Every scan is reserved with the SpiderNetra server first: it checks the account, the plan, the remaining scans and
+  // the target, and counts the scan. A refusal stops here, before anything is tested.
+  const account = await getAccount();
+  if (!account) return { ok: false, code: "signed_out", error: BLOCK_REASONS.signed_out! };
+  const origins = normalizeScope(config.scope).map((r) => {
+    const e = parseScopeEntry(r)!;
+    return `${e.protocol}//${e.host}${e.port ? ":" + e.port : ""}`;
+  });
+  const reserve = await accountApi<{ id: string }>(account.serverUrl, "/api/v1/account/scans", {
+    token: account.token,
+    body: { targetUrl: origins[0], scopeOrigins: origins.slice(1), modules: config.modes, safety: config.safety, startKey: crypto.randomUUID(), extensionVersion: chrome.runtime.getManifest().version, authorizationConfirmed: !!config.authorized },
+  });
+  if (!reserve.ok) {
+    if (reserve.status === 401) await setAccount(null);
+    return { ok: false, code: reserve.status === 401 ? "signed_out" : reserve.code, error: BLOCK_REASONS[reserve.code] ?? reserve.message };
+  }
+  const scanId = reserve.data.id;
+  const report = (path: string, body: unknown) => accountApi<{ continue?: boolean; reason?: string }>(account.serverUrl, `/api/v1/account/scans/${scanId}/${path}`, { token: account.token, body });
   try {
     await chrome.debugger.attach({ tabId }, "1.3");
   } catch (e) {
+    await report("finish", { status: "failed", error: "could not attach to the tab" });
     return { ok: false, error: `Could not attach to the tab: ${(e as Error).message}` };
   }
   const settings = await getSettings();
@@ -113,10 +133,26 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
   let session: Session;
   const warn = (m: string) => session?.say(m);
   const brain: Brain = settings.licenceKey && !settings.offline ? new RemoteBrain(settings.serviceUrl, settings.licenceKey, local, warn) : local;
+  let lastProgress = Date.now();
+  let progressN = 0;
   session = new Session(config, debuggerTransport(tabId), brain, {
-    onUpdate: (s) => broadcast(tabId, s.status()),
+    onUpdate: (s) => {
+      broadcast(tabId, s.status());
+      // Progress to the server about every 30 s; it may tell the run to stop (scope removed, workspace suspended).
+      if (Date.now() - lastProgress < 30_000) return;
+      lastProgress = Date.now();
+      const st = s.status();
+      void report("events", { idempotencyKey: `p${++progressN}`, type: "progress", data: { pages: st.pages, actions: st.actions } }).then((r) => {
+        if (r.ok && r.data.continue === false) {
+          s.say(`The SpiderNetra server asked this scan to stop (${r.data.reason ?? "not allowed"}).`);
+          s.stop("error");
+        }
+      });
+    },
     onFinish: async (record) => {
       await saveReport(record);
+      const status = record.stoppedBy === "complete" || record.stoppedBy === "time" ? "completed" : record.stoppedBy === "user" ? "cancelled" : record.stats.pages > 0 ? "interrupted" : "failed";
+      await report("finish", { status, pages: record.stats.pages, actions: record.stats.actions, findings: record.stats.bySeverity });
     },
   });
   runs.set(tabId, session);

@@ -45,6 +45,8 @@ curl -H "Authorization: Bearer ns_live_..." http://127.0.0.1:8787/v1/me
 | `NETRAS_MODEL_TIMEOUT_MS` | `25000` | Timeout for each model call. Each call is retried once on timeout, network error, 408/409/429 or 5xx. |
 | `PORTAL_ORIGIN` | unset | Public origin of the operations portal (for the CSRF origin check). https also enables Secure cookies. |
 | `COOKIE_SECURE` | unset | `1` forces the Secure flag on portal session cookies. |
+| `PAYMENT_PROVIDER` | unset | `razorpay` (with `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) or `dev` (local testing; refused when `NODE_ENV=production`). Unset: plan purchases are off. See PORTAL.md. |
+| `ALLOW_PRIVATE_TARGETS` | unset | `1` lets self-serve users scan localhost/private addresses (development; ignored in production). |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Override for a proxy/gateway. |
 
 ## Licences

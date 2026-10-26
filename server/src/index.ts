@@ -2,6 +2,7 @@
 import { createBrain } from "./brain.ts";
 import { loadConfig } from "./config.ts";
 import { LicenceStore } from "./licences.ts";
+import { createPaymentProvider } from "./portal/payments.ts";
 import { Portal } from "./portal/portal.ts";
 import { createApp } from "./server.ts";
 
@@ -9,7 +10,8 @@ const config = loadConfig();
 const log = (e: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), ...e }));
 const store = new LicenceStore(config.databasePath);
 const brain = createBrain(config, { log });
-const portal = new Portal(store.db);
+const payments = createPaymentProvider({ provider: config.paymentProvider, razorpayKeyId: config.razorpayKeyId, razorpayKeySecret: config.razorpayKeySecret, razorpayWebhookSecret: config.razorpayWebhookSecret, production: config.production });
+const portal = new Portal(store.db, { payments, allowPrivateTargets: config.allowPrivateTargets && !config.production });
 const server = createApp({ config, store, brain, log, portal });
 
 server.requestTimeout = 60_000;
@@ -21,6 +23,8 @@ server.listen(config.port, config.host, () => {
     brain: brain.name,
     model: brain.name === "claude" ? config.model : undefined,
     decideModel: brain.name === "claude" ? config.decideModel : undefined,
+    payments: payments?.name ?? "off",
+    privateTargets: config.allowPrivateTargets && !config.production,
     corsExtensionIds: config.allowedExtensionIds.length > 0 ? config.allowedExtensionIds.length : "any",
   });
 });

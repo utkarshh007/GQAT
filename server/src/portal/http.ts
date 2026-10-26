@@ -1,7 +1,9 @@
 // HTTP layer for the operations portal: /api/v1/* (JSON) and /portal (the web app). Portal users authenticate with
 // an HttpOnly, SameSite=Strict session cookie; state-changing requests must also carry the X-SN-CSRF header and come
-// from the portal's own origin. The extension authenticates with an installation bearer token on /api/v1/extension/*.
-import { randomUUID } from "node:crypto";
+// from the portal's own origin. The extension authenticates either with an installation bearer token
+// (/api/v1/extension/*) or, for signed-in users, with an extension session bearer token (sne_…) on the user routes;
+// bearer requests carry no ambient credentials, so they need no CSRF header.
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
@@ -18,6 +20,8 @@ const UI_FILES: Record<string, string> = {
   "/portal/app.js": "app.js",
   "/portal/app.css": "app.css",
   "/portal/logo.svg": "logo.svg",
+  "/portal/checkout.html": "checkout.html",
+  "/portal/checkout.js": "checkout.js",
 };
 const UI_TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml" };
 
@@ -33,7 +37,7 @@ export type PortalHttpDeps = {
 };
 
 type Ctx = { req: IncomingMessage; url: URL; params: string[]; body: any; user: User | null; installation: Installation | null; token?: string };
-type Handler = (c: Ctx) => unknown;
+type Handler = (c: Ctx) => unknown | Promise<unknown>;
 type Route = { method: string; pattern: RegExp; auth: "none" | "user" | "installation"; handler: Handler };
 
 // Login attempts: at most 10 per email+address in 15 minutes (in memory, per process).
@@ -43,6 +47,21 @@ function tooManyAttempts(key: string, now: number): boolean {
   attempts.set(key, recent);
   if (attempts.size > 10_000) attempts.clear();
   return recent.length >= 10;
+}
+
+// Other abuse limits (in memory, per process): sign-ups per address, checkouts per user.
+const buckets = new Map<string, number[]>();
+function limited(key: string, max: number, windowMs: number): boolean {
+  const now = Date.now();
+  const recent = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (buckets.size > 20_000) buckets.clear();
+  if (recent.length >= max) {
+    buckets.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  buckets.set(key, recent);
+  return false;
 }
 
 const reason = z.string().trim().min(1, "a reason is required").max(500);
@@ -56,7 +75,7 @@ const S = {
   platformRole: z.object({ role: z.enum(PLATFORM_ROLES).nullable(), reason }),
   subscription: z.object({ planId: z.string().max(60).optional(), status: z.enum(["trialing", "active", "past_due", "cancelled"]).optional(), periodEnd: z.string().max(40).optional(), graceDays: z.number().int().optional(), reason }),
   override: z.object({ extraAssessments: z.number().int(), reason, expiresAt: z.string().max(40) }),
-  plan: z.object({ description: z.string().max(500).optional(), priceMonthlyCents: z.number().int().nullable().optional(), currency: z.string().max(3).optional(), maxUsers: z.number().int().optional(), maxProjects: z.number().int().optional(), assessmentsPerMonth: z.number().int().optional(), maxConcurrent: z.number().int().optional(), retentionDays: z.number().int().optional(), modules: z.array(z.enum(MODULES)).optional(), exportAllowed: z.boolean().optional(), trialDays: z.number().int().optional(), active: z.boolean().optional() }).strict(),
+  plan: z.object({ name: z.string().max(60).optional(), description: z.string().max(500).optional(), price: z.number().int().nullable().optional(), quotaMode: z.enum(["monthly", "term"]).optional(), validityDays: z.number().int().optional(), scanQuota: z.number().int().optional(), billingInterval: z.enum(["one_time", "week", "month", "year", "custom"]).optional(), selfServe: z.boolean().optional(), isFree: z.boolean().optional(), carryOver: z.boolean().optional(), sort: z.number().int().optional(), currency: z.string().max(3).optional(), maxUsers: z.number().int().optional(), maxProjects: z.number().int().optional(), assessmentsPerMonth: z.number().int().optional(), maxConcurrent: z.number().int().optional(), retentionDays: z.number().int().optional(), modules: z.array(z.enum(MODULES)).optional(), exportAllowed: z.boolean().optional(), trialDays: z.number().int().optional(), active: z.boolean().optional() }).strict(),
   invite: z.object({ email: z.string().max(254), role: z.enum(ORG_ROLES) }),
   role: z.object({ role: z.enum(ORG_ROLES) }),
   reasonOnly: z.object({ reason }),
@@ -65,6 +84,16 @@ const S = {
   installation: z.object({ label: z.string().max(80) }),
   start: z.object({ projectId: z.string().max(60), targetUrl: z.string().max(2000), modules: z.array(z.string().max(20)).max(10), safety: z.enum(["safe", "standard", "full"]), extensionVersion: z.string().max(40).optional(), startKey: z.string().max(100) }),
   event: z.object({ idempotencyKey: z.string().min(1).max(100), type: z.enum(["progress", "page", "finding", "log"]), data: z.record(z.string(), z.unknown()) }),
+  register: z.object({ name: z.string().max(120), email: z.string().max(254), password: z.string().max(200), client: z.enum(["extension", "portal"]) }),
+  email: z.object({ email: z.string().max(254) }),
+  reset: z.object({ token: z.string().max(200), password: z.string().max(200) }),
+  scan: z.object({ orgId: z.string().max(60).optional(), targetUrl: z.string().max(2000), scopeOrigins: z.array(z.string().max(300)).max(9).optional(), modules: z.array(z.string().max(20)).min(1).max(10), safety: z.enum(["safe", "standard", "full"]), startKey: z.string().max(100), extensionVersion: z.string().max(40).optional(), authorizationConfirmed: z.boolean().optional() }),
+  checkout: z.object({ planId: z.string().max(60), orgId: z.string().max(60).optional() }),
+  checkoutRef: z.object({ paymentId: z.string().max(60), token: z.string().max(200) }),
+  verify: z.object({ paymentId: z.string().max(60), token: z.string().max(200), razorpayOrderId: z.string().max(100), razorpayPaymentId: z.string().max(100), razorpaySignature: z.string().max(200) }),
+  fail: z.object({ paymentId: z.string().max(60), token: z.string().max(200), reason: z.string().max(300), cancelled: z.boolean().optional() }),
+  devComplete: z.object({ paymentId: z.string().max(60), token: z.string().max(200), outcome: z.enum(["paid", "failed"]) }),
+  assignPlan: z.object({ planId: z.string().max(60), reason }),
   finish: z.object({ status: z.enum(["completed", "failed", "cancelled", "interrupted"]), pages: z.number().optional(), actions: z.number().optional(), findings: z.object({ critical: z.number().optional(), major: z.number().optional(), minor: z.number().optional(), info: z.number().optional() }).optional(), error: z.string().max(500).optional() }),
 };
 
@@ -116,7 +145,29 @@ export function portalRoutes(deps: PortalHttpDeps) {
   });
   add("POST", "/api/v1/admin/organizations/:id/subscription", "user", (c) => p.setSubscription(admin(c, "platform.subscriptions.manage"), c.params[0]!, parse(S.subscription, c.body)));
   add("POST", "/api/v1/admin/organizations/:id/quota-overrides", "user", (c) => p.addQuotaOverride(admin(c, "platform.quota.override"), c.params[0]!, parse(S.override, c.body)));
-  add("GET", "/api/v1/admin/users", "user", (c) => (admin(c, "platform.users.read"), p.listUsers({ q: c.url.searchParams.get("q") ?? undefined, limit: int(c.url.searchParams.get("limit"), 25), offset: int(c.url.searchParams.get("offset"), 0) })));
+  add("GET", "/api/v1/admin/users", "user", (c) => {
+    admin(c, "platform.users.read");
+    const q = c.url.searchParams;
+    return p.listUsersWithPlans({ q: q.get("q") ?? undefined, planId: q.get("plan") ?? undefined, subscription: q.get("subscription") ?? undefined, source: q.get("source") ?? undefined, nearLimit: q.get("nearLimit") === "1", limit: int(q.get("limit"), 25), offset: int(q.get("offset"), 0) });
+  });
+  add("GET", "/api/v1/admin/users/:id", "user", (c) => (admin(c, "platform.users.read"), p.userDetail(c.params[0]!)));
+  add("POST", "/api/v1/admin/users/:id/assign-plan", "user", (c) => {
+    const a = admin(c, "platform.subscriptions.manage");
+    const b = parse(S.assignPlan, c.body);
+    const d = p.userDetail(c.params[0]!);
+    if (!d.main) throw new PortalError(409, "no_workspace", "this user has no workspace");
+    return p.assignPlan(a, d.main.orgId, b.planId, b.reason);
+  });
+  add("POST", "/api/v1/admin/users/:id/password-reset", "user", (c) => {
+    const r = p.createPasswordReset(admin(c, "platform.users.manage"), c.params[0]!);
+    return { ...r, note: "No email service is configured: send this link to the user yourself. It works once, for 24 hours." };
+  });
+  add("GET", "/api/v1/admin/payments", "user", (c) => (admin(c, "platform.usage.read"), p.listPayments({ status: c.url.searchParams.get("status") ?? undefined, limit: int(c.url.searchParams.get("limit"), 25), offset: int(c.url.searchParams.get("offset"), 0) })));
+  add("POST", "/api/v1/admin/plans", "user", (c) => {
+    const b = parse(S.plan, c.body);
+    if (!b.name) throw new PortalError(400, "invalid_request", "name: required");
+    return p.createPlan(admin(c, "platform.plans.manage"), { ...b, name: b.name });
+  });
   add("POST", "/api/v1/admin/users/:id/status", "user", (c) => {
     const b = parse(S.userStatus, c.body);
     p.setUserStatus(admin(c, "platform.users.manage") as Actor & { kind: "user" }, c.params[0]!, b.status, b.reason);
@@ -187,6 +238,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
   add("POST", "/api/v1/orgs/:orgId/assessments/:id/cancel", "user", (c) => p.cancelAssessment(org(c, "assessments.execute", false).actor, c.params[0]!, c.params[1]!, parse(S.reasonOnly, c.body).reason));
   add("GET", "/api/v1/orgs/:orgId/usage", "user", (c) => (org(c, "usage.read"), p.usage(c.params[0]!, /^\d{4}-\d{2}$/.test(c.url.searchParams.get("period") ?? "") ? c.url.searchParams.get("period")! : undefined)));
   add("GET", "/api/v1/orgs/:orgId/subscription", "user", (c) => (org(c, "subscriptions.read"), { subscription: p.subscription(c.params[0]!), entitlements: p.entitlements(c.params[0]!) }));
+  add("GET", "/api/v1/orgs/:orgId/payments", "user", (c) => (org(c, "subscriptions.read"), p.listPayments({ orgId: c.params[0]!, limit: 50 })));
   add("GET", "/api/v1/orgs/:orgId/audit", "user", (c) => (org(c, "audit.read"), p.listAudit({ orgId: c.params[0]!, before: int(c.url.searchParams.get("before"), 0) || undefined, limit: int(c.url.searchParams.get("limit"), 50) })));
 
   // ---------- extension (installation token) ----------
@@ -194,6 +246,69 @@ export function portalRoutes(deps: PortalHttpDeps) {
   add("POST", "/api/v1/extension/assessments", "installation", (c) => p.startAssessment(inst(c), parse(S.start, c.body)));
   add("POST", "/api/v1/extension/assessments/:id/events", "installation", (c) => p.recordEvent(inst(c), c.params[0]!, parse(S.event, c.body)));
   add("POST", "/api/v1/extension/assessments/:id/finish", "installation", (c) => p.finishAssessment(inst(c), c.params[0]!, parse(S.finish, c.body)));
+
+  // ---------- self-serve accounts (signed in from the extension or the portal) ----------
+  const addr = (req: IncomingMessage) => req.socket.remoteAddress ?? "";
+  const tooMany = (msg: string) => new PortalError(429, "rate_limited", msg);
+  add("GET", "/api/v1/plans", "none", () => p.publicPlans());
+  add("POST", "/api/v1/auth/password-reset/request", "none", (c) => {
+    if (limited(`pwreq|${addr(c.req)}`, 5, 3_600_000)) throw tooMany("too many requests; try again later");
+    p.requestPasswordReset(parse(S.email, c.body).email);
+    return { ok: true, message: "If this email has an account, our team has been notified. Email reset is not set up yet: contact support to get a reset link." };
+  });
+  add("GET", "/api/v1/account", "user", (c) => p.account(me(c), c.url.searchParams.get("orgId") ?? undefined));
+  add("POST", "/api/v1/account/scans", "user", (c) => {
+    if (limited(`scan|${me(c).id}`, 30, 60_000)) throw tooMany("too many scan requests; slow down");
+    return p.startUserScan(me(c), parse(S.scan, c.body));
+  });
+  add("POST", "/api/v1/account/scans/:id/events", "user", (c) => p.recordEvent(p.userScanInstallation(me(c), c.params[0]!), c.params[0]!, parse(S.event, c.body)));
+  add("POST", "/api/v1/account/scans/:id/finish", "user", (c) => p.finishAssessment(p.userScanInstallation(me(c), c.params[0]!), c.params[0]!, parse(S.finish, c.body)));
+  add("GET", "/api/v1/account/payments", "user", (c) => p.listPayments({ userId: me(c).id, limit: 50 }));
+  add("POST", "/api/v1/account/checkout", "user", async (c) => {
+    if (limited(`checkout|${me(c).id}`, 10, 3_600_000)) throw tooMany("too many checkout attempts; try again later");
+    const corr = p.correlationId;
+    const r = await p.createCheckout(me(c), parse(S.checkout, c.body));
+    p.correlationId = corr;
+    return r;
+  });
+  // The checkout page authenticates with the payment's one-time checkout token (from the URL fragment).
+  add("POST", "/api/v1/checkout/session", "none", (c) => {
+    const b = parse(S.checkoutRef, c.body);
+    return p.checkoutSession(b.paymentId, b.token);
+  });
+  add("POST", "/api/v1/checkout/verify", "none", (c) => {
+    if (limited(`verify|${addr(c.req)}`, 30, 3_600_000)) throw tooMany("too many attempts");
+    const b = parse(S.verify, c.body);
+    return p.verifyCheckout(b.paymentId, b.token, { providerOrderId: b.razorpayOrderId, providerPaymentId: b.razorpayPaymentId, signature: b.razorpaySignature });
+  });
+  add("POST", "/api/v1/checkout/fail", "none", (c) => {
+    const b = parse(S.fail, c.body);
+    return p.failCheckout(b.paymentId, b.token, b.reason, b.cancelled);
+  });
+  add("POST", "/api/v1/checkout/dev-complete", "none", (c) => {
+    const b = parse(S.devComplete, c.body);
+    return p.devCompleteCheckout(b.paymentId, b.token, b.outcome);
+  });
+
+  /** A Razorpay webhook: the signature over the raw body is checked before anything is read from it. */
+  async function razorpayWebhook(req: IncomingMessage) {
+    const raw = await readRaw(req, 1_000_000);
+    const sig = String(req.headers["x-razorpay-signature"] ?? "");
+    if (p.payments?.name !== "razorpay" || !sig || !p.payments.verifyWebhook(raw, sig)) throw new PortalError(400, "invalid_signature", "webhook signature invalid");
+    let ev: { event?: string; payload?: { payment?: { entity?: { id?: string; order_id?: string; error_description?: string } }; refund?: { entity?: { payment_id?: string } }; order?: { entity?: { id?: string } } } };
+    try {
+      ev = JSON.parse(raw);
+    } catch {
+      throw new PortalError(400, "invalid_request", "webhook body is not JSON");
+    }
+    const pay = ev.payload?.payment?.entity;
+    const eventId = String(req.headers["x-razorpay-event-id"] ?? "") || createHash("sha256").update(raw).digest("hex");
+    return p.handleWebhook("razorpay", eventId.slice(0, 100), String(ev.event ?? "unknown"), {
+      orderId: pay?.order_id ?? ev.payload?.order?.entity?.id,
+      paymentId: pay?.id ?? ev.payload?.refund?.entity?.payment_id,
+      reason: pay?.error_description,
+    });
+  }
 
   const expectedOrigin = (req: IncomingMessage) => deps.publicOrigin ?? `${deps.secureCookies ? "https" : "http"}://${req.headers.host ?? ""}`;
   const cookie = (token: string, maxAge: number) => `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${deps.secureCookies ? "; Secure" : ""}`;
@@ -207,10 +322,11 @@ export function portalRoutes(deps: PortalHttpDeps) {
     const correlationId = randomUUID();
     res.setHeader("X-Correlation-Id", correlationId);
     try {
-      const isExtension = path.startsWith("/api/v1/extension/");
       const origin = req.headers.origin;
-      if (isExtension && origin !== undefined) {
-        if (!deps.isAllowedExtensionOrigin(origin)) throw new PortalError(403, "origin_not_allowed", "origin not allowed");
+      const fromExtension = origin !== undefined && deps.isAllowedExtensionOrigin(origin);
+      if (path.startsWith("/api/v1/extension/") && origin !== undefined && !fromExtension) throw new PortalError(403, "origin_not_allowed", "origin not allowed");
+      // The extension may call the API cross-origin (it authenticates with bearer tokens, never cookies).
+      if (fromExtension) {
         res.setHeader("Access-Control-Allow-Origin", origin);
         res.setHeader("Vary", "Origin");
         if (req.method === "OPTIONS") {
@@ -220,6 +336,45 @@ export function portalRoutes(deps: PortalHttpDeps) {
           res.writeHead(204).end();
           return 204;
         }
+      }
+      // ---- self-serve sign-up and extension sign-in (bearer tokens), password reset, payment webhooks
+      if (path === "/api/v1/auth/register" || path === "/api/v1/auth/extension/login" || path === "/api/v1/auth/extension/logout" || path === "/api/v1/auth/password-reset/complete" || path === "/api/v1/billing/webhooks/razorpay") {
+        if (req.method !== "POST") throw new PortalError(405, "method_not_allowed", "method not allowed");
+        if (path === "/api/v1/billing/webhooks/razorpay") return json(res, 200, await razorpayWebhook(req));
+        if (path === "/api/v1/auth/extension/logout") {
+          const t = /^Bearer\s+(sne_\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+          if (t) p.logout(t);
+          return json(res, 200, { ok: true });
+        }
+        const body = await deps.readJson(req);
+        p.correlationId = correlationId;
+        if (path === "/api/v1/auth/password-reset/complete") {
+          if (limited(`reset|${addr(req)}`, 10, 3_600_000)) throw tooMany("too many attempts; try again later");
+          const b = parse(S.reset, body);
+          p.completePasswordReset(b.token, b.password);
+          return json(res, 200, { ok: true });
+        }
+        if (path === "/api/v1/auth/register") {
+          const b = parse(S.register, body);
+          if (b.client === "portal") csrf(req, expectedOrigin(req));
+          if (limited(`register|${addr(req)}`, 5, 3_600_000)) throw tooMany("too many sign-ups from this address; try again later");
+          const user = p.register({ name: b.name, email: b.email, password: b.password, source: b.client });
+          const session = p.login(user.email, b.password, b.client === "extension" ? "extension" : "portal");
+          if (b.client === "extension") return json(res, 200, { token: session.token, account: p.account(user) });
+          res.setHeader("Set-Cookie", cookie(session.token, 7 * 86_400));
+          return json(res, 200, p.me(user));
+        }
+        const b = parse(S.login, body);
+        const key = `${b.email.trim().toLowerCase()}|${addr(req)}`;
+        if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", "too many sign-in attempts; wait 15 minutes");
+        let session: { token: string; user: User };
+        try {
+          session = p.login(b.email, b.password, "extension");
+        } catch (e) {
+          attempts.get(key)!.push(Date.now());
+          throw e;
+        }
+        return json(res, 200, { token: session.token, account: p.account(session.user) });
       }
       // ---- session endpoints that set or clear the cookie
       if (path === "/api/v1/auth/login" || path === "/api/v1/auth/logout" || path === "/api/v1/invitations/accept") {
@@ -260,9 +415,10 @@ export function portalRoutes(deps: PortalHttpDeps) {
       const params = route.pattern.exec(path)!.slice(1);
       const ctx: Ctx = { req, url, params, body: undefined, user: null, installation: null };
       if (route.auth === "user") {
-        ctx.user = p.sessionUser(readCookie(req, SESSION_COOKIE));
+        const bearer = /^Bearer\s+(sne_\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+        ctx.user = bearer ? p.sessionUser(bearer, "extension") : p.sessionUser(readCookie(req, SESSION_COOKIE));
         if (!ctx.user) throw new PortalError(401, "not_signed_in", "sign in to continue");
-        if (req.method !== "GET") csrf(req, expectedOrigin(req));
+        if (!bearer && req.method !== "GET") csrf(req, expectedOrigin(req));
       } else if (route.auth === "installation") {
         const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "");
         ctx.installation = p.installationByToken(m?.[1]);
@@ -270,7 +426,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
       }
       if (req.method !== "GET") ctx.body = await deps.readJson(req);
       p.correlationId = correlationId;
-      const out = route.handler(ctx);
+      const out = await route.handler(ctx);
       return json(res, 200, out);
     } catch (e) {
       if (e instanceof PortalError) return json(res, e.status, { error: { code: e.code, message: e.message, correlationId } });
@@ -281,6 +437,17 @@ export function portalRoutes(deps: PortalHttpDeps) {
       p.correlationId = null;
     }
   };
+}
+
+async function readRaw(req: IncomingMessage, limit: number): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > limit) throw new PortalError(413, "too_large", "request body too large");
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 function platformCanAudit(u: User): boolean {
@@ -324,8 +491,11 @@ async function serveUi(res: ServerResponse, file: string, method: string): Promi
   res.writeHead(200, {
     "Content-Type": UI_TYPES[file.split(".").pop()!] ?? "application/octet-stream",
     "Content-Length": body.length,
-    "Cache-Control": file === "index.html" ? "no-store" : "no-cache",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "Cache-Control": file.endsWith(".html") ? "no-store" : "no-cache",
+    // The checkout page also loads Razorpay Checkout (script and frames from razorpay.com) and nothing else.
+    "Content-Security-Policy": file === "checkout.html"
+      ? "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.razorpay.com; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+      : "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     ...SECURITY_HEADERS,
   });
   res.end(method === "HEAD" ? undefined : body);

@@ -104,6 +104,9 @@ async function main(): Promise<void> {
   await panel.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 1000, deviceScaleFactor: 1, mobile: false });
   await panel.goto(`chrome-extension://${extId}/panel.html?tabId=${tabId}`);
   await sleep(800);
+  await signInTestAccount(panel);
+  await panel.goto(`chrome-extension://${extId}/panel.html?tabId=${tabId}`);
+  await sleep(800);
 
   const config: RunConfig = {
     scope: [ORIGIN],
@@ -112,6 +115,7 @@ async function main(): Promise<void> {
     safety: "standard",
     accounts: [{ role: "member", loginUrl: `${ORIGIN}/login.html`, username: "demo@acme.test", password: "demo-pass-123" }],
     seed: 4242,
+    authorized: true,
   };
 
   // Show the configuration in the Run tab (screenshot), as a tester would set it.
@@ -119,6 +123,7 @@ async function main(): Promise<void> {
     document.querySelectorAll('input[name="mode"]').forEach((i) => (i.checked = true));
     document.getElementById("minutes").value = ${MINUTES};
     document.getElementById("seed").value = 4242;
+    document.getElementById("authorized").checked = true;
     document.querySelector('input[name="safety"][value="standard"]').click();
     document.getElementById("add-account").click();
     const a = document.querySelector(".account");
@@ -254,6 +259,28 @@ async function main(): Promise<void> {
   console.log(`Screenshot: ${await shot(panel, "panel-settings.png")}`);
 }
 
+/**
+ * Every scan is reserved with the SpiderNetra server, so the run needs a signed-in account: start a local server
+ * (temporary database, development payments, localhost targets allowed), sign up, buy the Weekly plan through the
+ * real checkout endpoints (enough scans for this file's runs) and store the session in the extension.
+ */
+async function signInTestAccount(panel: Page): Promise<void> {
+  const server = join(REPO, "server");
+  const port = String(PORT + 400);
+  const env = { DATABASE_PATH: join(mkdtempSync(join(tmpdir(), "sn-acct-")), "acct.db"), PORT: port, HOST: "127.0.0.1", ANTHROPIC_API_KEY: "", PAYMENT_PROVIDER: "dev", ALLOW_PRIVATE_TARGETS: "1" };
+  await startNode(["src/index.ts"], server, /listening/i, env);
+  const base = `http://127.0.0.1:${port}`;
+  const post = async (path: string, body: unknown, token?: string) => (await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) })).json() as Promise<any>;
+  const reg = await post("/api/v1/auth/register", { name: "E2E Tester", email: `e2e-${Date.now()}@example.com`, password: "e2e-pass-2026!", client: "extension" });
+  check(typeof reg.token === "string" && reg.account?.scans?.total === 1, "a new account gets the Free plan with exactly 1 scan");
+  const co = await post("/api/v1/account/checkout", { planId: "plan_weekly" }, reg.token);
+  const [paymentId, token] = String(co.checkoutPath).split("#")[1]!.split(".");
+  const paid = await post("/api/v1/checkout/dev-complete", { paymentId, token, outcome: "paid" });
+  check(paid.status === "paid", "the Weekly plan is bought through the checkout endpoints (development provider)");
+  await panel.eval(`chrome.storage.local.set({ account: ${JSON.stringify({ token: reg.token, serverUrl: base, email: reg.account.user.email, name: reg.account.user.name })} })`);
+  console.log(`Signed in as ${reg.account.user.email} on ${base} (Weekly plan).`);
+}
+
 async function serviceCheck(panel: Page, tabId: number): Promise<void> {
   const server = join(REPO, "server");
   if (process.env.E2E_SKIP_SERVICE || !existsSync(join(server, "node_modules")) || !existsSync(join(server, "src", "index.ts"))) {
@@ -275,7 +302,7 @@ async function serviceCheck(panel: Page, tabId: number): Promise<void> {
   const me = async () => (await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${key}` } })).json();
   const before = await me();
   await panel.eval(`chrome.storage.local.set({ settings: { serviceUrl: ${JSON.stringify(base)}, licenceKey: ${JSON.stringify(key)}, offline: false } })`);
-  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore"], minutes: 1, safety: "safe", accounts: [], seed: 1 };
+  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore"], minutes: 1, safety: "safe", accounts: [], seed: 1, authorized: true };
   const r = await panel.eval<{ ok: boolean; error?: string }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config: cfg, tabId })})`);
   check(r.ok, "a run with the Netras service starts");
   const s = await waitDone(panel, tabId, 4 * 60_000);

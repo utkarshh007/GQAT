@@ -6,6 +6,98 @@ the Netras service (`server/`): same process, same SQLite file, no extra depende
 
 - Web app: `GET /portal` (plain HTML/CSS/JS in `portal-ui/`, no build step).
 - API: `/api/v1/*` (JSON). The older licence API `/v1/*` is unchanged.
+- Self-serve accounts (sign-up in the extension, free scan, paid scan plans): see
+  [Self-serve accounts, plans and payments](#self-serve-accounts-plans-and-payments) below.
+
+## Self-serve accounts, plans and payments
+
+One user database serves both the extension and the portal: an account created in either signs in to both.
+
+**Sign-up** (`POST /api/v1/auth/register`, from the extension or the portal's "Create an account") creates, in one
+transaction: the user (email normalized and unique, scrypt password), a personal workspace (organization) with the
+user as owner, a subscription on the **Free** plan and a default project "My scans". A failed sign-up leaves nothing
+behind. The extension then holds an **extension session**: a bearer token (`sne_…`) stored only in the extension's
+private storage (30-day maximum, 14 days idle, revocable by signing out, password reset, or an admin disabling the
+account); the server keeps only its hash. Portal sessions stay cookies; the two kinds are not interchangeable.
+
+**Plans** are data, edited in the portal (Plans page); the extension and portal read them from `GET /api/v1/plans`.
+Defaults (prices in INR, stored in paise):
+
+| Plan | Price | Validity | URL scans |
+|---|---:|---|---:|
+| Free | ₹0 | one-time (given at sign-up) | 1 |
+| Weekly | ₹599 | 7 days | 25 |
+| Monthly | ₹1,599 | 30 days | 100 |
+| Yearly | ₹9,999 | 365 days | 1,000 |
+
+These are "scan plans" (`quotaMode: term`): N scans valid for D days from activation. The older organization plans
+(Starter…Enterprise, `quotaMode: monthly`, manual billing) still work as before. New plans are created inactive.
+
+**What counts as a scan**: one run of the extension on one target URL is one scan, however many pages it discovers.
+The credit is reserved atomically when the scan starts (concurrency-safe, idempotent per `startKey`, so retries and
+double clicks cannot spend two). Refused starts (no credits, expired, internal address, unconfirmed authorization,
+validation errors) spend nothing; a scan that fails before inspecting any page gives its credit back.
+
+**Purchases and renewals**: activation happens only after the server verifies the payment. Each activation starts a
+new *term* with its own credit count, copied from the plan at that moment (later price or quota edits never change
+what was bought). Renewal policy (per plan, "carry over", on by default): buying while a term is still valid adds
+the unused credits to the new plan's credits, and a paid term's validity is extended from its current end date (free
+time is never added). Credits of an expired term are not carried. Admins can also assign a plan manually (audited).
+
+**Targets**: the user must confirm they own or may test the site; the confirmation adds the origin to their
+workspace's authorized scope with an audited reason. In shared (non-personal) workspaces only members with
+`scopes.manage` can authorize new sites. Loopback, private, link-local (including cloud metadata 169.254.169.254) and
+internal-only hostnames are refused unless `ALLOW_PRIVATE_TARGETS=1` (development only; ignored when
+`NODE_ENV=production`). While a scan runs, the extension reports progress and the server can tell it to stop.
+
+**Payments** (`PAYMENT_PROVIDER`):
+
+- `razorpay` — needs `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` (server only) and `RAZORPAY_WEBHOOK_SECRET`. The server
+  creates a Razorpay order; the checkout page (`/portal/checkout.html#<payment>.<one-time token>`, CSP limited to
+  Razorpay) opens Razorpay Checkout; its result is verified on the server (HMAC-SHA256 of `order_id|payment_id` with
+  the key secret). Configure the webhook URL `https://<portal>/api/v1/billing/webhooks/razorpay` for
+  `payment.captured`, `order.paid`, `payment.failed` and `refund.processed`; webhooks are verified with the webhook
+  secret over the raw body and processed once per event id. Whichever arrives first (checkout or webhook) activates
+  the plan; the other is a no-op. Refunds mark the payment refunded and are left to an admin (credits are not removed
+  automatically).
+- `dev` — development only (refused when `NODE_ENV=production`): the checkout page offers "simulate successful /
+  declined payment", signed and verified through the same path. No money moves.
+- unset — purchases answer `503 payments_unavailable`; the extension and portal say payment is not available yet.
+
+Card or bank details never reach SpiderNetra. Payment records keep amounts, status, provider ids and a copy of the plan.
+
+**Forgot password**: no email service is configured. "Forgot password" records the request for admins; an admin
+creates a one-time, 24-hour reset link from the user's page in the portal (`#/reset/<token>`). Resetting signs the
+user out everywhere.
+
+**Self-serve API** (bearer `sne_…` from the extension, or the portal cookie):
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/auth/register` | `{ name, email, password, client: "extension" \| "portal" }` → token + account (extension) or cookie (portal) |
+| `POST /api/v1/auth/extension/login` / `…/logout` | Extension sign-in (throttled like the portal) and sign-out |
+| `POST /api/v1/auth/password-reset/request` / `…/complete` | Forgot-password request; set a new password with a reset token |
+| `GET /api/v1/plans` | Active self-serve plans (public) |
+| `GET /api/v1/account?orgId=` | Profile, workspace, plan, scans total/used/remaining, expiry, whether a scan may start and why not, recent scans |
+| `POST /api/v1/account/scans` | `{ targetUrl, scopeOrigins?, modules, safety, startKey, authorizationConfirmed }` → reserves one scan |
+| `POST /api/v1/account/scans/:id/events` / `…/finish` | Progress (reply says whether to continue) and the final result |
+| `POST /api/v1/account/checkout` | `{ planId, orgId? }` → `{ checkoutPath }` (owner/admin only) |
+| `GET /api/v1/account/payments` | The user's transactions |
+| `POST /api/v1/checkout/session` / `verify` / `fail` / `dev-complete` | Used by the checkout page with the one-time checkout token |
+| `POST /api/v1/billing/webhooks/razorpay` | Razorpay webhooks (signature required) |
+
+Admin additions: `GET /api/v1/admin/users?plan=&subscription=&source=&nearLimit=1`, `GET /api/v1/admin/users/:id`,
+`POST /api/v1/admin/users/:id/assign-plan`, `POST /api/v1/admin/users/:id/password-reset`, `GET /api/v1/admin/payments`,
+`POST /api/v1/admin/plans` (create), and the overview's sign-ups, free vs paid, revenue, payments, scans, scans by plan
+and workspaces near their limit.
+
+Rate limits (per process): sign-up 5/hour per address, sign-in 10 failures/15 min per email+address, scan starts
+30/minute per user, checkouts 10/hour per user, reset requests 5/hour per address.
+
+**Limits of enforcement**: the server is the authority for accounts, plans, credits and which scans are recorded and
+counted; a modified copy of the extension cannot obtain credits, plans or recorded scans it is not entitled to. The
+rule-based engine itself runs in the user's own browser, so the server cannot physically stop a modified local copy
+from testing a site; the account system governs the official extension, the record of scans and the hosted services.
 
 ## Architecture
 

@@ -22,6 +22,23 @@ npm run build        # writes the unpacked extension to dist/
 
 Requires Chrome 116 or later.
 
+## Account and plans
+
+Scanning needs a SpiderNetra account (the same account as the Ops Portal; see `server/PORTAL.md`).
+
+- **Sign in / Create account** appear when the panel opens signed out. Under **Server**, set the SpiderNetra server
+  address (https; plain http only for a server on this computer). New accounts get the **Free** plan: 1 URL scan.
+- The **Run** tab shows the plan, the scans left and the expiry date. One run on one target URL is one scan, however
+  many pages it visits. Before each run the extension reserves the scan with the server; the server decides whether
+  it may start (plan, scans left, expiry, the target), and refusals use no scan.
+- Tick **I own this site or have permission to test it** before starting; the first time, this authorizes the site
+  for your workspace (recorded in the audit log). Internal and private addresses cannot be scanned.
+- When the scans run out or the plan expires, **Start** is disabled and the plans appear (Weekly ₹599, Monthly ₹1,599,
+  Yearly ₹9,999 by default; prices and quotas come from the server). **Buy** opens the checkout in a new tab; after
+  paying, press **Refresh**. **Open portal** shows the same account in the Ops Portal.
+- **Settings** shows the account and **Sign out**. The session is a revocable token kept in the extension's private
+  storage; the password is never stored.
+
 ## Use
 
 1. Open the application you want to test in a tab and click the spider. The side panel opens.

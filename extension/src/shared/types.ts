@@ -119,6 +119,8 @@ export type ButtonResult = { page: string; label: string; result: "worked" | "no
 export type Account = { role: string; loginUrl: string; username: string; password: string };
 
 export type RunConfig = {
+  /** The user confirmed they own the target or are authorized to test it (sent to the server with the scan). */
+  authorized?: boolean;
   scope: string[];
   modes: Mode[];
   minutes: number;
@@ -233,4 +235,4 @@ export type PanelMessage =
 
 export type BackgroundBroadcast = { type: "update"; status: RunStatus; tabId: number };
 
-export type StartReply = { ok: true; runId: string } | { ok: false; error: string };
+export type StartReply = { ok: true; runId: string } | { ok: false; error: string; code?: string };
