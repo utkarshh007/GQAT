@@ -69,9 +69,10 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
       skipped.push(name);
     }
   }
-  s.markCheck("vapt", skipped.length ? `Not completed in the time budget: ${skipped.join(", ")}.` : undefined);
+  if (skipped.length) s.partialCheck("vapt", `Not completed in the time budget: ${skipped.join(", ")}.`);
+  else s.markCheck("vapt");
   if (s.cfg.safety === "safe") {
-    s.markCheck("input-validation", "At the safe level only GET forms and query parameters were probed; POST forms were not submitted.");
+    s.partialCheck("input-validation","At the safe level only GET forms and query parameters were probed; POST forms were not submitted.");
   } else if (builtinDeadline - Date.now() > 3000) {
     try {
       await forms(c, builtinDeadline);

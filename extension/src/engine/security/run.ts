@@ -34,7 +34,7 @@ export async function runSecTests(ctx: SecCtx, deadline: number): Promise<void> 
     const tests = byArea.get(area)!;
     const left = deadline - Date.now();
     if (left < 2000) {
-      ctx.note(`Ran out of time before the ${AREA_NAME[area]} tests.`);
+      ctx.s.partialCheck("vapt", `Ran out of time before the ${AREA_NAME[area]} tests.`);
       continue;
     }
     const areaEnd = Date.now() + left / (areas.length - i);

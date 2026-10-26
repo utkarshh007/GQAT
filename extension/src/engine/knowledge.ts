@@ -985,7 +985,8 @@ export const CHECKS_BY_MODE: Record<Mode, CheckId[]> = {
 };
 
 /** The 16 checks' outcome: `ran` lists the checks that executed; a check with findings is "issues". */
-export function buildChecks(findings: Finding[], ran: Iterable<CheckId>, notes: Partial<Record<CheckId, string>> = {}): CheckResult[] {
+export function buildChecks(findings: Finding[], ran: Iterable<CheckId>, notes: Partial<Record<CheckId, string>> = {}, partial: Iterable<CheckId> = []): CheckResult[] {
+  const partialSet = new Set(partial);
   const ranSet = new Set(ran);
   const counts = new Map<Category, number>();
   for (const f of findings) {
@@ -994,7 +995,7 @@ export function buildChecks(findings: Finding[], ran: Iterable<CheckId>, notes: 
   }
   return CHECKS.map(({ id, name }) => {
     const n = counts.get(id) ?? 0;
-    const status: CheckResult["status"] = n > 0 ? "issues" : ranSet.has(id) ? "passed" : "not-run";
+    const status: CheckResult["status"] = n > 0 ? "issues" : partialSet.has(id) ? "partial" : ranSet.has(id) ? "passed" : "not-run";
     const note = notes[id];
     return note ? { id, name, status, findings: n, note } : { id, name, status, findings: n };
   });

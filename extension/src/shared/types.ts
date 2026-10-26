@@ -110,7 +110,8 @@ export const CHECKS: { id: CheckId; name: string }[] = [
   { id: "vapt", name: "Security" },
 ];
 
-export type CheckResult = { id: CheckId; name: string; status: "passed" | "issues" | "not-run"; findings: number; note?: string };
+/** "partial": the check ran but did not finish (time ran out, or the safety level limited it), so it is not a pass. */
+export type CheckResult = { id: CheckId; name: string; status: "passed" | "issues" | "partial" | "not-run"; findings: number; note?: string };
 
 /** One button the spider pressed (or chose not to), for the button coverage table. */
 export type ButtonResult = { page: string; label: string; result: "worked" | "no-effect" | "error" | "skipped-risky" };

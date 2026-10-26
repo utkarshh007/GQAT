@@ -158,3 +158,12 @@ test("unknown kinds get a sensible category and non-empty generic text", () => {
   assert.equal(categoryOf({ kind: "dead-link", mode: "explore" }), "broken-links");
   assert.equal(categoryOf({ kind: "dead-link", mode: "explore", category: "buttons" }), "buttons");
 });
+
+test("buildChecks: a check that ran only in part is 'partial', never 'passed'; findings still win", () => {
+  const checks = buildChecks([], ["vapt", "favicon"] as CheckId[], { vapt: "Not completed in the time budget: CORS." }, ["vapt"] as CheckId[]);
+  const vapt = checks.find((c) => c.id === "vapt")!;
+  assert.equal(vapt.status, "partial");
+  assert.equal(vapt.note, "Not completed in the time budget: CORS.");
+  assert.equal(checks.find((c) => c.id === "favicon")!.status, "passed");
+  assert.equal(buildChecks([finding({ kind: "dead-link" })], ["broken-links"] as CheckId[], {}, ["broken-links"] as CheckId[])[4]!.status, "issues");
+});

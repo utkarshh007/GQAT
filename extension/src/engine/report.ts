@@ -51,7 +51,7 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
   const where = scope.join(", ") || "the application";
   const mins = Math.max(1, Math.round(stats.durationSeconds / 60));
   const checkLine = checks?.length
-    ? ` Of the ${checks.length} site checks, ${checks.filter((c) => c.status === "passed").length} passed, ${checks.filter((c) => c.status === "issues").length} found issues and ${checks.filter((c) => c.status === "not-run").length} did not run.`
+    ? ` Of the ${checks.length} site checks, ${checks.filter((c) => c.status === "passed").length} passed, ${checks.filter((c) => c.status === "issues").length} found issues, ${checks.filter((c) => c.status === "partial").length} were only partly done and ${checks.filter((c) => c.status === "not-run").length} did not run.`
     : "";
   if (!findings.length) {
     return `SpiderNetra tested ${where} for ${plural(mins, "minute")}, visiting ${plural(stats.pages, "page")} and performing ${stats.actions} actions. No defects were found in the areas it could reach.${checkLine} Coverage is limited to what was reachable within the time budget and safety level.`;
@@ -101,7 +101,7 @@ const SEV_WORDS: Record<Severity, { label: string; when: string; meaning: string
   minor: { label: "Minor", when: "Fix soon", meaning: "A small problem: cosmetic, a usability annoyance or a hardening improvement. Plan it into normal work." },
   info: { label: "Info", when: "Good to know", meaning: "Not a defect on its own, but worth reviewing: a missing best practice or something to keep an eye on." },
 };
-const STATUS_TEXT: Record<CheckResult["status"], string> = { passed: "✓ Passed", issues: "⚠ Issues found", "not-run": "– Not run" };
+const STATUS_TEXT: Record<CheckResult["status"], string> = { passed: "✓ Passed", issues: "⚠ Issues found", partial: "◐ Partly done", "not-run": "– Not run" };
 const BUTTON_RESULT: Record<string, string> = { worked: "Worked", "no-effect": "Nothing happened", error: "Error", "skipped-risky": "Skipped for safety" };
 
 type Enriched = Finding & { category: Category };
@@ -150,12 +150,13 @@ export function buildHtmlReport(r: RunRecord): string {
   const passed = checks.filter((c) => c.status === "passed").length;
   const withIssues = checks.filter((c) => c.status === "issues").length;
   const notRun = checks.filter((c) => c.status === "not-run").length;
+  const partly = checks.filter((c) => c.status === "partial").length;
   const tocRow = (no: string, href: string, title: string, about: string, sub = false) =>
     `<tr${sub ? ' class="sub"' : ""}><td class="no">${no}</td><td><a href="#${href}">${e(title)}</a></td><td>${about}</td></tr>`;
   const toc = [
     tocRow("1", "summary", "Executive summary", "The overall picture in plain language"),
     tocRow("2", "glance", "Results at a glance", `${plural(total, "finding")}: ${SEVERITIES.map((s) => `${sev[s]} ${s}`).join(", ")}`),
-    tocRow("3", "checks", `The ${checks.length} checks`, `${passed} passed, ${withIssues} with issues, ${notRun} not run`),
+    tocRow("3", "checks", `The ${checks.length} checks`, `${passed} passed, ${withIssues} with issues, ${partly ? `${partly} partly done, ` : ""}${notRun} not run`),
     tocRow("4", "findings", "Findings by category", total ? `${plural(total, "finding")} in ${plural(cats.length, "category", "categories")}` : "No findings"),
     ...cats.map((c) => tocRow(catNo.get(c)!, `cat-${e(c)}`, catName(c), `${byCat.get(c)!.length} · ${sevMix(byCat.get(c)!.map((x) => x.f))}`, true)),
     tocRow("5", "appendices", "Appendices", "Coverage details and how to read this report"),
@@ -237,7 +238,7 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--li
 .num{text-align:right}.no{width:3.2em;color:var(--muted);white-space:nowrap}
 table.toc tr:not(.sub) td{font-weight:600;background:var(--soft)}table.toc tr.sub td:nth-child(2){padding-left:24px}
 td.url{font-size:12.5px;color:var(--muted);word-break:break-all}
-.status{white-space:nowrap;font-weight:600}.st-passed .status{color:#1e7b34}.st-issues .status{color:#b00020}.st-not-run .status{color:var(--muted)}
+.status{white-space:nowrap;font-weight:600}.st-passed .status{color:#1e7b34}.st-issues .status{color:#b00020}.st-not-run .status{color:var(--muted)}.st-partial .status{color:#9a5b00}
 .br-error{color:#b00020;font-weight:600}.br-no-effect{color:#8a5a00;font-weight:600}
 .mix{display:inline-block;font-size:12px;border:1px solid;border-radius:10px;padding:0 7px;margin:1px 0;font-weight:600;background:#fff}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
@@ -317,7 +318,7 @@ ${list(r.coverage.endpoints, "None recorded")}
 <h3 class="sub" id="app-reading">D. How to read this report</h3>
 <p>Every finding has a <b>severity</b>: how urgent it is. The severity is the spider's estimate; your team knows the context best.</p>
 <table><tbody>${sevScale}</tbody></table>
-<p><b>Check status.</b> ✓ Passed: the check ran and found no problems. ⚠ Issues found: see the findings in that category. – Not run: the check's test mode was not selected, or it could not run.</p>
+<p><b>Check status.</b> ✓ Passed: the check ran and found no problems. ⚠ Issues found: see the findings in that category. ◐ Partly done: the check ran but did not finish (time ran out, or the safety level limited it), so it is not counted as passed; its note says what was left out. – Not run: the check's test mode was not selected, or it could not run.</p>
 <p><b>Each finding</b> says what we found (with the page), what this means in everyday words, the impact if it is not fixed, how to fix it (for the developer), the steps to see it yourself, and references for further reading.</p>
 <p class="muted">Security checks are safe probes: they stop at proof that a weakness exists and never exploit it, guess passwords or overload the site. Some probes (TRACE, form payloads) run only at the Standard or Full safety level. The browser check imitates other browsers' identity (user agent) in Chrome: it finds browser-specific server behaviour, not differences in how each browser draws pages. A clean result means no problems were found in what the spider could reach within the time budget and safety level, not that none exist.</p>
 <p class="muted"><b>Note:</b> if the site is behind a web application firewall (WAF), it may have blocked some security checks, so their results are incomplete. For a full security assessment, disable the WAF for the test, or allowlist the scan, on a site you own or are authorised to test.</p>

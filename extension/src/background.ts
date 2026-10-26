@@ -4,6 +4,7 @@ import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
 import { normalizeScope, scopeRoot } from "./engine/scope.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
 import type { BackgroundBroadcast, PanelMessage, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
+import { trustedSender } from "./shared/trust.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "./shared/types.ts";
 
 const runs = new Map<number, Session>();
@@ -158,7 +159,14 @@ async function saveReport(r: RunRecord): Promise<void> {
 
 // ---------- messages ----------
 
-chrome.runtime.onMessage.addListener((msg: PanelMessage, _sender, reply) => {
+const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot"]);
+
+chrome.runtime.onMessage.addListener((msg: PanelMessage, sender, reply) => {
+  if (!trustedSender(sender, chrome.runtime.id)) return false;
+  if (!msg || typeof msg !== "object" || !MESSAGE_TYPES.has(msg.type) || (msg.tabId !== undefined && !Number.isInteger(msg.tabId))) {
+    reply({ ok: false, error: "unknown message" });
+    return false;
+  }
   void (async () => {
     const tabId = msg.tabId ?? (await activeTabId());
     if (tabId === undefined) return reply({ ok: false, error: "No tab to test." });

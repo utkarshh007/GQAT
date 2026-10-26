@@ -132,6 +132,8 @@ export class Session {
   /** Checks that executed, and notes on how (for record.checks). */
   readonly checksRun = new Set<CheckId>();
   readonly checkNotes: Partial<Record<CheckId, string>> = {};
+  /** Checks that ran but did not finish, so the report never shows them as passed. */
+  readonly checksPartial = new Set<CheckId>();
   /** Every button pressed or skipped, by page + label. */
   readonly buttons = new Map<string, ButtonResult>();
   /** Page facts collected by the audit (pagesnap.ts), shared with the security mode. */
@@ -294,7 +296,7 @@ export class Session {
     const findings = this.store.final();
     let checks: RunRecord["checks"] = [];
     try {
-      checks = buildChecks(findings, this.checksRun, this.checkNotes);
+      checks = buildChecks(findings, this.checksRun, this.checkNotes, this.checksPartial);
     } catch (e) {
       this.say(`Could not summarise the checks: ${(e as Error).message}`);
     }
@@ -1158,6 +1160,13 @@ export class Session {
   markCheck(id: CheckId, note?: string): void {
     this.checksRun.add(id);
     if (note) this.noteCheck(id, note);
+  }
+
+  /** The check ran only in part (out of time, or limited by the safety level); `note` says what was left out. */
+  partialCheck(id: CheckId, note: string): void {
+    this.checksRun.add(id);
+    this.checksPartial.add(id);
+    this.noteCheck(id, note);
   }
 
   noteCheck(id: CheckId, note: string): void {

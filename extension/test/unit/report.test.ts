@@ -95,7 +95,7 @@ test("local summary leads with security issues and mentions the checks", () => {
   const s = localSummary(newFindings, r.stats, ["https://a.test"], r.checks);
   assert.match(s, /Security first: 2 security issues were found \(2 critical or major\)/);
   assert.ok(s.indexOf("Query parameter q") < s.indexOf("Button “Save”"), "security issues come before others");
-  assert.match(s, /Of the 16 site checks, \d+ passed, 4 found issues and \d+ did not run/);
+  assert.match(s, /Of the 16 site checks, \d+ passed, 4 found issues, \d+ were only partly done and \d+ did not run/);
   assert.match(s, /Site audit \(2\)/);
 });
 
@@ -192,4 +192,11 @@ test("the HTML report shows the run log as an escaped appendix, and omits it whe
   assert.match(html, /id="app-log"/);
   assert.match(html, /&lt;b&gt;3&lt;\/b&gt; form\(s\) tested/);
   assert.doesNotMatch(buildHtmlReport(newRecord()), /id="app-log"/);
+});
+
+test("the HTML report shows partly-done checks as such, not as passed", () => {
+  const checks = buildChecks([], ["vapt"], { vapt: "Ran out of time before the session management tests." }, ["vapt"]);
+  const html = buildHtmlReport({ ...newRecord(), findings: [], checks });
+  assert.match(html, /◐ Partly done/);
+  assert.match(html, /1 partly done/);
 });

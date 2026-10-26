@@ -131,14 +131,26 @@ async function stopRun(): Promise<void> {
 $("stop").addEventListener("click", stopRun);
 $("stop-live").addEventListener("click", stopRun);
 
+const accountKey = (a: Pick<Account, "loginUrl" | "username">) => `${a.loginUrl}|${a.username}`;
+
 async function saveLastConfig(cfg: RunConfig): Promise<void> {
-  // Passwords are kept for convenience only in this browser's extension storage, never in reports.
+  // Passwords never touch disk: the saved settings keep accounts without them, and the passwords stay in session
+  // storage (memory only, extension pages only), so they are gone when the browser closes.
   // knownModes: the modes this version offered, so modes added later keep their default (checked) state.
-  await chrome.storage.local.set({ lastConfig: { ...cfg, scope: cfg.scope, knownModes: ALL_MODES } });
+  const accounts = cfg.accounts.map((a) => ({ role: a.role, loginUrl: a.loginUrl, username: a.username, password: "" }));
+  await chrome.storage.local.set({ lastConfig: { ...cfg, accounts, knownModes: ALL_MODES } });
+  await chrome.storage.session.set({ accountPasswords: Object.fromEntries(cfg.accounts.map((a) => [accountKey(a), a.password])) });
 }
 
 async function loadLastConfig(): Promise<void> {
   const { lastConfig } = (await chrome.storage.local.get("lastConfig")) as { lastConfig?: RunConfig & { knownModes?: Mode[] } };
+  // Older versions saved passwords to disk: remove them.
+  if (lastConfig?.accounts.some((a) => a.password)) {
+    lastConfig.accounts = lastConfig.accounts.map((a) => ({ ...a, password: "" }));
+    await chrome.storage.local.set({ lastConfig });
+  }
+  const { accountPasswords = {} } = (await chrome.storage.session.get("accountPasswords").catch(() => ({}))) as { accountPasswords?: Record<string, string> };
+  if (lastConfig) lastConfig.accounts = lastConfig.accounts.map((a) => ({ ...a, password: accountPasswords[accountKey(a)] ?? "" }));
   const sameSite = lastConfig && tabOrigin && lastConfig.scope.some((s) => s.includes(new URL(tabOrigin).host));
   ($("scope") as HTMLTextAreaElement).value = sameSite ? lastConfig!.scope.join("\n") : tabOrigin;
   ($("seed") as HTMLInputElement).value = String(lastConfig?.seed ?? Math.floor(Math.random() * 1e6));
