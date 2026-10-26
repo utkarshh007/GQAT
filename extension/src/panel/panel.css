@@ -110,7 +110,7 @@ input:focus, textarea:focus { border-color: var(--red); box-shadow: 0 0 0 2px va
 .findings summary::-webkit-details-marker { display: none; }
 .findings summary .badge { font-size: 10px; font-weight: 700; text-transform: uppercase; flex: none; }
 .findings summary .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.findings summary .m { color: var(--muted); font-size: 11px; flex: none; }
+.findings summary .m { color: var(--muted); font-size: 11px; flex: 0 1 auto; max-width: 38%; text-align: right; overflow-wrap: anywhere; }
 .findings .body { padding: 0 10px 10px; }
 .findings .body p, .findings .body li { margin: 4px 0; overflow-wrap: anywhere; }
 .findings .body ol { margin: 4px 0; padding-left: 20px; }
@@ -179,3 +179,8 @@ code { background: var(--soft); border-radius: 4px; padding: 0 4px; font-size: 1
 .acct-settings dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
 .acct-settings dt { color: var(--muted); }
 .acct-settings dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* the spider in the Live tab */
+.spider-stage { position: relative; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; overflow: hidden; background: radial-gradient(ellipse at 50% 55%, #3d0710 0%, #1c0306 70%, #140205 100%); }
+.spider-stage canvas { display: block; width: 100%; height: 180px; }
+.spider-caption { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 4px 10px 6px; font-size: 11.5px; color: var(--muted); background: linear-gradient(transparent, rgba(20, 2, 5, .85)); text-align: center; }

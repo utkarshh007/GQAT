@@ -1,4 +1,5 @@
 // Side panel UI: configure and start a run, watch it live, download past reports, settings.
+import { SpiderStage } from "./spiderstage.ts";
 import { initAccount, refreshAccount, showUpgrade, signOut } from "./accountview.ts";
 import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
@@ -186,8 +187,11 @@ function fmtElapsed(): string {
 }
 let lastElapsed = "";
 
+const spider = new SpiderStage($("spider-stage"), $("spider-canvas") as HTMLCanvasElement, $("spider-caption"));
+
 function renderStatus(): void {
   const st = status.state;
+  spider.update(status);
   const pill = $("state-pill");
   pill.textContent = st === "running" ? "Running" : st === "stopping" ? "Stopping" : st === "done" ? "Finished" : "Idle";
   pill.className = `pill pill-${st}`;

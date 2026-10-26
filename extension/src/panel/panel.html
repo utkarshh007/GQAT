@@ -139,6 +139,10 @@
 
     <!-- LIVE -->
     <section id="view-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+      <div id="spider-stage" class="spider-stage" hidden>
+        <canvas id="spider-canvas" aria-hidden="true"></canvas>
+        <p id="spider-caption" class="spider-caption" role="status" aria-live="polite"></p>
+      </div>
       <div class="stats">
         <div><span class="k">State</span><span id="s-state" class="v">Idle</span></div>
         <div><span class="k">Elapsed</span><span id="s-elapsed" class="v">0:00</span></div>
