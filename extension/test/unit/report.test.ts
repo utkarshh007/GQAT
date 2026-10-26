@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildChecks, enrichFinding, KNOWLEDGE } from "../../src/engine/knowledge.ts";
-import { buildHtmlReport, buildJsonReport, buildStats, checksOf, escapeHtml, localSummary, modeName, richText } from "../../src/engine/report.ts";
+import { buildChecks, CATEGORY_GROUPS, CATEGORY_ORDER, enrichFinding, KNOWLEDGE } from "../../src/engine/knowledge.ts";
+import { buildHtmlReport, buildJsonReport, buildStats, checksOf, escapeHtml, localSummary, modeName, orderedFindings, richText } from "../../src/engine/report.ts";
 import type { Finding, RunRecord } from "../../src/shared/types.ts";
 
 // Old-style findings: no category or explanations (as stored before v1.1).
@@ -121,8 +121,8 @@ test("HTML report has an index with working anchors and a findings index", () =>
   }
   // Findings index: one row per finding, each linking to the card.
   for (let i = 1; i <= newFindings.length; i++) assert.ok(html.includes(`href="#f-${i}"`), `finding ${i} linked`);
-  // Category order follows CHECKS: https-headers before favicon before buttons before vapt.
-  const pos = ["cat-https-headers", "cat-favicon", "cat-buttons", "cat-vapt"].map((id) => html.indexOf(`id="${id}"`));
+  // Category order follows the groups: security (most severe first: vapt, then headers), functionality, site health.
+  const pos = ["cat-vapt", "cat-https-headers", "cat-buttons", "cat-favicon"].map((id) => html.indexOf(`id="${id}"`));
   assert.deepEqual([...pos].sort((a, b) => a - b), pos);
 });
 
@@ -199,4 +199,27 @@ test("the HTML report shows partly-done checks as such, not as passed", () => {
   const html = buildHtmlReport({ ...newRecord(), findings: [], checks });
   assert.match(html, /◐ Partly done/);
   assert.match(html, /1 partly done/);
+});
+
+test("every category belongs to exactly one report group", () => {
+  const seen = CATEGORY_GROUPS.flatMap((g) => g.categories);
+  assert.equal(new Set(seen).size, seen.length, "no category in two groups");
+  for (const c of CATEGORY_ORDER) assert.ok(seen.includes(c), `${c} is in a group`);
+});
+
+test("findings are grouped (security first) and numbered in the same sequence as the index", () => {
+  const { findings, groups } = orderedFindings(newRecord());
+  assert.deepEqual(groups.map((g) => g.id), ["security", "functionality", "site-health"]);
+  assert.deepEqual(findings.map((f) => f.id), ["n1", "n2", "n4", "n3"], "critical security first, then HSTS, then the button, then the favicon");
+  // Within a group, the category with the most severe findings comes first.
+  assert.deepEqual(groups[0]!.cats, ["vapt", "https-headers"]);
+  const html = buildHtmlReport(newRecord());
+  assertAnchors(html);
+  for (const [no, label] of [["4.1", "Security"], ["4.1.1", "Security"], ["4.1.2", "HTTPS and security headers"], ["4.2", "Functionality and stability"], ["4.3", "Site health and compliance"]] as const) {
+    assert.match(html, new RegExp(`<td class="no">${no.replace(/\./g, "\.")}</td><td><a href="#[^"]+">${label}`), `${no} ${label}`);
+  }
+  assert.match(html, /findings 1–2/, "the security group covers findings 1 and 2");
+  const order = [...html.matchAll(/<h3>(\d+)\. /g)].map((m) => Number(m[1]));
+  assert.deepEqual(order, [1, 2, 3, 4], "finding cards appear in numeric order");
+  assert.match(buildHtmlReport({ ...newRecord(), log: ["a", "b"] }), /2 entries/);
 });

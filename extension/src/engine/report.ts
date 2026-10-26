@@ -3,7 +3,7 @@
 import type { Category, CheckResult, Finding, Mode, RunRecord, RunStats, Severity } from "../shared/types.ts";
 import { spiderNetraLogo } from "../shared/logo.ts";
 import { ALL_MODES, SEVERITIES } from "../shared/types.ts";
-import { buildChecks, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_ORDER, categoryOf, CHECKS_BY_MODE, enrichFinding } from "./knowledge.ts";
+import { buildChecks, CATEGORY_DESCRIPTIONS, CATEGORY_GROUPS, CATEGORY_NAMES, CATEGORY_ORDER, categoryOf, CHECKS_BY_MODE, enrichFinding } from "./knowledge.ts";
 
 export function countBy<K extends string>(findings: Finding[], keys: readonly K[], get: (f: Finding) => K): Record<K, number> {
   const out = Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
@@ -106,13 +106,35 @@ const BUTTON_RESULT: Record<string, string> = { worked: "Worked", "no-effect": "
 
 type Enriched = Finding & { category: Category };
 
-/** The record's findings, enriched (old records lack the explanations) and ordered by category, then severity. */
-function orderedFindings(r: RunRecord): Enriched[] {
-  const pos = new Map(CATEGORY_ORDER.map((c, i) => [c, i]));
-  return r.findings
-    .map((f, i) => ({ f: enrichFinding(f) as Enriched, i }))
-    .sort((a, b) => (pos.get(a.f.category) ?? 99) - (pos.get(b.f.category) ?? 99) || SEV_RANK[a.f.severity] - SEV_RANK[b.f.severity] || a.i - b.i)
-    .map((x) => x.f);
+type CatGroup = { id: string; name: string; cats: Category[] };
+
+/**
+ * The record's findings, enriched (old records lack the explanations), in the report's reading order: by group
+ * (security, functionality, experience, site health, AI review), within a group the category with the most severe
+ * findings first (then the fixed category order), within a category by severity. Findings are numbered in this order,
+ * so the index, the category sections and the finding numbers all run in the same sequence.
+ */
+export function orderedFindings(r: RunRecord): { findings: Enriched[]; groups: CatGroup[] } {
+  const all = r.findings.map((f, i) => ({ f: enrichFinding(f) as Enriched, i }));
+  const byCat = new Map<Category, { f: Enriched; i: number }[]>();
+  for (const x of all) byCat.set(x.f.category, [...(byCat.get(x.f.category) ?? []), x]);
+  // Severity profile of a category: [critical, major, minor, info] counts, compared most severe first.
+  const profile = (c: Category) => SEVERITIES.map((s) => byCat.get(c)!.filter((x) => x.f.severity === s).length);
+  const worseFirst = (a: Category, b: Category) => {
+    const [pa, pb] = [profile(a), profile(b)];
+    for (let k = 0; k < pa.length; k++) if (pa[k] !== pb[k]) return pb[k]! - pa[k]!;
+    return CATEGORY_ORDER.indexOf(a) - CATEGORY_ORDER.indexOf(b);
+  };
+  const grouped = new Set(CATEGORY_GROUPS.flatMap((g) => g.categories));
+  const groups: CatGroup[] = [
+    ...CATEGORY_GROUPS.map((g) => ({ id: g.id, name: g.name, cats: g.categories.filter((c) => byCat.has(c)) })),
+    // Categories from newer versions that no group lists yet still appear, at the end.
+    { id: "other", name: "Other findings", cats: [...byCat.keys()].filter((c) => !grouped.has(c)) },
+  ]
+    .map((g) => ({ ...g, cats: [...g.cats].sort(worseFirst) }))
+    .filter((g) => g.cats.length);
+  const findings = groups.flatMap((g) => g.cats.flatMap((c) => byCat.get(c)!.sort((a, b) => SEV_RANK[a.f.severity] - SEV_RANK[b.f.severity] || a.i - b.i).map((x) => x.f)));
+  return { findings, groups };
 }
 
 /** The 16 checks: as recorded, or (for records made before checks existed) derived from the modes that ran. */
@@ -124,7 +146,7 @@ export function checksOf(r: RunRecord): CheckResult[] {
 /** The downloadable report: one self-contained HTML file (inline CSS, screenshots as data URLs, no scripts needed). */
 export function buildHtmlReport(r: RunRecord): string {
   const e = escapeHtml;
-  const findings = orderedFindings(r);
+  const { findings, groups } = orderedFindings(r);
   const checks = checksOf(r);
   const sev = countBy<Severity>(findings, SEVERITIES, (f) => f.severity);
   const total = findings.length;
@@ -140,31 +162,41 @@ export function buildHtmlReport(r: RunRecord): string {
   const pageLink = (u: string) => (/^https?:\/\//i.test(u) ? `<a href="${e(u)}">${e(u)}</a>` : e(u || "–"));
   const list = (items: string[], empty: string) => (items.length ? `<ul class="cov">${items.map((i) => `<li>${e(i)}</li>`).join("")}</ul>` : `<p class="muted">${empty}</p>`);
 
-  // Categories that have findings, in report order (the 16 checks, then the extra categories).
+  // Categories that have findings, grouped and numbered in reading order: 4.<group>.<category>.
   const byCat = new Map<Category, { f: Enriched; n: number }[]>();
   findings.forEach((f, n) => byCat.set(f.category, [...(byCat.get(f.category) ?? []), { f, n }]));
-  const cats = [...byCat.keys()].sort((a, b) => CATEGORY_ORDER.indexOf(a) - CATEGORY_ORDER.indexOf(b));
-  const catNo = new Map(cats.map((c, i) => [c, `4.${i + 1}`]));
+  const cats = groups.flatMap((g) => g.cats);
+  const groupNo = new Map(groups.map((g, i) => [g.id, `4.${i + 1}`]));
+  const catNo = new Map(groups.flatMap((g, i) => g.cats.map((c, j) => [c, `4.${i + 1}.${j + 1}`] as const)));
+  const groupFindings = (g: CatGroup) => g.cats.flatMap((c) => byCat.get(c)!.map((x) => x.f));
 
   // ---- Index
   const passed = checks.filter((c) => c.status === "passed").length;
   const withIssues = checks.filter((c) => c.status === "issues").length;
   const notRun = checks.filter((c) => c.status === "not-run").length;
   const partly = checks.filter((c) => c.status === "partial").length;
-  const tocRow = (no: string, href: string, title: string, about: string, sub = false) =>
-    `<tr${sub ? ' class="sub"' : ""}><td class="no">${no}</td><td><a href="#${href}">${e(title)}</a></td><td>${about}</td></tr>`;
+  const tocRow = (no: string, href: string, title: string, about: string, sub = false, sub2 = false) =>
+    `<tr${sub2 ? ' class="sub sub2"' : sub ? ' class="sub"' : ""}><td class="no">${no}</td><td><a href="#${href}">${e(title)}</a></td><td>${about}</td></tr>`;
   const toc = [
     tocRow("1", "summary", "Executive summary", "The overall picture in plain language"),
     tocRow("2", "glance", "Results at a glance", `${plural(total, "finding")}: ${SEVERITIES.map((s) => `${sev[s]} ${s}`).join(", ")}`),
     tocRow("3", "checks", `The ${checks.length} checks`, `${passed} passed, ${withIssues} with issues, ${partly ? `${partly} partly done, ` : ""}${notRun} not run`),
     tocRow("4", "findings", "Findings by category", total ? `${plural(total, "finding")} in ${plural(cats.length, "category", "categories")}` : "No findings"),
-    ...cats.map((c) => tocRow(catNo.get(c)!, `cat-${e(c)}`, catName(c), `${byCat.get(c)!.length} · ${sevMix(byCat.get(c)!.map((x) => x.f))}`, true)),
+    ...groups.flatMap((g) => {
+      const gf = groupFindings(g);
+      const first = byCat.get(g.cats[0]!)![0]!.n + 1;
+      const range = gf.length > 1 ? `findings ${first}–${first + gf.length - 1}` : `finding ${first}`;
+      return [
+        tocRow(groupNo.get(g.id)!, `grp-${e(g.id)}`, g.name, `${gf.length} · ${sevMix(gf)} <span class="muted">· ${range}</span>`, true),
+        ...g.cats.map((c) => tocRow(catNo.get(c)!, `cat-${e(c)}`, catName(c), `${byCat.get(c)!.length} · ${sevMix(byCat.get(c)!.map((x) => x.f))}`, true, true)),
+      ];
+    }),
     tocRow("5", "appendices", "Appendices", "Coverage details and how to read this report"),
     tocRow("A", "app-buttons", "Button coverage", buttons.length ? `${plural(buttons.length, "button")} pressed or skipped` : `${plural(r.coverage.skippedRisky.length, "control")} skipped for safety`, true),
     tocRow("B", "app-pages", "Pages visited", plural(r.coverage.pages.length, "page"), true),
     tocRow("C", "app-endpoints", "Endpoints", plural(r.coverage.endpoints.length, "API endpoint"), true),
     tocRow("D", "app-reading", "How to read this report", "Severity scale and check statuses", true),
-    ...(r.log?.length ? [tocRow("E", "app-log", "Run log", plural(r.log.length, "entry"), true)] : []),
+    ...(r.log?.length ? [tocRow("E", "app-log", "Run log", plural(r.log.length, "entry", "entries"), true)] : []),
   ].join("");
   const findingsIndex = findings
     .map((f, i) => `<tr><td class="no"><a href="#${fid(i)}">${i + 1}</a></td><td>${badge(f.severity)}</td><td><a href="#${fid(i)}">${e(f.title)}</a></td><td>${e(catName(f.category))}</td><td class="url">${e(f.url)}</td></tr>`)
@@ -199,12 +231,16 @@ export function buildHtmlReport(r: RunRecord): string {
   <p class="back"><a href="#index">Back to index</a></p>
 </article>`;
   };
-  const catSections = cats
-    .map((c) => {
-      const items = byCat.get(c)!;
-      return `<section class="cat" id="cat-${e(c)}"><h3 class="sub">${catNo.get(c)} ${e(catName(c))} <span class="muted">(${items.length})</span></h3>
+  const catSections = groups
+    .map((g) => {
+      const sections = g.cats.map((c) => {
+        const items = byCat.get(c)!;
+        return `<section class="cat" id="cat-${e(c)}"><h3 class="sub">${catNo.get(c)} ${e(catName(c))} <span class="muted">(${items.length})</span></h3>
 <p class="catd">${e(CATEGORY_DESCRIPTIONS[c] ?? "")}</p>
 ${items.map(({ f, n }) => card(f, n)).join("\n")}</section>`;
+      });
+      return `<section class="grp" id="grp-${e(g.id)}"><h2 class="grp-h">${groupNo.get(g.id)} ${e(g.name)} <span class="muted">(${groupFindings(g).length})</span></h2>
+${sections.join("\n")}</section>`;
     })
     .join("\n");
 
@@ -236,7 +272,7 @@ h4{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .card{border:1px solid var(--line);border-top:4px solid;border-radius:8px;padding:10px 14px}.card .n{font-size:28px;font-weight:700;line-height:1.2}.card .l{font-weight:600}.card .w{color:var(--muted);font-size:13px}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{font-size:13px;color:var(--muted);font-weight:600}
 .num{text-align:right}.no{width:3.2em;color:var(--muted);white-space:nowrap}
-table.toc tr:not(.sub) td{font-weight:600;background:var(--soft)}table.toc tr.sub td:nth-child(2){padding-left:24px}
+table.toc tr:not(.sub) td{font-weight:600;background:var(--soft)}table.toc tr.sub td:nth-child(2){padding-left:24px}table.toc tr.sub:not(.sub2) td{font-weight:600}table.toc tr.sub2 td:nth-child(2){padding-left:44px}table.toc tr.sub2 td.no{padding-left:20px}.grp-h{font-size:18px;margin:28px 0 6px;padding-bottom:6px;border-bottom:2px solid var(--line)}
 td.url{font-size:12.5px;color:var(--muted);word-break:break-all}
 .status{white-space:nowrap;font-weight:600}.st-passed .status{color:#1e7b34}.st-issues .status{color:#b00020}.st-not-run .status{color:var(--muted)}.st-partial .status{color:#9a5b00}
 .br-error{color:#b00020;font-weight:600}.br-no-effect{color:#8a5a00;font-weight:600}

@@ -29,6 +29,18 @@ export const CATEGORY_NAMES: Record<Category, string> = {
 /** Every category in report order: the 16 checks, then the extra categories. */
 export const CATEGORY_ORDER: Category[] = [...CHECKS.map((c) => c.id), "injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling", "stability", "accessibility", "layout", "api", "ai-review"];
 
+/**
+ * How the report groups categories in its findings section: security first, then functionality, user experience,
+ * site health and AI review. Every category belongs to exactly one group (a unit test enforces it).
+ */
+export const CATEGORY_GROUPS: { id: string; name: string; categories: Category[] }[] = [
+  { id: "security", name: "Security", categories: ["https-headers", "vapt", "injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling"] },
+  { id: "functionality", name: "Functionality and stability", categories: ["stability", "buttons", "input-validation", "api", "broken-links"] },
+  { id: "experience", name: "User experience and accessibility", categories: ["accessibility", "responsive", "layout", "browsers", "header-footer", "icons", "logo"] },
+  { id: "site-health", name: "Site health and compliance", categories: ["cookie-banner", "policies", "general-headers", "page-titles", "robots", "favicon"] },
+  { id: "ai", name: "AI page review", categories: ["ai-review"] },
+];
+
 /** One plain-language sentence per category: what it covers and why it matters. */
 export const CATEGORY_DESCRIPTIONS: Record<Category, string> = {
   "https-headers": "Whether the site uses a secure connection (HTTPS) and sends the security instructions (headers) that tell browsers how to protect visitors.",
