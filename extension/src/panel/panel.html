@@ -61,6 +61,7 @@
           <label class="check"><input type="radio" name="safety" value="standard"><span><b>Standard</b><small>May submit forms and replay POST/PUT/PATCH. Never DELETE or payments.</small></span></label>
           <label class="check"><input type="radio" name="safety" value="full"><span><b>Full</b><small>Everything. Only for a dedicated test environment.</small></span></label>
           <p class="hint small">Security: some probes (TRACE, form payloads) run only at Standard or Full, and POST/PUT/PATCH probes on API endpoints only at Full.</p>
+          <p class="hint small"><b>Note:</b> if your site is behind a web application firewall (WAF), it may block the security checks. For a full security assessment, disable the WAF for the test, or allowlist this scan, on a site you own or are authorised to test.</p>
         </fieldset>
         <div id="full-confirm" class="field danger" hidden>
           <label for="full-confirm-input">Type <code id="full-origin"></code> to confirm full access</label>
