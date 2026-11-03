@@ -3,8 +3,8 @@
 An AI QA tester for any web application. Open your app, click the spider in the toolbar, choose what to test and
 watch it work in the side panel. It explores every reachable page, tests forms with good and bad data, checks the UI at
 desktop, tablet and phone sizes, runs seeded chaos (monkey) testing and replays your app's API calls with bad input.
-Every finding comes with steps to reproduce and a screenshot, and every run produces a downloadable HTML and JSON
-report.
+Every finding comes with steps to reproduce and a screenshot, and every run produces a report to download as HTML or
+PDF.
 
 The contract with the Netras service is in [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
@@ -80,7 +80,8 @@ Scanning needs a SpiderNetra account (the same account as the Ops Portal; see `s
    screenshot; open **Impact and how to fix** for the consequences, the fix and references. **Stop** ends the run
    immediately and still saves the report.
 4. **Reports** tab: every finished run (kept in `chrome.storage.local`, newest 25). Download the HTML report (a
-   single self-contained file, see [Reading the report](#reading-the-report)) or the JSON export, or delete it.
+   single self-contained file, see [Reading the report](#reading-the-report)) or the same report as a PDF (A4, page
+   numbers; printed by the browser, so it opens a background tab for a moment), or delete it.
 
 Runs continue when the side panel is closed. There is one run per tab. If you close the tested tab, or cancel the
 debugging banner, the run stops and its report is saved. If the tab wanders outside the scope it is pulled back.

@@ -4,7 +4,8 @@ import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
 import { normalizeScope, parseScopeEntry, scopeRoot } from "./engine/scope.ts";
 import { accountApi, BLOCK_REASONS, getAccount, setAccount } from "./shared/account.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
-import type { BackgroundBroadcast, PanelMessage, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
+import type { BackgroundBroadcast, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
+import { buildHtmlReport } from "./engine/report.ts";
 import { trustedSender } from "./shared/trust.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "./shared/types.ts";
 
@@ -215,7 +216,48 @@ async function saveReport(r: RunRecord): Promise<void> {
 
 // ---------- messages ----------
 
-const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot"]);
+const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot", "pdf"]);
+
+// A1 portrait, in inches, with a page footer. The report's own print styles (@media print) lay out the pages.
+const PDF_OPTIONS = {
+  printBackground: true,
+  paperWidth: 8.27,
+  paperHeight: 11.69,
+  marginTop: 0.5,
+  marginBottom: 0.6,
+  marginLeft: 0.4,
+  marginRight: 0.4,
+  displayHeaderFooter: true,
+  headerTemplate: "<span></span>",
+  footerTemplate: '<div style="width:100%;font-size:8px;color:#6b7280;text-align:center">SpiderNetra report · page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+};
+
+/** The PDF report: the HTML report printed by the browser itself in a background tab that is closed afterwards. */
+async function reportPdf(reportId: string): Promise<PdfReply> {
+  const rec = (await chrome.storage.local.get("report:" + reportId))["report:" + reportId] as RunRecord | undefined;
+  if (!rec) return { ok: false, error: "This report no longer exists." };
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  if (tab.id === undefined) return { ok: false, error: "Could not open a tab to print the report." };
+  const target = { tabId: tab.id };
+  const send = <T>(method: string, params?: Record<string, unknown>) => chrome.debugger.sendCommand(target, method, params) as Promise<T>;
+  try {
+    await chrome.debugger.attach(target, "1.3");
+    const { frameTree } = await send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree");
+    await send("Page.setDocumentContent", { frameId: frameTree.frame.id, html: buildHtmlReport(rec) });
+    // Screenshots are data URLs: wait until every one has decoded.
+    await send("Runtime.evaluate", {
+      expression: "Promise.all([...document.images].map((i) => i.complete || new Promise((r) => { i.onload = i.onerror = r; })))",
+      awaitPromise: true,
+    });
+    const { data } = await send<{ data: string }>("Page.printToPDF", PDF_OPTIONS);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: `Could not create the PDF: ${err instanceof Error ? err.message : String(err)}` };
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+    await chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
 
 chrome.runtime.onMessage.addListener((msg: PanelMessage, sender, reply) => {
   if (!trustedSender(sender, chrome.runtime.id)) return false;
@@ -224,6 +266,7 @@ chrome.runtime.onMessage.addListener((msg: PanelMessage, sender, reply) => {
     return false;
   }
   void (async () => {
+    if (msg.type === "pdf") return reply(typeof msg.reportId === "string" && /^run-[\w-]{1,60}$/.test(msg.reportId) ? await reportPdf(msg.reportId) : { ok: false, error: "Unknown report." });
     const tabId = msg.tabId ?? (await activeTabId());
     if (tabId === undefined) return reply({ ok: false, error: "No tab to test." });
     switch (msg.type) {

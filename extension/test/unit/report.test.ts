@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildChecks, CATEGORY_GROUPS, CATEGORY_ORDER, enrichFinding, KNOWLEDGE } from "../../src/engine/knowledge.ts";
-import { buildHtmlReport, buildJsonReport, buildStats, checksOf, escapeHtml, localSummary, modeName, orderedFindings, richText } from "../../src/engine/report.ts";
+import { buildHtmlReport, buildStats, checksOf, escapeHtml, localSummary, modeName, orderedFindings, richText } from "../../src/engine/report.ts";
 import type { Finding, RunRecord } from "../../src/shared/types.ts";
 
 // Old-style findings: no category or explanations (as stored before v1.1).
@@ -180,10 +180,10 @@ test("richText escapes first, then formats code and line breaks", () => {
   assert.equal(richText(`<img src=x onerror="alert(1)">`), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
 });
 
-test("JSON export round-trips and holds no passwords", () => {
-  const j = JSON.parse(buildJsonReport(record()));
-  assert.equal(j.findings.length, 2);
-  assert.equal(j.config.accounts[0].password, undefined);
+test("reports hold no passwords, and text is escaped", () => {
+  const rec = record();
+  assert.equal((rec.config.accounts[0] as Record<string, unknown>).password, undefined);
+  assert.ok(!buildHtmlReport(rec).includes("password\":"));
   assert.equal(escapeHtml(`<a href="x">'&'</a>`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
 });
 

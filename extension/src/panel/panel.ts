@@ -3,9 +3,9 @@ import { SpiderStage } from "./spiderstage.ts";
 import { initAccount, refreshAccount, showUpgrade, signOut } from "./accountview.ts";
 import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
-import { buildHtmlReport, buildJsonReport, modeName, richText } from "../engine/report.ts";
+import { buildHtmlReport, modeName, richText } from "../engine/report.ts";
 import { isProductionLike, normalizeScope, parseScopeEntry, permissionPatterns } from "../engine/scope.ts";
-import type { Account, BackgroundBroadcast, Finding, Mode, PanelMessage, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
+import type { Account, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "../shared/types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -317,7 +317,7 @@ async function getRecord(id: string): Promise<RunRecord | undefined> {
   return (await chrome.storage.local.get("report:" + id))["report:" + id] as RunRecord | undefined;
 }
 
-function download(name: string, type: string, content: string): void {
+function download(name: string, type: string, content: BlobPart): void {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement("a");
   a.href = url;
@@ -343,7 +343,7 @@ async function renderReports(): Promise<void> {
   <div class="when">${esc(new Date(r.startedAt).toLocaleString())}</div>
   <div class="scope">${esc(r.scope.join(", "))} · ${r.modes.map((m) => esc(modeName(m))).join(", ")}</div>
   <div class="counts">${SEVERITIES.map((s) => `<span><b class="badge-${s}">${r.counts[s]}</b> ${s}</span>`).join("")}</div>
-  <div class="actions"><button type="button" class="btn btn-ghost btn-small" data-act="html">Download HTML</button><button type="button" class="btn btn-ghost btn-small" data-act="json">Download JSON</button><button type="button" class="btn btn-ghost btn-small" data-act="delete" aria-label="Delete report from ${esc(new Date(r.startedAt).toLocaleString())}">Delete</button></div>
+  <div class="actions"><button type="button" class="btn btn-ghost btn-small" data-act="html">Download HTML</button><button type="button" class="btn btn-ghost btn-small" data-act="pdf">Download PDF</button><button type="button" class="btn btn-ghost btn-small" data-act="delete" aria-label="Delete report from ${esc(new Date(r.startedAt).toLocaleString())}">Delete</button></div>
 </div>`,
     )
     .join("");
@@ -364,8 +364,15 @@ $("reports").addEventListener("click", async (e) => {
   }
   const rec = await getRecord(id);
   if (!rec) return;
-  if (act === "html") download(`spidernetra-${stamp}.html`, "text/html", buildHtmlReport(rec));
-  else download(`spidernetra-${stamp}.json`, "application/json", buildJsonReport(rec));
+  if (act === "html") return download(`spidernetra-${stamp}.html`, "text/html", buildHtmlReport(rec));
+  if (act !== "pdf" || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = "Preparing PDF…";
+  const r = (await chrome.runtime.sendMessage({ type: "pdf", reportId: id } satisfies PanelMessage).catch((err: unknown) => ({ ok: false, error: String(err) }))) as PdfReply;
+  btn.disabled = false;
+  btn.textContent = "Download PDF";
+  if (!r.ok) return alert(r.error);
+  download(`spidernetra-${stamp}.pdf`, "application/pdf", Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)));
 });
 
 $("delete-all-reports").addEventListener("click", async () => {

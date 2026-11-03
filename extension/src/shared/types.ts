@@ -235,7 +235,10 @@ export type PanelMessage =
   | { type: "start"; config: RunConfig; tabId?: number }
   | { type: "stop"; tabId?: number }
   | { type: "status"; tabId?: number }
-  | { type: "screenshot"; tabId?: number; findingId: string };
+  | { type: "screenshot"; tabId?: number; findingId: string }
+  | { type: "pdf"; tabId?: number; reportId: string };
+
+export type PdfReply = { ok: true; data: string } | { ok: false; error: string };
 
 export type BackgroundBroadcast = { type: "update"; status: RunStatus; tabId: number };
 

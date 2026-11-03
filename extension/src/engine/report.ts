@@ -365,7 +365,3 @@ ${r.log?.length ? `<h3 class="sub" id="app-log">E. Run log</h3>\n<p class="muted
 </div></body></html>`;
 }
 
-/** The JSON export: the same record, pretty-printed. */
-export function buildJsonReport(r: RunRecord): string {
-  return JSON.stringify(r, null, 2);
-}
