@@ -12,7 +12,7 @@
   },
   "side_panel": { "default_path": "panel.html" },
   "background": { "service_worker": "background.js" },
-  "permissions": ["sidePanel", "debugger", "storage", "activeTab", "scripting", "tabs"],
+  "permissions": ["sidePanel", "debugger", "storage", "tabs"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
 }

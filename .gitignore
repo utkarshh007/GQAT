@@ -7,3 +7,4 @@ data/
 .env.*
 test-results/
 e2e-output/
+!deploy/.env.production.example

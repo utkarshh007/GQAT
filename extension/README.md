@@ -218,5 +218,5 @@ to `../docs/e2e/` and panel screenshots to `../docs/screenshots/`.
 
 `npm run zip` produces `netras-spider-<version>.zip` (the contents of `dist/`) ready to upload to the Chrome Web Store
 developer dashboard, Microsoft Edge Add-ons (Partner Center) and Opera Add-ons: the same zip works for all three. Bump `version` in `manifest.json` first. Permissions requested at install: `sidePanel`,
-`debugger`, `storage`, `activeTab`, `scripting`, `tabs`. Site access is optional and requested at run time for the
+`debugger`, `storage`, `tabs`. Site access is optional and requested at run time for the
 scope only.

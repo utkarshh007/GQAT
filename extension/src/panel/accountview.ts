@@ -248,7 +248,7 @@ export async function initAccount(settings: Settings, whenSignedIn: () => void):
   $("open-portal").addEventListener("click", openPortal);
   $("sign-out").addEventListener("click", () => void signOut());
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void refreshAccount());
-  input("auth-server").value = settings.serviceUrl && settings.serviceUrl !== DEFAULT_SETTINGS.serviceUrl ? settings.serviceUrl : "http://127.0.0.1:8787";
+  input("auth-server").value = settings.serviceUrl || DEFAULT_SETTINGS.serviceUrl;
   current = await getAccount();
   if (!current) return showAuth();
   showApp();

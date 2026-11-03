@@ -1,0 +1,14 @@
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	request_body {
+		max_size 3MB
+	}
+	reverse_proxy spider:8787 {
+		transport http {
+			read_timeout 90s
+		}
+	}
+}

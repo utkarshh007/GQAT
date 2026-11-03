@@ -217,7 +217,11 @@ export type Settings = {
   offline: boolean;
 };
 
-export const DEFAULT_SETTINGS: Settings = { serviceUrl: "https://api.netras.example", licenceKey: "", offline: false };
+// The SpiderNetra service this build talks to: the production address in store builds (npm run release), the local
+// development server otherwise.
+export const BUILT_IN_SERVICE_URL = typeof __SERVICE_URL__ === "string" && __SERVICE_URL__ ? __SERVICE_URL__ : "http://127.0.0.1:8787";
+
+export const DEFAULT_SETTINGS: Settings = { serviceUrl: BUILT_IN_SERVICE_URL, licenceKey: "", offline: false };
 
 export const ALL_MODES: Mode[] = ["explore", "functional", "ui", "monkey", "api", "audit", "security"];
 export const SEVERITIES: Severity[] = ["critical", "major", "minor", "info"];

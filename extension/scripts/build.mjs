@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const watch = process.argv.includes("--watch");
+// The service address baked into this build (see BUILT_IN_SERVICE_URL); unset means the local development server.
+const serviceUrl = process.env.SERVICE_URL ?? "";
 
 function copyStatic() {
   mkdirSync(join(dist, "icons"), { recursive: true });
@@ -25,6 +27,7 @@ const options = {
   target: "chrome116",
   sourcemap: watch ? "inline" : false,
   legalComments: "none",
+  define: { __SERVICE_URL__: JSON.stringify(serviceUrl) },
   logLevel: "info",
   plugins: [{ name: "static", setup(b) { b.onEnd(() => copyStatic()); } }],
 };
