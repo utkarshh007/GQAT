@@ -368,9 +368,14 @@ $("reports").addEventListener("click", async (e) => {
   if (act !== "pdf" || btn.disabled) return;
   btn.disabled = true;
   btn.textContent = "Preparing PDF…";
-  const r = (await chrome.runtime.sendMessage({ type: "pdf", reportId: id } satisfies PanelMessage).catch((err: unknown) => ({ ok: false, error: String(err) }))) as PdfReply;
+  const r = (await chrome.runtime.sendMessage({ type: "pdf", reportId: id } satisfies PanelMessage).catch((err: unknown) => ({ ok: false, error: String(err) }))) as PdfReply | undefined;
   btn.disabled = false;
   btn.textContent = "Download PDF";
+  // An older background still running after an update doesn't know this request (an unpacked extension keeps its
+  // old background until it is reloaded).
+  if (!r || (!r.ok && r.error === "unknown message")) {
+    return alert("SpiderNetra was updated but its background is still the old version. Reload SpiderNetra on your browser's extensions page, then try again.");
+  }
   if (!r.ok) return alert(r.error);
   download(`spidernetra-${stamp}.pdf`, "application/pdf", Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)));
 });
