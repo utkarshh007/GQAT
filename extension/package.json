@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "SpiderNetra: an AI QA tester for any web application (Chrome extension).",
+  "description": "SpiderNetra: an AI QA tester for any web application (Chromium browser extension: Chrome, Edge, Brave, Opera, Vivaldi).",
   "scripts": {
     "build": "node scripts/build.mjs",
     "watch": "node scripts/build.mjs --watch",

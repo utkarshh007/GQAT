@@ -16,11 +16,31 @@ npm install
 npm run build        # writes the unpacked extension to dist/
 ```
 
-1. Open `chrome://extensions` and switch on **Developer mode**.
+1. Open your browser's extensions page (table below) and switch on **Developer mode**.
 2. Click **Load unpacked** and choose `extension/dist`.
-3. Pin **SpiderNetra** to the toolbar. Clicking the icon opens and closes the side panel ("Toggle SpiderNetra").
+3. Pin **SpiderNetra** to the toolbar. Clicking the icon opens SpiderNetra.
 
-Requires Chrome 116 or later.
+### Supported browsers
+
+SpiderNetra drives the tested tab through the browser's DevTools protocol (the `debugger` extension API), which every
+Chromium-based browser provides. Version 116 or later of the browser's Chromium engine is needed.
+
+| Browser | Extensions page | Where SpiderNetra opens | Store |
+|---|---|---|---|
+| Google Chrome | `chrome://extensions` | Side panel | Chrome Web Store |
+| Microsoft Edge | `edge://extensions` | Side panel | Microsoft Edge Add-ons |
+| Brave | `brave://extensions` | Side panel | Chrome Web Store |
+| Vivaldi | `vivaldi://extensions` | Side panel | Chrome Web Store |
+| Opera, Opera GX | `opera://extensions` | Its own window, next to the tab | Opera Add-ons, or Chrome Web Store |
+| Arc and other Chromium browsers | the browser's extensions page | Side panel if the browser has one, otherwise its own window | Chrome Web Store |
+
+In browsers without a side panel, clicking the icon opens SpiderNetra in a small window tied to the tab it was clicked
+on; clicking again brings that window to the front.
+
+**Firefox and Safari are not supported.** Neither lets extensions use the DevTools protocol, which SpiderNetra needs to
+click, type, capture network traffic and take evidence screenshots in the tested tab. To test a site that targets
+Firefox or Safari users, run SpiderNetra from any Chromium browser; the findings (forms, accessibility, security
+headers, APIs) don't depend on the browser.
 
 ## Account and plans
 
@@ -197,6 +217,6 @@ to `../docs/e2e/` and panel screenshots to `../docs/screenshots/`.
 ## Packaging
 
 `npm run zip` produces `netras-spider-<version>.zip` (the contents of `dist/`) ready to upload to the Chrome Web Store
-developer dashboard. Bump `version` in `manifest.json` first. Permissions requested at install: `sidePanel`,
+developer dashboard, Microsoft Edge Add-ons (Partner Center) and Opera Add-ons: the same zip works for all three. Bump `version` in `manifest.json` first. Permissions requested at install: `sidePanel`,
 `debugger`, `storage`, `activeTab`, `scripting`, `tabs`. Site access is optional and requested at run time for the
 scope only.

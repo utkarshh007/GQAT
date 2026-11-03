@@ -12,9 +12,29 @@ const runs = new Map<number, Session>();
 const finished = new Map<number, RunStatus>();
 let keepAlive: ReturnType<typeof setInterval> | undefined;
 
+// Chrome, Edge, Brave and Vivaldi open the panel in the browser's side panel. Chromium browsers without one (Opera,
+// Arc and others) get it in a small window of its own, bound to the tab the toolbar button was clicked on.
+let sidePanel = Boolean(chrome.sidePanel?.setPanelBehavior);
+
 function setupPanel(): void {
-  chrome.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  if (!sidePanel) return;
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
+    sidePanel = false;
+  });
 }
+
+// Only fires when the click doesn't open the side panel.
+chrome.action.onClicked.addListener(async (tab) => {
+  if (sidePanel || tab.id === undefined) return;
+  const key = `panelWindow:${tab.id}`;
+  const open = (await chrome.storage.session.get(key))[key] as number | undefined;
+  if (open !== undefined && (await chrome.windows.get(open).catch(() => null))) {
+    await chrome.windows.update(open, { focused: true });
+    return;
+  }
+  const win = await chrome.windows.create({ url: chrome.runtime.getURL(`panel.html?tabId=${tab.id}`), type: "popup", width: 460, height: 820 });
+  if (win?.id !== undefined) await chrome.storage.session.set({ [key]: win.id });
+});
 chrome.runtime.onInstalled.addListener(setupPanel);
 chrome.runtime.onStartup.addListener(setupPanel);
 setupPanel();
