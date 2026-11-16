@@ -10,6 +10,7 @@ import { humanSize, JWT_VALUE, STORAGE_KEY } from "../probes.ts";
 import { canonicalUrl, inScope, sameOrigin, scopeRoot } from "../scope.ts";
 import { type CdpCookie, type Session, shortUrl, StopError } from "../session.ts";
 import { classifyPolicyLink, compareBrowserView, consentButtons, inconsistentRegions, isHomeLink, layoutProblems, listUrls, looksLikeRobots, parseRobots, robotsBlocksAll, sensitiveDisallows, titleProblems, unsupportedBrowserText, USER_AGENTS, type BrowserView, type Layout, type PolicyKind } from "../siteaudit.ts";
+import { looksLikeSignIn } from "./api.ts";
 import { knownPages } from "./common.ts";
 import { isPressable, pressAndJudge } from "./explore.ts";
 import { UI_AUDIT, type UiIssue } from "./ui.ts";
@@ -455,7 +456,7 @@ async function logo(c: Ctx): Promise<void> {
     }
     if (!p.logo.clickable) {
       s.addFinding({ severity: "minor", kind: "logo-not-clickable", title: `Logo on ${shortUrl(page)} is not clickable`, detail: `The logo (${p.logo.desc}) on ${page} is not inside a link, so clicking it does not take users back to the home page as they expect.`, url: page, steps: [`Open ${page}`, `Click the logo (${p.logo.desc}) in the header`, "Observe that nothing happens (the cursor does not become a hand and the page stays)"] });
-    } else if (p.logo.href && !isHomeLink(p.logo.href, root)) {
+    } else if (p.logo.href && !p.logo.namedHome && !isHomeLink(p.logo.href, root)) {
       s.addFinding({ severity: "minor", kind: "logo-wrong-link", title: `Logo on ${shortUrl(page)} links to ${shortUrl(p.logo.href)}, not the home page`, detail: `The logo (${p.logo.desc}) links to ${p.logo.href} instead of the home page ${root}.`, url: page, steps: [`Open ${page}`, `Click the logo (${p.logo.desc})`, `Observe the browser goes to ${p.logo.href} instead of ${root}`] });
     }
   }
@@ -480,14 +481,16 @@ async function policies(c: Ctx, until: number): Promise<void> {
   const cookies = await s.cookiesFor([root]);
   for (const k of ["privacy", "terms", "cookie"] as PolicyKind[]) {
     if (found.has(k)) continue;
-    const sev: Severity = k === "privacy" ? "major" : k === "cookie" && cookies.length === 0 ? "info" : "minor";
+    // Only strictly necessary cookies (sign-in, security) need no consent; a short note in the privacy policy covers them.
+    const onlyEssential = cookies.every((x) => !isTrackingCookie(x.name));
+    const sev: Severity = k === "privacy" ? "major" : k === "cookie" && (cookies.length === 0 || onlyEssential) ? "info" : "minor";
     s.addFinding({
       severity: sev,
       kind: KINDS[k],
       title: `No link to a ${NAMES[k]} on the site`,
-      detail: `None of the ${snaps.length} pages checked (${listUrls(snaps.map((p) => shortUrl(p.url)), 5)}) links to a ${NAMES[k]} (looked for links whose text or address mentions ${k === "privacy" ? '"privacy", "data protection" or "GDPR"' : k === "terms" ? '"terms", "conditions" or "legal"' : '"cookie policy"'}).${k === "cookie" && cookies.length ? ` The site sets ${cookies.length} cookie(s).` : ""}`,
+      detail: `None of the ${snaps.length} pages checked (${listUrls(snaps.map((p) => shortUrl(p.url)), 5)}) links to a ${NAMES[k]} (looked for links whose text or address mentions ${k === "privacy" ? '"privacy", "data protection" or "GDPR"' : k === "terms" ? '"terms", "conditions" or "legal"' : '"cookie policy"'}).${k === "cookie" && cookies.length ? ` The site sets ${cookies.length} cookie(s)${onlyEssential ? ", none of them for tracking or advertising, so consent is not needed; listing them in the privacy policy is enough" : ""}.` : ""}`,
       url: root,
-      steps: [`Open ${root}`, "Scroll to the footer", `Observe there is no "${NAMES[k]}" link`],
+      steps: [`Open ${root}`, "Look through the footer and navigation links", `Observe there is no "${NAMES[k]}" link`],
       screenshot: false,
     });
   }
@@ -525,12 +528,19 @@ async function robots(c: Ctx): Promise<void> {
   const r = await s.probe(url, { keepBody: 20000 });
   const ct = r.headers["content-type"] ?? "";
   let sitemaps: string[] = [];
+  // A private application (signed-out visitors land on a sign-in page) is right to keep search engines out, and
+  // needs no sitemap.
+  const home = await s.probe(root, { credentials: "omit", keepBody: 50000 });
+  const privateSite = (home.redirected && /sign-?in|log-?in|auth|account/i.test(home.finalUrl)) || looksLikeSignIn(home.body);
+  let blocksAll = false;
   if (r.status !== 200 || !looksLikeRobots(r.body, ct)) {
     s.addFinding({ severity: "minor", kind: "missing-robots-txt", title: `No robots.txt at ${url}`, detail: r.status === 200 ? `${url} answers 200 but with ${ct || "unknown content"} that is not a robots file (probably the site's normal page).` : `${url} answers ${r.status ? `HTTP ${r.status}` : `nothing (${r.error ?? "network error"})`}. Search engines get no crawling rules and no sitemap location.`, url, steps: [`Open ${url}`, r.status === 200 ? "Observe the response is an HTML page, not robots rules" : `Observe HTTP ${r.status || "error"}`], screenshot: false });
   } else {
     const parsed = parseRobots(r.body);
     sitemaps = parsed.sitemaps;
-    if (robotsBlocksAll(parsed)) {
+    blocksAll = robotsBlocksAll(parsed);
+    if (blocksAll && privateSite) s.say("robots.txt keeps search engines out of the whole site; the site is private (signed-out visitors get a sign-in page), so that is intended.");
+    else if (blocksAll) {
       s.addFinding({ severity: "major", kind: "robots-blocks-all", title: "robots.txt blocks every search engine from the whole site", detail: `${url} contains "User-agent: *" with "Disallow: /", so search engines will not index any page. That is right for a staging site and wrong for a public one.`, url, steps: [`Open ${url}`, 'Observe the lines "User-agent: *" and "Disallow: /"'], screenshot: false });
     }
     const sens = sensitiveDisallows(parsed);
@@ -553,15 +563,16 @@ async function robots(c: Ctx): Promise<void> {
     }
     sitemapWhy = `${sm} answers ${x.status ? `HTTP ${x.status}` : "nothing"}${x.status === 200 ? " but is not a sitemap" : ""}`;
   }
-  if (!sitemapOk) {
+  if (!sitemapOk && (blocksAll || privateSite)) s.say("No sitemap, and none needed: the site is not meant to be indexed.");
+  else if (!sitemapOk) {
     const sm = sitemaps[0] ?? new URL("/sitemap.xml", root).toString();
     s.addFinding({ severity: "minor", kind: "missing-sitemap", title: "No XML sitemap found", detail: `${sitemaps.length ? "robots.txt lists a sitemap, but" : "robots.txt has no Sitemap: line and"} ${sitemapWhy}. Search engines discover pages more slowly without a sitemap.`, url: sm, steps: [`Open ${url} and look for a "Sitemap:" line${sitemaps.length ? "" : " (there is none)"}`, `Open ${sm}`, `Observe: ${sitemapWhy}`], screenshot: false });
   }
   // security.txt.
   const st = new URL("/.well-known/security.txt", root).toString();
-  const sx = await s.probe(st, { keepBody: 2000 });
+  const sx = await s.probe(st, { keepBody: 2000, credentials: "omit" });
   if (!(sx.status === 200 && /^\s*contact\s*:/im.test(sx.body))) {
-    s.addFinding({ severity: "info", kind: "missing-security-txt", title: "No security.txt (security contact) file", detail: `${st} answers ${sx.status ? `HTTP ${sx.status}` : "nothing"}${sx.status === 200 ? " without a Contact: line" : ""}. Researchers who find a vulnerability have no published way to report it.`, url: st, steps: [`Open ${st}`, `Observe ${sx.status === 200 ? "there is no Contact: line" : `HTTP ${sx.status || "error"}`}`], screenshot: false });
+    s.addFinding({ severity: "info", kind: "missing-security-txt", title: "No security.txt (security contact) file", detail: `${st} ${sx.redirected ? `redirects to ${shortUrl(sx.finalUrl)} (HTTP ${sx.status}) instead of serving the file` : `answers ${sx.status ? `HTTP ${sx.status}` : "nothing"}${sx.status === 200 ? " without a Contact: line" : ""}`}. Researchers who find a vulnerability have no published way to report it.`, url: st, steps: [`Open ${st}`, `Observe ${sx.redirected ? `it redirects to ${shortUrl(sx.finalUrl)}` : sx.status === 200 ? "there is no Contact: line" : `HTTP ${sx.status || "error"}`}`], screenshot: false });
   }
 }
 
@@ -750,7 +761,10 @@ async function responsive(c: Ctx, until: number): Promise<void> {
 async function headerFooter(c: Ctx): Promise<void> {
   const { s, snaps } = c;
   const noHeader = snaps.filter((p) => !p.header).map((p) => canonicalUrl(p.url));
-  const noFooter = snaps.filter((p) => !p.footer).map((p) => canonicalUrl(p.url));
+  // Web apps with a sidebar (a tall, narrow navigation column) put account and policy links there and have no page
+  // footer by design; only content sites are expected to have one.
+  const sidebar = (p: PageSnap) => !!p.header && p.header.height > p.viewportHeight * 0.6 && p.header.right - p.header.left < 400;
+  const noFooter = snaps.filter((p) => !p.footer && !sidebar(p)).map((p) => canonicalUrl(p.url));
   if (noHeader.length) s.addFinding({ severity: "minor", kind: "missing-header", title: `No page header on ${where(noHeader.length, snaps.length)}`, detail: `No <header> (or role="banner") or top navigation was found on: ${listUrls(noHeader.map(shortUrl), 10)}.`, url: noHeader[0]!, steps: [`Open ${noHeader[0]}`, "Observe the page has no header with the site name and navigation"], screenshot: false });
   if (noFooter.length) s.addFinding({ severity: "minor", kind: "missing-footer", title: `No page footer on ${where(noFooter.length, snaps.length)}`, detail: `No <footer> (or role="contentinfo") was found on: ${listUrls(noFooter.map(shortUrl), 10)}.`, url: noFooter[0]!, steps: [`Open ${noFooter[0]}`, "Scroll to the bottom and observe there is no footer"], screenshot: false });
   for (const [kind, region] of [["header-inconsistent", "header"], ["footer-inconsistent", "footer"]] as const) {
@@ -865,5 +879,5 @@ async function buttonsPass(c: Ctx, until: number): Promise<void> {
     }
   }
   const all = [...s.buttons.values()];
-  s.noteCheck("buttons", `${all.filter((b) => b.result !== "skipped-risky").length} button(s) pressed (${pressed} by the audit), ${all.filter((b) => b.result === "skipped-risky").length} skipped as risky at the ${s.cfg.safety} level.`);
+  s.noteCheck("buttons", `${all.filter((b) => b.result !== "skipped-risky" && b.result !== "disabled").length} button(s) pressed (${pressed} by the audit), ${all.filter((b) => b.result === "skipped-risky").length} skipped as risky at the ${s.cfg.safety} level.`);
 }

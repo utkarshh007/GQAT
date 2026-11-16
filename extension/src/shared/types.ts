@@ -114,7 +114,7 @@ export const CHECKS: { id: CheckId; name: string }[] = [
 export type CheckResult = { id: CheckId; name: string; status: "passed" | "issues" | "partial" | "not-run"; findings: number; note?: string };
 
 /** One button the spider pressed (or chose not to), for the button coverage table. */
-export type ButtonResult = { page: string; label: string; result: "worked" | "no-effect" | "error" | "skipped-risky" };
+export type ButtonResult = { page: string; label: string; result: "worked" | "no-effect" | "error" | "skipped-risky" | "disabled" };
 
 export type Account = { role: string; loginUrl: string; username: string; password: string };
 

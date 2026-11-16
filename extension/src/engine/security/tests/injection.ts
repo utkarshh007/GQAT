@@ -128,13 +128,19 @@ const nosqlInjection: SecTest = {
       const opUrl = addRawParam(c.url, `${c.param}[$ne]`, "netras-nope");
       const probe = await ctx.probe(opUrl, { credentials: "same-origin" });
       if (!bypassConfirms(base, probe)) continue;
+      // Control: the same extra key without an operator. A page that only echoes its URL reacts to both alike.
+      const control = await ctx.probe(addRawParam(c.url, `${c.param}[nex]`, "netras-nope"), { credentials: "same-origin" });
+      if (!bypassConfirms(base, probe, control)) continue;
+      // And it must repeat.
+      const again = await ctx.probe(opUrl, { credentials: "same-origin" });
+      if (!bypassConfirms(base, again, control)) continue;
       const path = new URL(c.url).pathname;
       await ctx.showInTab(opUrl);
       ctx.finding({
         severity: "critical",
         kind: "nosql-injection",
         title: `NoSQL injection: operator bypass via "${c.param}" on ${path}`,
-        detail: `Replacing "${c.param}" with a NoSQL operator (${c.param}[$ne]) changed the outcome from HTTP ${base.status} (${base.size} bytes) to HTTP ${probe.status} (${probe.size} bytes) — the input was treated as a query operator, not a value. This is a heuristic: it detects an authorisation/filter bypass signal, not the full query.`,
+        detail: `Replacing "${c.param}" with a NoSQL operator (${c.param}[$ne]) changed the outcome from HTTP ${base.status} (${base.size} bytes) to HTTP ${probe.status} (${probe.size} bytes), repeatably, while the same extra key without an operator did not (HTTP ${control.status}, ${control.size} bytes) — the input was treated as a query operator, not a value. This is a heuristic: it detects an authorisation/filter bypass signal, not the full query.`,
         url: opUrl,
         steps: [`Open ${withParam(c.url, c.param, orig)}`, `Open ${opUrl}`, "Observe the operator variant returns a bypassed/expanded result"],
       });

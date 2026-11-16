@@ -31,13 +31,22 @@ export function booleanDiffers(a: { status: number; size: number }, b: { status:
   return Math.abs(a.size - b.size) >= 40;
 }
 
+type Sized = { status: number; size: number };
+const ok2xx = (r: Sized) => r.status >= 200 && r.status < 300;
+/** How much larger a result must be to count as "more data": 60 bytes, or 5% of the page, whichever is larger. A page
+ * that echoes its own URL (links, framework payloads) grows by the length of the extra parameter, which is not data. */
+const growthNeeded = (r: Sized) => Math.max(60, Math.round(r.size * 0.05));
+
 /** NoSQL operator injection: a bypass is confirmed when the operator variant returns a different authorisation result
- * (4xx -> 2xx) or a clearly larger result set than the untouched baseline. */
-export function bypassConfirms(base: { status: number; size: number }, probe: { status: number; size: number }): boolean {
+ * (4xx -> 2xx) or a clearly larger result set than the untouched baseline. When a control (the same extra key without
+ * an operator) is given, the operator must also beat it: if a harmless key changes the page as much, the difference
+ * comes from the URL, not from a query. */
+export function bypassConfirms(base: Sized, probe: Sized, control?: Sized): boolean {
   if (!probe.status || probe.status >= 500) return false;
-  if (base.status >= 400 && probe.status >= 200 && probe.status < 300) return true;
-  if (base.status >= 200 && base.status < 300 && probe.status >= 200 && probe.status < 300) {
-    return probe.size - base.size >= 60;
+  if (base.status >= 400 && ok2xx(probe)) return !control || !ok2xx(control);
+  if (ok2xx(base) && ok2xx(probe)) {
+    if (probe.size - base.size < growthNeeded(base)) return false;
+    return !control || !ok2xx(control) || probe.size - control.size >= growthNeeded(control);
   }
   return false;
 }

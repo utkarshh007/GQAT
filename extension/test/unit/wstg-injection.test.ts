@@ -64,3 +64,15 @@ test("response splitting: the injected marker header is recognised", () => {
   assert.equal(splitInjected({ [SPLIT_HEADER]: "ab12" }, "ab12"), true);
   assert.equal(splitInjected({ "content-type": "text/html" }, "ab12"), false);
 });
+
+test("NoSQL: a big page that only echoes the longer URL is not a bypass", () => {
+  // The Tabletop /tracker case: 315463 -> 315558 bytes, because the page repeats its own URL.
+  assert.equal(bypassConfirms({ status: 200, size: 315463 }, { status: 200, size: 315558 }), false);
+  // A harmless extra key grows the page just as much: the URL, not a query, made the difference.
+  assert.equal(bypassConfirms({ status: 200, size: 1200 }, { status: 200, size: 2400 }, { status: 200, size: 2390 }), false);
+  // A real filter bypass beats the control too.
+  assert.equal(bypassConfirms({ status: 200, size: 1200 }, { status: 200, size: 9000 }, { status: 200, size: 1210 }), true);
+  // An auth bypass only counts when the control stays refused.
+  assert.equal(bypassConfirms({ status: 401, size: 50 }, { status: 200, size: 300 }, { status: 401, size: 50 }), true);
+  assert.equal(bypassConfirms({ status: 401, size: 50 }, { status: 200, size: 300 }, { status: 200, size: 300 }), false);
+});

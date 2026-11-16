@@ -10,7 +10,7 @@ import { knownPages } from "./common.ts";
 
 const MAX_ENDPOINTS = 30;
 
-type ReplayResult = { status: number; body: string; error?: string };
+type ReplayResult = { status: number; body: string; error?: string; redirected?: boolean };
 
 export async function runApi(s: Session, deadline: number): Promise<void> {
   if (s.endpoints.size === 0) {
@@ -63,12 +63,17 @@ async function replay(s: Session, v: Replay): Promise<ReplayResult> {
   };
   try {
     return await s.evaluate<ReplayResult>(
-      `(async () => { try { const r = await fetch(${JSON.stringify(v.url)}, ${JSON.stringify(init)}); const t = await r.text(); return { status: r.status, body: t.slice(0, 20000) }; } catch (e) { return { status: 0, body: '', error: String(e && e.message || e) }; } })()`,
+      `(async () => { try { const r = await fetch(${JSON.stringify(v.url)}, ${JSON.stringify(init)}); const t = await r.text(); return { status: r.status, body: t.slice(0, 20000), redirected: r.redirected }; } catch (e) { return { status: 0, body: '', error: String(e && e.message || e) }; } })()`,
       15000,
     );
   } catch (e) {
     return { status: 0, body: "", error: (e as Error).message };
   }
+}
+
+/** True when a response is a sign-in page (it has a password field), not data. */
+export function looksLikeSignIn(body: string): boolean {
+  return /<input[^>]+type=["']?password/i.test(body.slice(0, 50000));
 }
 
 export function curlFor(v: Replay): string {
@@ -105,7 +110,8 @@ function judgeReplay(s: Session, key: string, v: Replay, r: ReplayResult): void 
       screenshot: false,
     });
   }
-  if (v.credentials === "omit" && r.status >= 200 && r.status < 300 && /\/(account|profile|me|user|users|admin|settings|orders|billing)(\/|$|\?)/i.test(v.url)) {
+  // A redirect (usually to sign-in) or a sign-in page means the endpoint did ask for credentials.
+  if (v.credentials === "omit" && r.status >= 200 && r.status < 300 && !r.redirected && !looksLikeSignIn(r.body) && /\/(account|profile|me|user|users|admin|settings|orders|billing)(\/|$|\?)/i.test(v.url)) {
     s.addFinding({
       severity: "info",
       kind: "api-no-auth",

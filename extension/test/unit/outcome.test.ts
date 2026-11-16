@@ -35,3 +35,16 @@ test("stack traces and internals in responses are detected", () => {
   assert.ok(leaksStackTrace("Traceback (most recent call last):\n  File"));
   assert.equal(leaksStackTrace('{"error":"Please enter your name."}'), null);
 });
+
+test("error-styled text is a refusal only when it is new and reads like an error", () => {
+  // A red "1 critical" badge is styling, not a message about the input.
+  assert.notEqual(classifyOutcome({ ...base, visibleErrors: ["· 1 critical"] }).outcome, "refused");
+  // An error that was on the page before submitting is not a reaction to it.
+  assert.notEqual(classifyOutcome({ ...base, visibleErrors: ["Payment failed last month"], beforeErrors: ["Payment failed last month"] }).outcome, "refused");
+  assert.equal(classifyOutcome({ ...base, visibleErrors: ["Email is invalid"], beforeErrors: [] }).outcome, "refused");
+});
+
+test("409 (already exists) is not a refusal of valid data", () => {
+  assert.equal(classifyOutcome({ ...base, statuses: [409] }).outcome, "unclear");
+  assert.equal(classifyOutcome({ ...base, statuses: [409, 422] }).outcome, "refused");
+});

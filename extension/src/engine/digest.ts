@@ -221,7 +221,8 @@ export function PAGE_READER(): RawPage {
       formMethod: methodOf(form),
       formId: form ? idOf(form) : "",
       submits,
-      disabled: !!(el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true",
+      // :disabled also covers controls inside a disabled <fieldset>, which keep .disabled === false.
+      disabled: el.matches(":disabled") || !!el.closest('[aria-disabled="true"], [inert]'),
       box: { x: Math.round(r.x), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height) },
     });
   }

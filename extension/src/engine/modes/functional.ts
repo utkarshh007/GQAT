@@ -112,19 +112,24 @@ async function runAttempt(s: Session, job: FormJob, attempt: Attempt): Promise<v
   const before = await bodyText(s);
   const urlBefore = s.currentUrl;
   const freshSub = info.raw.controls.find((c) => c.id === form.submitId);
+  // Validity is judged on the filled form, just before submitting: many forms clear their fields after a successful
+  // submit, and an emptied required field must not read as a refusal.
+  const invalidBefore = await s.evaluate<boolean>(`(() => { const f = document.querySelector('${formSel}'); return !!f && !f.noValidate && !f.checkValidity(); })()`).catch(() => false);
   const { w } = await s.capture(async () => {
     if (freshSub) {
       if (!(await s.click(freshSub, false))) await submitByScript(s, formSel);
     } else await submitByScript(s, formSel);
     await s.settle(5000);
   });
-  const nativeInvalid = await s.evaluate<boolean>(`(() => { const f = document.querySelector('${formSel}'); return !!f && !f.noValidate && !f.checkValidity(); })()`).catch(() => false);
+  // The browser blocked it only if the form was invalid when submitted and nothing was sent.
+  const nativeInvalid = invalidBefore && w.requests === 0 && !w.navigated;
   const after = await s.read().catch(() => null);
   const afterText = after ? after.raw.text : await bodyText(s);
   const verdict = classifyOutcome({
     beforeText: before,
     afterText,
     visibleErrors: after?.raw.errors ?? [],
+    beforeErrors: info.raw.errors,
     nativeInvalid,
     statuses: w.statuses,
     exceptions: w.exceptions.length,

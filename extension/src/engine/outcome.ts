@@ -21,6 +21,8 @@ export type Signals = {
   afterText: string;
   /** Errors the page marks as such (role=alert, aria-invalid…) after the action. */
   visibleErrors: string[];
+  /** The same, before the action: an error-styled element that was already there is not a reaction to it. */
+  beforeErrors?: string[];
   /** The browser blocked submission because a field is :invalid (native validation). */
   nativeInvalid: boolean;
   /** HTTP statuses of requests the action caused. */
@@ -39,8 +41,14 @@ export function classifyOutcome(s: Signals): { outcome: Outcome; why: string } {
   if (fivexx) return { outcome: "crashed", why: `the server answered ${fivexx}` };
   if (ERROR_SCREEN.test(added) && /server error|went wrong|unhandled|exception|traceback|cannot read/i.test(added)) return { outcome: "crashed", why: `an error screen appeared: "${firstLine(added, ERROR_SCREEN)}"` };
   if (s.nativeInvalid) return { outcome: "refused", why: "the browser's own validation blocked the form" };
-  if (s.visibleErrors.length) return { outcome: "refused", why: `the page showed: "${s.visibleErrors[0]!.slice(0, 100)}"` };
+  // Error styling alone is not a refusal (red badges such as "1 critical" use it too): the element must be new and read
+  // like a message about the input.
+  const before = new Set(s.beforeErrors ?? []);
+  const errors = s.visibleErrors.filter((e) => !before.has(e) && ERROR_WORDS.test(e));
+  if (errors.length) return { outcome: "refused", why: `the page showed: "${errors[0]!.slice(0, 100)}"` };
   if (ERROR_WORDS.test(added)) return { outcome: "refused", why: `the page showed: "${firstLine(added, ERROR_WORDS)}"` };
+  // 409 Conflict: the record already exists (often from an earlier test run). The input was fine; it isn't new.
+  if (s.statuses.includes(409) && !s.statuses.some((x) => x >= 400 && x < 500 && x !== 409)) return { outcome: "unclear", why: "the server answered 409: that record already exists (for example from an earlier run)" };
   const fourxx = s.statuses.find((x) => x >= 400 && x < 500);
   if (fourxx) return { outcome: "refused", why: `the server answered ${fourxx}` };
   if (SUCCESS_WORDS.test(added)) return { outcome: "accepted", why: `the page showed: "${firstLine(added, SUCCESS_WORDS)}"` };

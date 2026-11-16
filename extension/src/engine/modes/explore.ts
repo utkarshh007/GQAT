@@ -141,6 +141,7 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
   s.trail = [`Open ${url}`];
   const before = await s.mutations().catch(() => 0);
   const urlBefore = s.currentUrl;
+  await s.evaluate(NATIVE_HOOKS).catch(() => undefined);
   const { result: clicked, w } = await s.capture(async () => {
     const ok = await s.click(c, false);
     if (ok) await s.settle(2500);
@@ -150,7 +151,30 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
   const label = describeControl(c);
   const moved = w.navigated || canonicalUrl(s.currentUrl) !== canonicalUrl(urlBefore);
   const after = moved ? before : await s.mutations().catch(() => before);
-  const quiet = !moved && after === before && w.requests === 0 && w.exceptions.length === 0 && w.dialogs.length === 0 && w.popups.length === 0 && w.blocked.length === 0;
+  let quiet = !moved && after === before && w.requests === 0 && w.exceptions.length === 0 && w.dialogs.length === 0 && w.popups.length === 0 && w.blocked.length === 0;
+  // Printing, copying and downloading happen outside the page (a print dialog the spider's tab does not show, the
+  // clipboard, a file): they leave no trace in the DOM, so count them from the hooks.
+  if (quiet && (await s.evaluate<number>("window.__netrasNative || 0").catch(() => 0)) > 0) quiet = false;
+  if (quiet && (await liveSelected(s, c.id))) {
+    // Pressing the option that is already chosen (a selected tab, filter or toggle) rightly changes nothing.
+    s.recordButton(url, label, "worked");
+    return { clicked, moved, before, after };
+  }
+  if (quiet && (await liveDisabled(s, c.id))) {
+    // It looked enabled but is not (disabled by its form or state): pressing it should do nothing.
+    s.recordButton(url, label, "disabled");
+    return { clicked, moved, before, after };
+  }
+  if (quiet) {
+    // One more press before calling it dead: some controls ignore a click that lands mid-transition.
+    const again = await s.capture(async () => {
+      const ok = await s.click(c, false);
+      if (ok) await s.settle(2500);
+      return ok;
+    });
+    const after2 = await s.mutations().catch(() => after);
+    if (again.result && (again.w.navigated || after2 !== after || again.w.requests > 0 || again.w.dialogs.length > 0 || again.w.popups.length > 0 || (await s.evaluate<number>("window.__netrasNative || 0").catch(() => 0)) > 0)) quiet = false;
+  }
   const fivexx = w.statuses.filter((x) => x >= 500);
   if (w.exceptions.length || fivexx.length) {
     s.recordButton(url, label, "error");
@@ -173,6 +197,34 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
     });
   } else s.recordButton(url, label, "worked");
   return { clicked, moved, before, after };
+}
+
+/** Counts actions that leave the page (print, copy, file download) in window.__netrasNative. Printing is swallowed so
+ * a native print dialog cannot block the scan. Installed once per document. */
+const NATIVE_HOOKS = `(() => {
+  if (window.__netrasHooks) { window.__netrasNative = 0; return; }
+  window.__netrasHooks = true;
+  window.__netrasNative = 0;
+  const bump = () => { window.__netrasNative = (window.__netrasNative || 0) + 1; };
+  window.print = () => bump();
+  try { const c = navigator.clipboard; if (c) { const w = c.writeText && c.writeText.bind(c); c.writeText = (t) => { bump(); return w ? w(t).catch(() => undefined) : Promise.resolve(); }; } } catch {}
+  document.addEventListener('copy', bump, true);
+  const click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { if (this.hasAttribute('download') || /^blob:|^data:/.test(this.href)) bump(); return click.call(this); };
+})()`;
+
+/** Whether the control is disabled right now, including through a disabled fieldset, aria-disabled or inert. */
+async function liveDisabled(s: Session, id: string): Promise<boolean> {
+  return s
+    .evaluate<boolean>(`(() => { const el = document.querySelector('[data-netras-id="${id}"]'); return !!el && (el.matches(':disabled') || !!el.closest('[aria-disabled="true"], [inert]')); })()`)
+    .catch(() => false);
+}
+
+/** Whether the control is the currently chosen option: pressed, selected, checked or marked current. */
+async function liveSelected(s: Session, id: string): Promise<boolean> {
+  return s
+    .evaluate<boolean>(`(() => { const el = document.querySelector('[data-netras-id="${id}"]'); return !!el && (el.matches('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"])')); })()`)
+    .catch(() => false);
 }
 
 function capital(s: string): string {

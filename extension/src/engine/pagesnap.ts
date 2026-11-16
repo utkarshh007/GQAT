@@ -12,7 +12,7 @@ export type PageSnap = {
   https: boolean;
   icons: { rel: string; href: string }[];
   links: { href: string; text: string; where: "header" | "footer" | "body" }[];
-  logo: { desc: string; kind: "img" | "svg" | "text"; clickable: boolean; href: string | null } | null;
+  logo: { desc: string; kind: "img" | "svg" | "text"; clickable: boolean; href: string | null; namedHome?: boolean } | null;
   header: Region | null;
   footer: Region | null;
   width: number;
@@ -50,7 +50,23 @@ export async function AUDIT_SNAPSHOT(storageKey: string, jwt: string): Promise<P
     const all = Array.from(document.querySelectorAll(sel)).filter((e) => vis(e) && !e.parentElement?.closest("article, aside, dialog, [role=dialog], section header, section footer, main header, main footer, header, footer"));
     return (last ? all[all.length - 1] : all[0]) || null;
   };
+  // The brand link: a link home ("/", or named "home") holding an image, an SVG or a logo/brand element. Sites with a
+  // sidebar keep it there, not in a <header>.
+  const homeish = (a: HTMLAnchorElement) => {
+    let path = "";
+    try {
+      path = new URL(a.href).pathname;
+    } catch {}
+    return path === "/" || /\bhome\b/i.test([a.getAttribute("aria-label"), a.getAttribute("title"), a.querySelector("img")?.getAttribute("alt")].join(" "));
+  };
+  const brandish = (a: Element) => !!a.querySelector("img, svg, [class*=logo i], [id*=logo i]") || /logo|brand/i.test(a.getAttribute("class") || "");
+  const homeLink = (Array.from(document.querySelectorAll("a[href]")) as HTMLAnchorElement[]).find((a) => vis(a) && homeish(a) && brandish(a)) || null;
+  // The site header is the banner holding the site's navigation or brand link. A <header> with neither is a page's
+  // own title banner (hero), not site chrome.
+  const isChrome = (e: Element) => !!e.querySelector("nav, [role=navigation]") || (!!homeLink && e.contains(homeLink));
   let headerEl: Element | null = top("header, [role=banner]", false);
+  if (headerEl && !isChrome(headerEl)) headerEl = null;
+  if (!headerEl && homeLink) headerEl = homeLink.closest("header, [role=banner], aside, nav, [role=navigation]");
   if (!headerEl) {
     const nav = Array.from(document.querySelectorAll("nav, [role=navigation]")).find((n) => vis(n) && n.getBoundingClientRect().top + scrollY < 200);
     headerEl = nav || null;
@@ -67,6 +83,8 @@ export async function AUDIT_SNAPSHOT(storageKey: string, jwt: string): Promise<P
   const region = (e: Element | null, isLogo: (a: Element) => boolean): Region | null => {
     if (!e) return null;
     const r = e.getBoundingClientRect();
+    // A region that clips its own content (overflow hidden/clip) can't show anything outside its box.
+    const clips = /hidden|clip/.test(getComputedStyle(e).overflowX);
     const links = Array.from(e.querySelectorAll("a[href]"))
       .filter((a) => vis(a) && !isLogo(a))
       .map((a) => clean((a as HTMLElement).innerText || a.getAttribute("aria-label") || a.getAttribute("title") || a.getAttribute("href"), 40))
@@ -74,7 +92,7 @@ export async function AUDIT_SNAPSHOT(storageKey: string, jwt: string): Promise<P
       .slice(0, 40);
     const overflow = Array.from(e.querySelectorAll("*"))
       .filter((c) => {
-        if (!vis(c) || inScroller(c, e)) return false;
+        if (clips || !vis(c) || inScroller(c, e) || c.closest("[aria-hidden=true]")) return false;
         const cr = c.getBoundingClientRect();
         return cr.right > r.right + 2 || cr.left < r.left - 2;
       })
@@ -86,9 +104,16 @@ export async function AUDIT_SNAPSHOT(storageKey: string, jwt: string): Promise<P
   // Logo: an image/SVG/brand element in the header whose class, id, alt or src says "logo"; else the first image there.
   const logoWords = (e: Element) => [cls(e), e.id, e.getAttribute("alt"), e.getAttribute("src"), e.getAttribute("aria-label"), e.getAttribute("href")].join(" ");
   const root: Element = headerEl || document.body;
-  const cands = Array.from(root.querySelectorAll("img, svg, [class*=logo i], [id*=logo i], .brand, .navbar-brand, .site-title")).filter(vis);
-  let logoEl: Element | null = cands.find((e) => /logo/i.test(logoWords(e))) || null;
-  if (!logoEl && headerEl) logoEl = Array.from(headerEl.querySelectorAll("img, svg")).find(vis) || cands.find((e) => /brand|site-title/i.test(cls(e))) || null;
+  // UI icons (icon-font/icon-set SVGs, small decorative glyphs) are not logos.
+  const iconLike = (e: Element) => {
+    if (e.tagName.toLowerCase() !== "svg") return false;
+    const r = e.getBoundingClientRect();
+    return /\b(lucide|feather|icon|bi|fa|heroicon|material)\b|lucide-|icon-/i.test(cls(e)) || (e.getAttribute("aria-hidden") === "true" && r.width <= 32 && r.height <= 32);
+  };
+  const cands = Array.from(root.querySelectorAll("img, svg, [class*=logo i], [id*=logo i], .brand, .navbar-brand, .site-title")).filter((e) => vis(e) && !iconLike(e));
+  let logoEl: Element | null = homeLink && root.contains(homeLink) ? (Array.from(homeLink.querySelectorAll("img, svg, [class*=logo i]")).find(vis) || homeLink) : null;
+  if (!logoEl) logoEl = cands.find((e) => /logo/i.test(logoWords(e))) || null;
+  if (!logoEl && headerEl) logoEl = cands.find((e) => headerEl!.contains(e) && /^(img|svg)$/i.test(e.tagName)) || cands.find((e) => /brand|site-title/i.test(cls(e))) || null;
   if (logoEl && logoEl.tagName.toLowerCase() === "svg" && logoEl.closest("button") && !/logo/i.test(logoWords(logoEl))) logoEl = null;
   const logoLink = logoEl ? (logoEl.closest("a[href], button, [role=link], [onclick]") as HTMLElement | null) : null;
   const logo = logoEl
@@ -97,6 +122,8 @@ export async function AUDIT_SNAPSHOT(storageKey: string, jwt: string): Promise<P
         kind: (logoEl.tagName.toLowerCase() === "img" ? "img" : logoEl.tagName.toLowerCase() === "svg" ? "svg" : logoEl.querySelector("img") ? "img" : logoEl.querySelector("svg") ? "svg" : "text") as "img" | "svg" | "text",
         clickable: !!logoLink || logoEl.hasAttribute("onclick"),
         href: logoLink && logoLink.tagName === "A" ? (logoLink as HTMLAnchorElement).href : null,
+        // The site calls this link its home (an app's home is often its dashboard, not "/").
+        namedHome: !!logoLink && logoLink.tagName === "A" && homeish(logoLink as HTMLAnchorElement),
       }
     : null;
   const isLogoLink = (a: Element) => !!logoEl && (a.contains(logoEl) || a === logoLink);

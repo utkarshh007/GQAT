@@ -8,6 +8,7 @@ import type { RawField, RawForm } from "../digest.ts";
 import { analyzeSecurityHeaders, isLocalHost, isSessionLikeCookie } from "../headers.ts";
 import { fieldKind, validValue } from "../inputs.ts";
 import { classifyOutcome } from "../outcome.ts";
+import { looksLikeSignIn } from "./api.ts";
 import { AUDIT_SNAPSHOT, type PageSnap } from "../pagesnap.ts";
 import { corsVerdict, formPayloads, humanSize, isSoft404, JWT_VALUE, LISTING_DIRS, LISTING_SIGNATURE, NUMBER_PAYLOADS, paramNames, redactUrl, REDIRECT_PARAM, SENSITIVE_FILES, sensitiveParams, sqlErrorIn, STORAGE_KEY, traceEchoes, withParam, xssMarker } from "../probes.ts";
 import { canonicalUrl, inScope, scopeRoot } from "../scope.ts";
@@ -483,8 +484,9 @@ async function apiNoAuth(c: Ctx, until: number): Promise<void> {
   if (s.cfg.modes.includes("api")) return;
   for (const e of [...s.endpoints.values()].filter((x) => x.method === "GET" && ACCOUNTISH.test(x.url)).slice(0, 6)) {
     if (Date.now() > until) break;
-    const r = await s.probe(e.url, { credentials: "omit" });
-    if (r.status >= 200 && r.status < 300) {
+    const r = await s.probe(e.url, { credentials: "omit", keepBody: 50000 });
+    // A redirect (usually to sign-in) or a sign-in page means the endpoint did ask for credentials.
+    if (r.status >= 200 && r.status < 300 && !r.redirected && !looksLikeSignIn(r.body)) {
       const u = new URL(e.url);
       const ep = `GET ${u.pathname}${[...new Set(u.searchParams.keys())].length ? "?" + [...new Set(u.searchParams.keys())].join("&") : ""}`;
       s.addFinding({ severity: "info", kind: "api-no-auth", title: `API ${ep} answers without credentials`, detail: `The endpoint returned ${r.status} with cookies omitted. If it serves personal or account data it should require authentication.`, url: e.url, steps: [`Send GET ${shortUrl(e.url)} without cookies (for example: curl -i "${e.url}")`, `Observe HTTP ${r.status} with data.`], screenshot: false });

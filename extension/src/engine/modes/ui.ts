@@ -42,9 +42,20 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     const roots = wide.filter((e) => !wide.some((o) => o !== e && o.contains(e) && o.getBoundingClientRect().right >= e.getBoundingClientRect().right)).slice(0, 3);
     out.push({ kind: "horizontal-overflow", severity: size === "desktop" ? "minor" : "major", title: `Page is wider than the screen at ${size} size (${sw}px content in a ${W}px window)`, detail: `The page scrolls sideways at ${W}px wide: content is ${sw}px wide. Users must scroll horizontally to see it.`, examples: roots.map((e) => `${desc(e)} ends at ${Math.round(e.getBoundingClientRect().right)}px`) });
   }
+  // Text hidden on purpose for screen readers ("sr-only", "visually-hidden": a 1px box clipped to nothing), itself or
+  // through an ancestor. A focusable skip link is like this until it gets focus.
+  const srOnly = (e: Element) => {
+    for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) {
+      const r = p.getBoundingClientRect();
+      const cs = getComputedStyle(p);
+      if (r.width <= 2 && r.height <= 2 && cs.overflow !== "visible") return true;
+      if (/rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)/.test(cs.clip) || /inset\(50%\)/.test(cs.clipPath)) return true;
+    }
+    return false;
+  };
   // Clipped text (text cut off by overflow hidden/ellipsis).
   const clipped = all.filter((e) => {
-    if (!vis(e) || !(e as HTMLElement).innerText) return false;
+    if (!vis(e) || !(e as HTMLElement).innerText || srOnly(e)) return false;
     const cs = getComputedStyle(e);
     if (cs.overflowX !== "hidden" && cs.overflow !== "hidden" && cs.textOverflow !== "ellipsis") return false;
     const he = e as HTMLElement;
@@ -58,7 +69,16 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
       const r = e.getBoundingClientRect();
       // Links inside a sentence are exempt (WCAG 2.5.8 "inline" exception).
       if (e.tagName === "A" && e.parentElement && (e.parentElement.innerText || "").length > (e as HTMLElement).innerText.length + 20) return false;
-      return r.width < 24 || r.height < 24;
+      if (r.width >= 24 && r.height >= 24) return false;
+      // WCAG 2.5.8 spacing exception: an undersized target passes when a 24px circle on its centre touches no other
+      // target, because a finger can't hit the wrong one.
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      return interactive.some((o) => {
+        if (o === e || o.contains(e) || e.contains(o)) return false;
+        const b = o.getBoundingClientRect();
+        const dx = Math.max(b.left - cx, 0, cx - b.right), dy = Math.max(b.top - cy, 0, cy - b.bottom);
+        return Math.hypot(dx, dy) < 12;
+      });
     });
     if (small.length) out.push({ kind: "small-tap-target", severity: "minor", title: "Tap targets smaller than 24×24 px on phones", detail: `${small.length} control(s) are too small to tap reliably (WCAG 2.2 target size).`, examples: small.slice(0, 4).map((e) => `${desc(e)} ${Math.round(e.getBoundingClientRect().width)}×${Math.round(e.getBoundingClientRect().height)}`) });
   }
@@ -121,6 +141,8 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
   for (const e of all) {
     if (checked > 400 || low.length >= 4) break;
     if (!Array.from(e.childNodes).some((n) => n.nodeType === 3 && (n.textContent || "").trim().length > 1) || !vis(e)) continue;
+    // WCAG 1.4.3 exempts inactive (disabled) controls: their faded look tells the user they can't be used yet.
+    if (e.closest(':disabled, [aria-disabled="true"], [inert]')) continue;
     checked++;
     const cs = getComputedStyle(e);
     const fg = parse(cs.color);

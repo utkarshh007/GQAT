@@ -80,6 +80,8 @@ const MAX_SCREENSHOTS = 120;
 // Security evidence shots (findings raised with `evidence`) get a higher ceiling so none are skipped (see addFinding).
 const MAX_EVIDENCE_SHOTS = 320;
 const REPLAY_HEADER = "X-Netras-Replay";
+/** Console messages that report the site's own security policy doing its job, not a defect. */
+const BY_DESIGN_CONSOLE = /document.s frame is sandboxed and the .allow-scripts. permission is not set/i;
 
 const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
 // `security` now runs ~55 checks (v1.1 VAPT plus the WSTG registry), so it earns the largest share of the budget.
@@ -121,6 +123,8 @@ export class Session {
   readonly hashRoutes = new Set<string>();
   /** Main documents seen, by canonical URL (headers and TLS for the audit). */
   readonly docs = new Map<string, DocInfo>();
+  /** Pages that answered 429 (reported once in the log, never as a defect). */
+  private readonly rateLimited = new Set<string>();
   /** Large text responses served without compression. */
   readonly uncompressed = new Map<string, { url: string; type: string; mime: string; size: number }>();
   /** http:// subresources requested by https pages ("page → resource"). */
@@ -439,7 +443,9 @@ export class Session {
         break;
       case "Log.entryAdded": {
         const e = p.entry;
-        if (e.level === "error" && e.source !== "network" && e.source !== "violation" && e.source !== "intervention") {
+        // A sandboxed document blocking scripts is the server's own security policy at work (typical for API responses
+        // and downloads opened as a page), not a fault in the site.
+        if (e.level === "error" && e.source !== "network" && e.source !== "violation" && e.source !== "intervention" && !BY_DESIGN_CONSOLE.test(e.text ?? "")) {
           this.addFinding({ mode: this.currentMode, severity: "minor", kind: "console-error", title: `Console error: ${firstLine(e.text)}`, detail: `The browser reported: ${e.text}${e.url ? ` (${e.url})` : ""}`, screenshot: false });
         }
         break;
@@ -640,6 +646,14 @@ export class Session {
     if (status < 400) return;
     const url: string = r.url;
     if (/\/favicon\.ico($|\?)/.test(url)) return;
+    // 429 means the site's rate limit stopped the scan's own repeated requests: the link works, the spider was too fast.
+    if (status === 429) {
+      if (!this.rateLimited.has(canonicalUrl(url))) {
+        this.rateLimited.add(canonicalUrl(url));
+        this.say(`Rate limited (HTTP 429) on ${shortUrl(url)}: the site slowed the scan down; not counted as a defect.`);
+      }
+      return;
+    }
     const method = info?.method ?? "GET";
     if (p.type === "Document" && p.frameId === this.mainFrameId) {
       const path = shortUrl(url);

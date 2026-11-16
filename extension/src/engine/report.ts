@@ -117,7 +117,7 @@ const SEV_WORDS: Record<Severity, { label: string; when: string; meaning: string
   info: { label: "Info", when: "Good to know", meaning: "Not a defect on its own, but worth reviewing: a missing best practice or something to keep an eye on." },
 };
 const STATUS_TEXT: Record<CheckResult["status"], string> = { passed: "✓ Passed", issues: "⚠ Issues found", partial: "◐ Partly done", "not-run": "– Not run" };
-const BUTTON_RESULT: Record<string, string> = { worked: "Worked", "no-effect": "Nothing happened", error: "Error", "skipped-risky": "Skipped for safety" };
+const BUTTON_RESULT: Record<string, string> = { worked: "Worked", "no-effect": "Nothing happened", error: "Error", "skipped-risky": "Skipped for safety", disabled: "Disabled (not judged)" };
 
 type Enriched = Finding & { category: Category };
 
