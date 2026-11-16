@@ -1,8 +1,9 @@
 // Report building: statistics, a local executive summary (used offline or when the service is unavailable), the
-// self-contained HTML report and the JSON export. Pure, unit tested.
+// self-contained HTML report and its download name. Pure, unit tested.
 import type { Category, CheckResult, Finding, Mode, RunRecord, RunStats, Severity } from "../shared/types.ts";
 import { spiderNetraLogo } from "../shared/logo.ts";
 import { ALL_MODES, SEVERITIES } from "../shared/types.ts";
+import { parseScopeEntry } from "./scope.ts";
 import { buildChecks, CATEGORY_DESCRIPTIONS, CATEGORY_GROUPS, CATEGORY_NAMES, CATEGORY_ORDER, categoryOf, CHECKS_BY_MODE, enrichFinding } from "./knowledge.ts";
 
 export function countBy<K extends string>(findings: Finding[], keys: readonly K[], get: (f: Finding) => K): Record<K, number> {
@@ -79,6 +80,20 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
   // Paragraphs (blank lines): the verdict, then security, then everything else.
   const rest = `${top}${checkLine} Findings by area: ${areas}.`.trim();
   return [`SpiderNetra tested ${where} for ${plural(mins, "minute")}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.`, securityLine.trim(), rest].filter(Boolean).join("\n\n");
+}
+
+/**
+ * The download name for a report, without extension: the tested site and the run's local date, e.g.
+ * "shop.example.com-2026-11-16" ("localhost-3000-2026-11-16" keeps the port). Only characters every file system accepts.
+ */
+export function reportFileName(rec: Pick<RunRecord, "config" | "startedAt" | "coverage">): string {
+  const entry = parseScopeEntry(rec.config.scope[0] ?? rec.coverage.pages[0] ?? "");
+  const site = entry ? `${entry.host.replace(/^www\./, "")}${entry.port ? "-" + entry.port : ""}` : "";
+  const safe = site.replace(/[^a-z0-9.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 80) || "spidernetra-report";
+  const d = new Date(rec.startedAt);
+  if (Number.isNaN(d.getTime())) return safe;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${safe}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export function escapeHtml(s: string): string {

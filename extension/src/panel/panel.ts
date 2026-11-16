@@ -3,7 +3,7 @@ import { SpiderStage } from "./spiderstage.ts";
 import { initAccount, refreshAccount, showUpgrade, signOut } from "./accountview.ts";
 import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
-import { buildHtmlReport, modeName, richText } from "../engine/report.ts";
+import { buildHtmlReport, modeName, reportFileName, richText } from "../engine/report.ts";
 import { isProductionLike, normalizeScope, parseScopeEntry, permissionPatterns } from "../engine/scope.ts";
 import type { Account, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "../shared/types.ts";
@@ -354,7 +354,6 @@ $("reports").addEventListener("click", async (e) => {
   if (!btn) return;
   const id = (btn.closest(".report") as HTMLElement).dataset.id!;
   const act = btn.dataset.act;
-  const stamp = id.replace(/^run-/, "");
   if (act === "delete") {
     if (!confirm("Delete this report? This cannot be undone.")) return;
     const { reports = [] } = (await chrome.storage.local.get("reports")) as { reports?: ReportIndexEntry[] };
@@ -364,7 +363,7 @@ $("reports").addEventListener("click", async (e) => {
   }
   const rec = await getRecord(id);
   if (!rec) return;
-  if (act === "html") return download(`spidernetra-${stamp}.html`, "text/html", buildHtmlReport(rec));
+  if (act === "html") return download(`${reportFileName(rec)}.html`, "text/html", buildHtmlReport(rec));
   if (act !== "pdf" || btn.disabled) return;
   btn.disabled = true;
   btn.textContent = "Preparing PDF…";
@@ -377,7 +376,7 @@ $("reports").addEventListener("click", async (e) => {
     return alert("SpiderNetra was updated but its background is still the old version. Reload SpiderNetra on your browser's extensions page, then try again.");
   }
   if (!r.ok) return alert(r.error);
-  download(`spidernetra-${stamp}.pdf`, "application/pdf", Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)));
+  download(`${reportFileName(rec)}.pdf`, "application/pdf", Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)));
 });
 
 $("delete-all-reports").addEventListener("click", async () => {

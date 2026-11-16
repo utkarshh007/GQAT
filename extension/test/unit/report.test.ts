@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildChecks, CATEGORY_GROUPS, CATEGORY_ORDER, enrichFinding, KNOWLEDGE } from "../../src/engine/knowledge.ts";
-import { buildHtmlReport, buildStats, checksOf, escapeHtml, localSummary, modeName, orderedFindings, richText } from "../../src/engine/report.ts";
+import { buildHtmlReport, buildStats, checksOf, escapeHtml, localSummary, modeName, orderedFindings, reportFileName, richText } from "../../src/engine/report.ts";
 import type { Finding, RunRecord } from "../../src/shared/types.ts";
 
 // Old-style findings: no category or explanations (as stored before v1.1).
@@ -222,4 +222,15 @@ test("findings are grouped (security first) and numbered in the same sequence as
   const order = [...html.matchAll(/<h3>(\d+)\. /g)].map((m) => Number(m[1]));
   assert.deepEqual(order, [1, 2, 3, 4], "finding cards appear in numeric order");
   assert.match(buildHtmlReport({ ...newRecord(), log: ["a", "b"] }), /2 entries/);
+});
+
+test("downloads are named after the tested site and the run's date", () => {
+  const at = (scope: string[], pages: string[] = []) =>
+    reportFileName({ ...newRecord(), config: { ...newRecord().config, scope }, coverage: { ...newRecord().coverage, pages }, startedAt: new Date(2026, 10, 16, 9, 59).toISOString() });
+  assert.equal(at(["https://www.Shop.Example.com/app"]), "shop.example.com-2026-11-16");
+  assert.equal(at(["https://*.example.com"]), "example.com-2026-11-16");
+  assert.equal(at(["http://localhost:3000"]), "localhost-3000-2026-11-16");
+  assert.equal(at(["127.0.0.1:4517"]), "127.0.0.1-4517-2026-11-16");
+  assert.equal(at([], ["https://docs.example.org/start"]), "docs.example.org-2026-11-16", "falls back to the first page visited");
+  assert.equal(at(["not a url at all"]), "spidernetra-report-2026-11-16");
 });
