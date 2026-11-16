@@ -183,6 +183,11 @@ export function createApp(deps: AppDeps): Server {
       res.writeHead(204).end();
       return 204;
     }
+    // The bare address is what people type: send them to the portal.
+    if (path === "/" && portalHandler && (req.method === "GET" || req.method === "HEAD")) {
+      res.writeHead(302, { Location: "/portal/" }).end();
+      return 302;
+    }
     if (path === "/health") {
       if (req.method !== "GET") throw new HttpError(405, "method not allowed", { Allow: "GET" });
       return send(res, 200, { ok: true, version: VERSION, brain: brain.name });
