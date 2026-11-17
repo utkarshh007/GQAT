@@ -81,6 +81,8 @@ const MAX_SCREENSHOTS = 120;
 const MAX_EVIDENCE_SHOTS = 320;
 const REPLAY_HEADER = "X-Netras-Replay";
 /** Console messages that report the site's own security policy doing its job, not a defect. */
+/** Network errors from the scanning computer itself: sleep/suspend, no connection, a network change. */
+const OWN_NETWORK_DOWN = /ERR_NETWORK_IO_SUSPENDED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_ACCESS_DENIED/;
 const BY_DESIGN_CONSOLE = /document.s frame is sandboxed and the .allow-scripts. permission is not set/i;
 
 const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
@@ -125,6 +127,7 @@ export class Session {
   readonly docs = new Map<string, DocInfo>();
   /** Pages that answered 429 (reported once in the log, never as a defect). */
   private readonly rateLimited = new Set<string>();
+  private readonly offlineNoted = new Set<string>();
   /** Large text responses served without compression. */
   readonly uncompressed = new Map<string, { url: string; type: string; mime: string; size: number }>();
   /** http:// subresources requested by https pages ("page → resource"). */
@@ -671,10 +674,22 @@ export class Session {
     }
   }
 
+  /** The tester's own computer or connection failed (it slept, went offline, changed network), not the site.
+   * Logged once per kind and never reported as a defect. */
+  private offline(errorText: string): boolean {
+    if (!OWN_NETWORK_DOWN.test(errorText)) return false;
+    if (!this.offlineNoted.has(errorText)) {
+      this.offlineNoted.add(errorText);
+      this.say(`The computer running the scan lost its network (${errorText}): requests made meanwhile are not counted as defects. Keep the computer awake for a complete run.`);
+    }
+    return true;
+  }
+
   private onLoadingFailed(p: any): void {
     const info = this.requestInfo.get(p.requestId);
     if (!info || info.replay || p.canceled || p.blockedReason) return;
     if (/ERR_BLOCKED_BY_CLIENT|ERR_ABORTED|ERR_CACHE_MISS/.test(p.errorText)) return;
+    if (this.offline(p.errorText)) return;
     for (const w of this.windows) w.failures.push(`${info.method} ${info.url}: ${p.errorText}`);
     if (!inScope(info.url, this.cfg.scope)) return;
     this.addFinding({ mode: this.currentMode, severity: "major", kind: "request-failed", title: `Request failed: ${info.method} ${shortUrl(info.url)} (${p.errorText})`, detail: `The ${info.type} request ${info.method} ${info.url} failed at the network level: ${p.errorText}.`, screenshot: false, expectation: "Observe the failed request in DevTools > Network." });
@@ -944,7 +959,7 @@ export class Session {
     const r = await this.send<{ errorText?: string; loaderId?: string }>("Page.navigate", { url });
     this.noteAction({ kind: "navigate", url }, r.errorText ?? "ok");
     if (r.errorText) {
-      if (!/ERR_BLOCKED_BY_CLIENT|ERR_ABORTED/.test(r.errorText) && inScope(url, this.cfg.scope)) {
+      if (!/ERR_BLOCKED_BY_CLIENT|ERR_ABORTED/.test(r.errorText) && !this.offline(r.errorText) && inScope(url, this.cfg.scope)) {
         this.addFinding({ severity: "major", kind: "navigation-failed", title: `Page ${shortUrl(url)} could not be loaded (${r.errorText})`, detail: `Navigating to ${url} failed: ${r.errorText}.`, url, expectation: `Observe the browser error ${r.errorText}.` });
       }
       return false;

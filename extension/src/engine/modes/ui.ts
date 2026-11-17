@@ -56,6 +56,8 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
   // Clipped text (text cut off by overflow hidden/ellipsis).
   const clipped = all.filter((e) => {
     if (!vis(e) || !(e as HTMLElement).innerText || srOnly(e)) return false;
+    // A collapsed row that expands to show everything (a disclosure button or <summary>) is meant to be one line.
+    if (e.closest('[aria-expanded="false"], details:not([open]) > summary')) return false;
     const cs = getComputedStyle(e);
     if (cs.overflowX !== "hidden" && cs.overflow !== "hidden" && cs.textOverflow !== "ellipsis") return false;
     const he = e as HTMLElement;
