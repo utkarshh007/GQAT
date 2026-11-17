@@ -83,6 +83,8 @@ const REPLAY_HEADER = "X-Netras-Replay";
 /** Console messages that report the site's own security policy doing its job, not a defect. */
 /** Network errors from the scanning computer itself: sleep/suspend, no connection, a network change. */
 const OWN_NETWORK_DOWN = /ERR_NETWORK_IO_SUSPENDED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_ACCESS_DENIED/;
+/** Test markers the spider puts in URLs it builds (probe payloads, lab paths). */
+const CRAFTED_MARK = /nsp-[a-z0-9]{4,}|data-nsp|netras-nope|\/wstg\//i;
 const BY_DESIGN_CONSOLE = /document.s frame is sandboxed and the .allow-scripts. permission is not set/i;
 
 const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
@@ -128,6 +130,8 @@ export class Session {
   /** Pages that answered 429 (reported once in the log, never as a defect). */
   private readonly rateLimited = new Set<string>();
   private readonly offlineNoted = new Set<string>();
+  /** URLs the spider built itself (probes with test input): not links a user could follow. */
+  private readonly crafted = new Set<string>();
   /** Large text responses served without compression. */
   readonly uncompressed = new Map<string, { url: string; type: string; mime: string; size: number }>();
   /** http:// subresources requested by https pages ("page → resource"). */
@@ -660,6 +664,9 @@ export class Session {
     const method = info?.method ?? "GET";
     if (p.type === "Document" && p.frameId === this.mainFrameId) {
       const path = shortUrl(url);
+      // A URL the spider built with test input (a probe marker or payload) is not a link on the site: refusing it with
+      // a 4xx is the right answer. A 5xx from it is still a server fault.
+      if (status < 500 && this.isCrafted(url)) return;
       if (status >= 500) this.addFinding({ mode: this.currentMode, severity: "critical", kind: "server-error-page", title: `Page ${path} fails with HTTP ${status}`, detail: `Opening ${url} returns HTTP ${status} (${r.statusText || "server error"}).`, url, expectation: `Observe the server error page (HTTP ${status}).` });
       else this.addFinding({ mode: this.currentMode, severity: status === 404 || status === 410 ? "major" : "minor", kind: "dead-link", title: `Broken link: ${path} returns ${status}`, detail: `Navigating to ${url} returns HTTP ${status}${status === 404 ? " (Not Found)" : ""}. Users following this link reach an error page.`, url, expectation: `Observe the HTTP ${status} page.` });
       return;
@@ -1240,11 +1247,37 @@ export class Session {
 
   /** Makes sure the tab shows an in-scope page of the URL's origin, so in-page fetches are same-origin. */
   async ensureOrigin(url: string): Promise<boolean> {
-    if (sameOrigin(this.currentUrl, url) && inScope(this.currentUrl, this.cfg.scope)) return true;
-    const known = [...this.pages].find((p) => sameOrigin(p, url) && (this.docs.get(p)?.status ?? 200) < 400);
+    if (sameOrigin(this.currentUrl, url) && inScope(this.currentUrl, this.cfg.scope) && this.canFetchFrom(this.currentUrl)) return true;
+    const known = [...this.pages].find((p) => sameOrigin(p, url) && (this.docs.get(p)?.status ?? 200) < 400 && this.canFetchFrom(p));
     const target = known ?? new URL(url).origin + "/";
     if (!inScope(target, this.cfg.scope)) return false;
     return (await this.navigate(target)) && sameOrigin(this.currentUrl, url);
+  }
+
+  /** Records a URL the spider built itself, so a 4xx from it is not reported as a broken link. */
+  markCrafted(url: string): void {
+    this.crafted.add(canonicalUrl(url));
+  }
+
+  private isCrafted(url: string): boolean {
+    if (this.crafted.has(canonicalUrl(url))) return true;
+    try {
+      return CRAFTED_MARK.test(decodeURIComponent(url));
+    } catch {
+      return CRAFTED_MARK.test(url);
+    }
+  }
+
+  /** Whether in-page requests can run from this document: an HTML page whose security policy allows connecting.
+   * Downloads, JSON responses and sandboxed documents (CSP default-src 'none' or sandbox) block fetch, so probes
+   * from them would fail and the browser would log the refusals as console errors. */
+  private canFetchFrom(page: string): boolean {
+    const doc = this.docs.get(canonicalUrl(page));
+    if (!doc) return true;
+    if (doc.mimeType && !/html/i.test(doc.mimeType)) return false;
+    const csp = doc.headers["content-security-policy"] ?? "";
+    if (/(^|;)\s*sandbox\b/i.test(csp)) return false;
+    return !(/default-src\s+'none'/i.test(csp) && !/connect-src/i.test(csp));
   }
 
   /**
@@ -1257,6 +1290,7 @@ export class Session {
     if (!inScope(url, this.cfg.scope)) return fail("out of scope");
     if (this.riskyUrl(url)) return fail("risky URL");
     if (!(await this.ensureOrigin(url))) return fail("could not open a page of that origin");
+    this.crafted.add(canonicalUrl(url));
     await this.pace();
     const id = "p" + Math.random().toString(36).slice(2, 10);
     if (o.origin || o.overrideMethod) this.probeOverrides.set(id, { origin: o.origin, method: o.overrideMethod });

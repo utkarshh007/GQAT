@@ -140,6 +140,7 @@ export class SecCtx {
    */
   async showInTab(url: string): Promise<boolean> {
     if (!inScope(url, this.s.cfg.scope) || this.s.riskyUrl(url)) return false;
+    this.s.markCrafted(url);
     const ok = await this.s.navigate(url);
     await this.s.settle(1500);
     return ok && inScope(this.s.currentUrl, this.s.cfg.scope);
