@@ -4,7 +4,7 @@
 // spider opens, plus a few GET requests for well-known files. See ARCHITECTURE.md "v1.1" for the catalogue and rules.
 import type { CheckId, Severity } from "../../shared/types.ts";
 import { describeControl } from "../digest.ts";
-import { analyzeGeneralHeaders, analyzeSecurityHeaders, cookieProblems, groupIssues, isLocalHost, isTrackingCookie, preventsCaching, tlsProblems, type HeaderIssue } from "../headers.ts";
+import { analyzeGeneralHeaders, analyzeSecurityHeaders, cookieProblems, groupIssues, isLocalHost, isPrivateHost, isTrackingCookie, preventsCaching, tlsProblems, type HeaderIssue } from "../headers.ts";
 import { AUDIT_SNAPSHOT, CONSENT_BANNER, RESPONSIVE_EXTRA, type PageSnap, type ResponsiveExtra } from "../pagesnap.ts";
 import { humanSize, JWT_VALUE, STORAGE_KEY } from "../probes.ts";
 import { canonicalUrl, inScope, sameOrigin, scopeRoot } from "../scope.ts";
@@ -37,6 +37,14 @@ type Ctx = {
 };
 
 type Step = { id: CheckId; weight: number; run: (c: Ctx, until: number) => Promise<void> };
+
+/** An application for an organisation's own people rather than a public website: it lives on a private network
+ * address (10.x, 192.168.x, an intranet name). Localhost is not: that is usually a development copy of a public site,
+ * and a sign-in page does not make a site internal either (public shops have one). */
+function internalApp(c: Ctx): boolean {
+  const host = new URL(c.root).hostname;
+  return isPrivateHost(host) && !isLocalHost(host);
+}
 
 export async function runAudit(s: Session, deadline: number): Promise<void> {
   const root = scopeRoot(s.cfg.scope);
@@ -479,11 +487,14 @@ async function policies(c: Ctx, until: number): Promise<void> {
   const NAMES: Record<PolicyKind, string> = { privacy: "privacy policy", terms: "terms of use", cookie: "cookie policy" };
   const KINDS: Record<PolicyKind, string> = { privacy: "missing-privacy-policy", terms: "missing-terms", cookie: "missing-cookie-policy" };
   const cookies = await s.cookiesFor([root]);
+  // An internal application (on a private network address) is used by staff under the organisation's own policies;
+  // a missing link there is worth knowing, not a defect of the page.
+  const internal = internalApp(c);
   for (const k of ["privacy", "terms", "cookie"] as PolicyKind[]) {
     if (found.has(k)) continue;
     // Only strictly necessary cookies (sign-in, security) need no consent; a short note in the privacy policy covers them.
     const onlyEssential = cookies.every((x) => !isTrackingCookie(x.name));
-    const sev: Severity = k === "privacy" ? "major" : k === "cookie" && (cookies.length === 0 || onlyEssential) ? "info" : "minor";
+    const sev: Severity = internal ? "info" : k === "privacy" ? "major" : k === "cookie" && (cookies.length === 0 || onlyEssential) ? "info" : "minor";
     s.addFinding({
       severity: sev,
       kind: KINDS[k],
@@ -531,7 +542,7 @@ async function robots(c: Ctx): Promise<void> {
   // A private application (signed-out visitors land on a sign-in page) is right to keep search engines out, and
   // needs no sitemap.
   const home = await s.probe(root, { credentials: "omit", keepBody: 50000 });
-  const privateSite = (home.redirected && /sign-?in|log-?in|auth|account/i.test(home.finalUrl)) || looksLikeSignIn(home.body);
+  const privateSite = internalApp(c) || (home.redirected && /sign-?in|log-?in|auth|account/i.test(home.finalUrl)) || looksLikeSignIn(home.body);
   let blocksAll = false;
   if (r.status !== 200 || !looksLikeRobots(r.body, ct)) {
     s.addFinding({ severity: "minor", kind: "missing-robots-txt", title: `No robots.txt at ${url}`, detail: r.status === 200 ? `${url} answers 200 but with ${ct || "unknown content"} that is not a robots file (probably the site's normal page).` : `${url} answers ${r.status ? `HTTP ${r.status}` : `nothing (${r.error ?? "network error"})`}. Search engines get no crawling rules and no sitemap location.`, url, steps: [`Open ${url}`, r.status === 200 ? "Observe the response is an HTML page, not robots rules" : `Observe HTTP ${r.status || "error"}`], screenshot: false });
@@ -764,7 +775,8 @@ async function headerFooter(c: Ctx): Promise<void> {
   // Web apps with a sidebar (a tall, narrow navigation column) put account and policy links there and have no page
   // footer by design; only content sites are expected to have one.
   const sidebar = (p: PageSnap) => !!p.header && p.header.height > p.viewportHeight * 0.6 && p.header.right - p.header.left < 400;
-  const noFooter = snaps.filter((p) => !p.footer && !sidebar(p)).map((p) => canonicalUrl(p.url));
+  // The screens of an internal application (dashboards, settings) have no page footer by design either.
+  const noFooter = internalApp(c) ? [] : snaps.filter((p) => !p.footer && !sidebar(p)).map((p) => canonicalUrl(p.url));
   if (noHeader.length) s.addFinding({ severity: "minor", kind: "missing-header", title: `No page header on ${where(noHeader.length, snaps.length)}`, detail: `No <header> (or role="banner") or top navigation was found on: ${listUrls(noHeader.map(shortUrl), 10)}.`, url: noHeader[0]!, steps: [`Open ${noHeader[0]}`, "Observe the page has no header with the site name and navigation"], screenshot: false });
   if (noFooter.length) s.addFinding({ severity: "minor", kind: "missing-footer", title: `No page footer on ${where(noFooter.length, snaps.length)}`, detail: `No <footer> (or role="contentinfo") was found on: ${listUrls(noFooter.map(shortUrl), 10)}.`, url: noFooter[0]!, steps: [`Open ${noFooter[0]}`, "Scroll to the bottom and observe there is no footer"], screenshot: false });
   for (const [kind, region] of [["header-inconsistent", "header"], ["footer-inconsistent", "footer"]] as const) {
@@ -802,8 +814,22 @@ async function browsers(c: Ctx, until: number): Promise<void> {
   const view = async (page: string): Promise<BrowserView | null> => {
     const { result, w } = await s.capture(() => s.navigate(page));
     if (!result) return null;
-    const info = await s.evaluate<{ title: string; text: string }>("({ title: document.title, text: (document.body && document.body.innerText || '').slice(0, 20000) })").catch(() => ({ title: "", text: "" }));
+    // Pages that fill in after loading (dashboards, "Loading…") are read once their text has stopped changing.
+    const read = () => s.evaluate<{ title: string; text: string }>("({ title: document.title, text: (document.body && document.body.innerText || '').slice(0, 20000) })").catch(() => ({ title: "", text: "" }));
+    let info = await read();
+    for (let i = 0; i < 4; i++) {
+      await s.sleep(1200);
+      const next = await read();
+      const settled = Math.abs(next.text.length - info.text.length) <= Math.max(20, info.text.length * 0.05);
+      info = next;
+      if (settled) break;
+    }
     return { status: w.documentStatus, title: info.title, textLength: info.text.length, exceptions: w.exceptions, unsupported: unsupportedBrowserText(info.text) };
+  };
+  const emulate = async (ua: { ua: string; platform?: string } | null, size: { width: number; height: number; mobile: boolean }) => {
+    await s.send("Emulation.setUserAgentOverride", ua ? { userAgent: ua.ua, platform: ua.platform } : { userAgent: "" });
+    await s.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.mobile ? 2 : 1, mobile: size.mobile });
+    await s.send("Emulation.setTouchEmulationEnabled", size.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false }).catch(() => {});
   };
   await s.send("Network.setCacheDisabled", { cacheDisabled: true }).catch(() => {});
   try {
@@ -812,24 +838,35 @@ async function browsers(c: Ctx, until: number): Promise<void> {
       const v = await view(p);
       if (v) base.set(p, v);
     }
+    // A phone browser is compared with plain Chrome at the same phone size: a phone layout shows less text by design,
+    // and that is not the user agent's doing.
+    const phoneBase = new Map<string, BrowserView | null>();
+    const baselineAt = async (p: string, ua: { width: number; height: number; mobile: boolean }) => {
+      if (!ua.mobile) return base.get(p);
+      const key = `${ua.width}x${ua.height}|${p}`;
+      if (!phoneBase.has(key)) {
+        await emulate(null, ua);
+        phoneBase.set(key, await view(p));
+      }
+      return phoneBase.get(key) ?? undefined;
+    };
     let tested = 0;
     for (const ua of USER_AGENTS) {
       if (Date.now() > until) break;
-      await s.send("Emulation.setUserAgentOverride", { userAgent: ua.ua, platform: ua.platform });
-      if (ua.mobile) {
-        await s.send("Emulation.setDeviceMetricsOverride", { width: ua.width, height: ua.height, deviceScaleFactor: 2, mobile: true });
-        await s.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }).catch(() => {});
-      } else {
-        await s.send("Emulation.setDeviceMetricsOverride", { width: ua.width, height: ua.height, deviceScaleFactor: 1, mobile: false });
-        await s.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});
-      }
       tested++;
       for (const p of pages) {
-        const b = base.get(p);
+        const b = await baselineAt(p, ua);
         if (!b) continue;
-        const v = await view(p);
+        await emulate(ua, ua);
+        let v = await view(p);
         if (!v) continue;
-        const cmp = compareBrowserView(b, v);
+        let cmp = compareBrowserView(b, v);
+        // Live pages change from one load to the next: a difference must show twice.
+        if (cmp.differences.length && !cmp.blocked) {
+          v = await view(p);
+          if (!v) continue;
+          cmp = compareBrowserView(b, v);
+        }
         const setup = ["Open Chrome DevTools → ⋮ → More tools → Network conditions", `Untick "Use browser default" under User agent and enter: ${ua.ua}`, ...(ua.mobile ? [`Turn on the device toolbar (Ctrl+Shift+M) at ${ua.width}×${ua.height}`] : []), `Open ${p}`];
         if (cmp.blocked) {
           s.addFinding({ severity: "major", kind: "browser-blocked", title: `${shortUrl(p)} blocks ${ua.name}: ${cmp.blocked.slice(0, 90)}`, detail: `With the ${ua.name} user agent, ${cmp.blocked} (Chrome shows the page normally: "${b.title.slice(0, 60)}"). Visitors using ${ua.name} cannot use the page.`, url: p, steps: [...setup, `Observe: ${cmp.blocked}`] });

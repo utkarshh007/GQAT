@@ -16,17 +16,38 @@ export function frameworkErrorPage(body: string): string | null {
   return null;
 }
 
-/** Technical detail leaked in a response body: a stack trace, a server file path, or a software version banner. */
+/** Technical detail leaked in a response body: a stack trace, a server file path, or a software version banner. A
+ * server path must stand on its own: "/app/x.js" inside a URL ("/_next/static/chunks/app/layout-1a2b.js") is a public
+ * script address, not the server's file system. */
 const VERBOSE_LEAK: { what: string; re: RegExp }[] = [
   { what: "a stack trace", re: /Traceback \(most recent call last\)|at [\w$.<>]+ \([^)]*:\d+:\d+\)|Exception in thread|[\w.]+Exception:[\s\S]{0,40}\n?\s*at /, },
-  { what: "a server file path", re: /(\/(srv|var\/www|home|usr\/local|opt|app)\/[\w./-]+\.(js|ts|py|rb|php|java|go))|([A-Za-z]:\\[\w\\.-]+\.(cs|aspx|js))/ },
+  { what: "a server file path", re: /((?<![\w./:%-])\/(srv|var\/www|home|usr\/local|opt|app)\/[\w./-]+\.(js|ts|py|rb|php|java|go)\b)|((?<![\w/])[A-Za-z]:\\[\w\\.-]+\.(cs|aspx|js))/ },
   { what: "a software version", re: /\b(node(\.js)?\s*v?\d+\.\d+|PHP\/\d+\.\d+|nginx\/\d+\.\d+|Apache\/\d+\.\d+|Python\/\d+\.\d+|OpenSSL\/\d+|Express\/\d+|Rails \d+\.\d+)/ },
 ];
+// A built asset's name ends in a content hash: a bundle served to every visitor, never a source file on the server.
+const HASHED_ASSET = /[-.][0-9a-f]{8,}\.(js|css)$/i;
+
+/** What a reader of the response sees: for an HTML page, its text without scripts, styles and tag attributes (asset
+ * URLs and inline bundles are public by design). Other bodies (JSON, plain text) are read as they are. */
+export function readableBody(body: string): string {
+  const b = body.slice(0, 200000);
+  if (!/<(html|!doctype|body|head)\b/i.test(b.slice(0, 3000))) return b.slice(0, 20000);
+  return b
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&[#\w]+;/g, " ")
+    .slice(0, 20000);
+}
+
 export function verboseLeak(body: string): { what: string; phrase: string } | null {
-  const b = body.slice(0, 20000);
+  const b = readableBody(body);
   for (const v of VERBOSE_LEAK) {
-    const m = v.re.exec(b);
-    if (m) return { what: v.what, phrase: m[0].slice(0, 90) };
+    const re = new RegExp(v.re.source, "g");
+    for (let m = re.exec(b); m; m = re.exec(b)) {
+      if (v.what === "a server file path" && HASHED_ASSET.test(m[0])) continue;
+      return { what: v.what, phrase: m[0].slice(0, 90) };
+    }
   }
   return null;
 }

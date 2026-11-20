@@ -37,7 +37,7 @@ netras-spider/
 
 | Mode | What it does |
 |---|---|
-| `explore` (QA) | Visits every reachable page in scope, presses every safe control, opens tabs, menus and dialogs; records crashes, console errors, failed requests (4xx/5xx), error screens, dead links, controls that do nothing, slow pages. |
+| `explore` (QA) | Visits every reachable page in scope, presses every safe control, opens tabs, menus and dialogs; records crashes, console errors, failed requests (4xx/5xx), error screens, dead links, controls that do nothing, slow pages. A control is pressed once per page for the whole run, recognised by its label (element ids change on every read; both states of a toggle such as "Collapse/Expand sidebar" count as one), and the goal-directed phase ends after 12 actions in a row that reach no new page, so the next mode gets the time. |
 | `functional` | Finds forms and flows; fills them with valid data, then invalid data (empty, too long, wrong format, boundary numbers), and checks the app accepts the good and refuses the bad with a visible message. Logs in with each test account and re-runs as that role. |
 | `ui` (UI/UX) | Per page, at desktop, tablet and phone sizes: horizontal overflow, overlapping or clipped text, small tap targets, images without alt text, unlabelled fields and buttons, low contrast, missing focus outlines, heading order, layout shift. |
 | `monkey` | Seeded chaos: random clicks, garbage input (very long text, markup, emoji, RTL text, huge/negative numbers), key mashing, double clicks, back/forward/reload, resizes. Checks the page stays alive after every action. Repeatable by seed. |
@@ -155,7 +155,7 @@ happened).
 | `browsers` | `browser-difference`, `browser-blocked` |
 | `input-validation` | `form-accepts-invalid`, `form-rejects-valid`, `form-validation-missing`, `form-crash`, `input-reflected-unescaped`, `input-server-error`, `no-length-limit` |
 | `vapt` | `clickjacking`, `cors-misconfig`, `reflected-xss`, `open-redirect`, `exposed-sensitive-file`, `directory-listing`, `trace-enabled`, `sql-error-disclosure`, `insecure-form-action`, `token-in-storage`, `missing-csrf-token`, `sensitive-data-in-url`, `password-autocomplete`, `api-no-auth` |
-| `stability` | `js-exception`, `console-error`, `server-error`, `server-error-page`, `request-failed`, `page-hung`, `blank-page`, `navigation-failed`, `slow-page`, `login-failed`, `stack-trace` |
+| `stability` | `js-exception`, `console-error`, `server-error`, `server-error-page`, `request-failed`, `page-hung`, `blank-page`, `navigation-failed`, `slow-page`, `login-failed`, `stack-trace`, `site-unreachable` |
 | `accessibility` | `img-no-alt`, `unlabelled-field`, `low-contrast`, `no-focus-outline`, `heading-order`, `missing-lang` |
 | `layout` | `overlap`, `clipped-text`, `layout-shift` |
 | `api` | `api-server-error`, `api-stack-trace`, `api-missing` |

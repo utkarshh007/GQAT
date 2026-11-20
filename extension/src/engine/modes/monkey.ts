@@ -118,17 +118,34 @@ async function doMove(s: Session, move: MonkeyMove, r: () => number, pages: stri
   await s.settle(1500);
 }
 
+/** Whether the tab shows a page of the site (not the browser's error page after a failed load). */
+async function onSitePage(s: Session): Promise<boolean> {
+  const h = await s.send<{ currentIndex: number; entries: { url: string }[] }>("Page.getNavigationHistory").catch(() => null);
+  const url = h?.entries[h.currentIndex]?.url ?? s.currentUrl;
+  return /^https?:/i.test(url);
+}
+
 /** After every move: the page must answer, have a body with content and stay in scope. */
 async function alive(s: Session, n: number): Promise<void> {
   let state: { ready: string; text: number; nodes: number } | null = null;
+  const probe = () => withTimeout(s.evaluate<{ ready: string; text: number; nodes: number }>("({ ready: document.readyState, text: (document.body && document.body.innerText || '').trim().length, nodes: document.body ? document.body.getElementsByTagName('*').length : 0 })", 5000), 6000);
   try {
-    state = await withTimeout(s.evaluate<{ ready: string; text: number; nodes: number }>("({ ready: document.readyState, text: (document.body && document.body.innerText || '').trim().length, nodes: document.body ? document.body.getElementsByTagName('*').length : 0 })", 5000), 6000);
+    state = await probe();
   } catch (e) {
     if ((e as Error).message === "run stopped") throw e;
-    s.addFinding({ severity: "critical", kind: "page-hung", title: `Page stopped responding: ${shortUrl(s.currentUrl)}`, detail: `After monkey move ${n} the page did not answer for 5 s: its main thread is blocked (infinite loop or very heavy work).`, expectation: "Observe that the page freezes and stops responding to input." });
-    await s.reload().catch(() => {});
-    return;
+    // Chrome's own "This site can't be reached" page, or a site that is down, is not the page freezing.
+    if (s.unreachable || !(await onSitePage(s))) return;
+    // A main thread busy for 5 s can recover; frozen means it still does not answer a moment later.
+    await new Promise((r) => setTimeout(r, 2000));
+    state = await probe().catch(() => null);
+    if (!state) {
+      if (s.unreachable || !(await onSitePage(s))) return;
+      s.addFinding({ severity: "critical", kind: "page-hung", title: `Page stopped responding: ${shortUrl(s.currentUrl)}`, detail: `After monkey move ${n} the page did not answer twice in a row (5 s each, 2 s apart): its main thread is blocked (infinite loop or very heavy work).`, expectation: "Observe that the page freezes and stops responding to input." });
+      await s.reload().catch(() => {});
+      return;
+    }
   }
+  if (!(await onSitePage(s))) return;
   if (state && state.ready === "complete" && state.text === 0 && state.nodes < 3) {
     s.addFinding({ severity: "critical", kind: "blank-page", title: `Page went blank: ${shortUrl(s.currentUrl)}`, detail: `After monkey move ${n} the page shows nothing (white screen): the app probably crashed while rendering.`, expectation: "Observe the empty white page." });
     await s.reload().catch(() => {});

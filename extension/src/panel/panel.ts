@@ -51,7 +51,8 @@ function addAccount(a?: Partial<Account>): void {
   const tpl = $("account-tpl") as HTMLTemplateElement;
   const node = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
   (node.querySelector(".a-role") as HTMLInputElement).value = a?.role ?? "";
-  (node.querySelector(".a-login") as HTMLInputElement).value = a?.loginUrl ?? (tabOrigin ? tabOrigin + "/login" : "");
+  // The site itself by default: the spider finds the sign-in page from there (sites use /login, /sign-in, /auth/…).
+  (node.querySelector(".a-login") as HTMLInputElement).value = a?.loginUrl ?? tabOrigin ?? "";
   (node.querySelector(".a-user") as HTMLInputElement).value = a?.username ?? "";
   (node.querySelector(".a-pass") as HTMLInputElement).value = a?.password ?? "";
   node.querySelector(".a-remove")!.addEventListener("click", () => node.remove());
@@ -109,6 +110,8 @@ $("run-form").addEventListener("submit", async (e) => {
     return runError(`Type ${cfg.scope[0]} exactly to confirm the full safety level.`);
   }
   for (const a of cfg.accounts) if (!parseScopeEntry(a.loginUrl)) return runError(`The login URL for "${a.role}" is not a valid URL.`);
+  // Passwords are forgotten when the browser closes; without one the spider would sign in with an empty password.
+  for (const a of cfg.accounts) if (!a.password) return runError(`Enter the password for the "${a.role}" test account (${a.username}). Passwords are not kept after the browser closes.`);
   if (!($("authorized") as HTMLInputElement).checked) return runError("Confirm that you own this site or have permission to test it.");
   cfg.authorized = true;
   // Host access for the scope only, asked at the moment of use (this handler runs in the click's user gesture).

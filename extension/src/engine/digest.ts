@@ -37,6 +37,8 @@ export type RawField = {
   pattern: string;
   autocomplete: string;
   options: string[];
+  /** False for a disabled or read-only field (the user cannot change it, so neither does the spider). */
+  editable?: boolean;
 };
 
 export type RawForm = { id: string; method: string; action: string; fields: RawField[]; submitId: string; heading: string };
@@ -248,6 +250,7 @@ export function PAGE_READER(): RawPage {
         pattern: el.getAttribute("pattern") || "",
         autocomplete: el.getAttribute("autocomplete") || "",
         options: el.tagName === "SELECT" ? Array.from((el as HTMLSelectElement).options).map((o) => o.value) : [],
+        editable: !(el.matches(":disabled") || i.readOnly || !!el.closest('[inert], [aria-disabled="true"]')),
       });
     }
     const sub = form.querySelector('button:not([type]), button[type=submit], input[type=submit], input[type=image]');

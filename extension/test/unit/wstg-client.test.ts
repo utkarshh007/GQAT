@@ -55,7 +55,18 @@ test("sensitive value classification (kind only; credentials excluded)", () => {
   assert.equal(classifySensitiveValue("home_address", "221 Baker Street London"), "a postal address");
   assert.equal(classifySensitiveValue("card", "4111 1111 1111 1111"), "a payment-card-like number");
   assert.equal(classifySensitiveValue("phone", "+1 202 555 0147"), "a phone number");
-  assert.equal(classifySensitiveValue("ref", "ABCDEF0123456789ABCDEF0123456789"), "a long opaque value (possible identifier)");
+  // An identifier on its own is not personal data.
+  assert.equal(classifySensitiveValue("ref", "ABCDEF0123456789ABCDEF0123456789"), null);
+  // False positives seen in real scans: timestamps, dates and UI labels.
+  assert.equal(classifySensitiveValue("netras.lastServerContact", "1763475000000"), null);
+  assert.equal(classifySensitiveValue("cacheVersion", "1763475012345"), null);
+  assert.equal(classifySensitiveValue("updatedAt", "1763475012"), null);
+  assert.equal(classifySensitiveValue("since", "2026-11-18T10:00:00Z"), null);
+  assert.equal(classifySensitiveValue("counter", "4111111111111111"), "a payment-card-like number");
+  assert.equal(classifySensitiveValue("orderRef", "20261118123"), null);
+  assert.equal(classifySensitiveValue("userPhone", "9876543210"), "a phone number");
+  assert.equal(classifySensitiveValue("lastTab", "Threat Intelligence"), null);
+  assert.equal(classifySensitiveValue("displayName", "Ada Lovelace"), "a person's full name");
   // Not sensitive, or a credential handled elsewhere:
   assert.equal(classifySensitiveValue("theme", "dark"), null);
   assert.equal(classifySensitiveValue("cart_count", "3"), null);

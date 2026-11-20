@@ -8,7 +8,7 @@ import type { RawField, RawForm } from "../digest.ts";
 import { analyzeSecurityHeaders, isLocalHost, isSessionLikeCookie } from "../headers.ts";
 import { fieldKind, validValue } from "../inputs.ts";
 import { classifyOutcome } from "../outcome.ts";
-import { looksLikeSignIn } from "./api.ts";
+import { looksLikeSignIn, servesData } from "./api.ts";
 import { AUDIT_SNAPSHOT, type PageSnap } from "../pagesnap.ts";
 import { corsVerdict, formPayloads, humanSize, isSoft404, JWT_VALUE, LISTING_DIRS, LISTING_SIGNATURE, NUMBER_PAYLOADS, paramNames, redactUrl, REDIRECT_PARAM, SENSITIVE_FILES, sensitiveParams, sqlErrorIn, STORAGE_KEY, traceEchoes, withParam, xssMarker } from "../probes.ts";
 import { canonicalUrl, inScope, scopeRoot } from "../scope.ts";
@@ -17,7 +17,7 @@ import { runSecTests } from "../security/run.ts";
 import { fieldName, type Session, shortUrl, StopError } from "../session.ts";
 import { listUrls } from "../siteaudit.ts";
 import { bodyText, knownPages } from "./common.ts";
-import { login } from "./functional.ts";
+import { login } from "../login.ts";
 
 const PROBE_ORIGIN = "https://netras-cors-probe.example";
 const OFFSITE = "https://example.org/";
@@ -107,13 +107,9 @@ async function signIn(s: Session): Promise<boolean> {
     s.noteCheck("vapt", "No test account was configured, so only pages visible without signing in were tested.");
     return false;
   }
-  const trail = `Sign in as the "${acct.role}" test account (${acct.username}) at ${acct.loginUrl}`;
-  if (acct.loginUrl && inScope(acct.loginUrl, s.cfg.scope) && (await s.navigate(acct.loginUrl)) && new URL(s.currentUrl).pathname !== new URL(acct.loginUrl).pathname) {
-    s.trailPrefix = [trail];
-    return true;
-  }
-  const ok = await login(s, acct);
-  if (ok) s.trailPrefix = [trail];
+  // The run signs in before the modes start; sign in here only if that did not happen or the session was lost.
+  const ok = !!s.signedInAs || (await login(s, acct));
+  if (ok) s.trailPrefix = s.signInSteps();
   else s.noteCheck("vapt", `Signing in as "${acct.role}" did not work, so only pages visible without signing in were tested.`);
   return ok;
 }
@@ -486,7 +482,7 @@ async function apiNoAuth(c: Ctx, until: number): Promise<void> {
     if (Date.now() > until) break;
     const r = await s.probe(e.url, { credentials: "omit", keepBody: 50000 });
     // A redirect (usually to sign-in) or a sign-in page means the endpoint did ask for credentials.
-    if (r.status >= 200 && r.status < 300 && !r.redirected && !looksLikeSignIn(r.body)) {
+    if (r.status >= 200 && r.status < 300 && !r.redirected && !looksLikeSignIn(r.body) && servesData(e.url, r.body, r.headers["content-type"])) {
       const u = new URL(e.url);
       const ep = `GET ${u.pathname}${[...new Set(u.searchParams.keys())].length ? "?" + [...new Set(u.searchParams.keys())].join("&") : ""}`;
       s.addFinding({ severity: "info", kind: "api-no-auth", title: `API ${ep} answers without credentials`, detail: `The endpoint returned ${r.status} with cookies omitted. If it serves personal or account data it should require authentication.`, url: e.url, steps: [`Send GET ${shortUrl(e.url)} without cookies (for example: curl -i "${e.url}")`, `Observe HTTP ${r.status} with data.`], screenshot: false });
@@ -536,9 +532,10 @@ async function attempt(s: Session, job: FormJob, round: number): Promise<void> {
   const id = Math.random().toString(36).slice(2, 8);
   const payload = formPayloads(id)[round]!;
   const filled: RawField[] = [];
+  const failuresBefore = s.typeFailures;
   for (const f of form.fields) {
     const kind = fieldKind(f);
-    if (kind === "password" || kind === "file" || kind === "radio") continue;
+    if (kind === "password" || kind === "file" || kind === "radio" || f.editable === false) continue;
     if (kind === "checkbox") {
       if (f.required || /agree|accept|terms|consent/i.test(f.label)) await s.setChecked(f, true);
       continue;
@@ -558,6 +555,8 @@ async function attempt(s: Session, job: FormJob, round: number): Promise<void> {
     } else await s.type(f, validValue(kind, f));
   }
   if (!filled.length) return;
+  // A field that did not take its value (no focus, or the page rewrote it) makes the attempt meaningless.
+  if (s.typeFailures > failuresBefore) return;
   const formSel = `[data-netras-id="${form.id}"]`;
   const lengths = payload.kind === "long" ? await s.evaluate<Record<string, number>>(`(() => { const o = {}; for (const id of ${JSON.stringify(filled.map((f) => f.id))}) { const e = document.querySelector('[data-netras-id="' + id + '"]'); if (e) o[id] = (e.value || '').length; } return o; })()`).catch(() => ({}) as Record<string, number>) : {};
   const before = await bodyText(s);
@@ -586,7 +585,10 @@ async function attempt(s: Session, job: FormJob, round: number): Promise<void> {
   if (payload.kind === "long" && !fivexx && !nativeInvalid) {
     const verdict = classifyOutcome({ beforeText: before, afterText: after, visibleErrors: [], nativeInvalid, statuses: w.statuses, exceptions: w.exceptions.length, urlChanged: canonicalUrl(urlBefore) !== canonicalUrl(s.currentUrl) });
     const unlimited = filled.filter((f) => (lengths[f.id] ?? 0) >= 5000 && f.maxLength < 0);
-    if (verdict.outcome === "accepted" && unlimited.length) {
+    // Accepted means the form's own save went through: a write answered 2xx and none was refused. Background reads
+    // that happen to succeed meanwhile say nothing about the long value.
+    const saved = w.writes.some((x) => x >= 200 && x < 300) && !w.writes.some((x) => x >= 400);
+    if (verdict.outcome === "accepted" && saved && unlimited.length) {
       s.addFinding({ severity: "minor", kind: "no-length-limit", title: `Form "${job.name}" accepts 5,000 characters in the ${fieldName(unlimited[0]!)}`, detail: `The ${unlimited.map((f) => fieldName(f)).join(" and ")} on ${shortUrl(job.page)} have no maxlength and the form accepted a 5,000-character value (${verdict.why}). Unbounded input invites storage abuse and layout breakage.`, expectation: `Observe the form is accepted (${verdict.why}).` });
     }
   }

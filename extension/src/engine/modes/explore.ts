@@ -1,6 +1,7 @@
 // Exploratory QA: visit every reachable in-scope page, press every safe control, follow links (in scope only) and
 // record crashes, console errors, failed requests, error screens, dead links, controls that do nothing, slow pages.
-import { validateAction } from "../brain.ts";
+import type { Action } from "../../shared/types.ts";
+import { controlKey, validateAction } from "../brain.ts";
 import { describeControl, type PageInfo, type RawControl } from "../digest.ts";
 import { canonicalUrl, inScope } from "../scope.ts";
 import { type Session, shortUrl } from "../session.ts";
@@ -38,36 +39,75 @@ export async function runExplore(s: Session, deadline: number): Promise<void> {
     if (s.pages.has(next.url) && next.url !== first) continue;
     await explorePage(s, next.url, next.from, deadline);
   }
-  // Goal-directed phase: let the brain (Netras service or local rules) pick actions while time remains.
+  // Goal-directed phase: let the brain (Netras service or local rules) pick actions while time remains. It moves on
+  // step by step: a control is pressed once per page for the whole run (whatever the brain's short history says), and
+  // the phase ends when several actions in a row reach nothing new, so the next mode gets the time.
+  const pressed = new Map<string, Set<string>>();
+  const seen = new Set<string>(s.pages);
   let idle = 0;
-  while (Date.now() < deadline - 2000 && idle < 3) {
+  let stale = 0;
+  while (Date.now() < deadline - 2000 && idle < 3 && stale < GOAL_STALE_LIMIT) {
     s.check();
     await s.ensureInScope();
     const info = await s.read();
+    const here = canonicalUrl(s.currentUrl);
     const d = await s.decide(info, "Find defects: explore parts of the application not yet visited and press controls not yet tried.", deadline);
     if (d.action.kind === "done") {
-      // Move to a random visited page and ask again; stop after a few pages with nothing new.
+      // Prefer a page not explored yet; only then go back to a visited one and ask again.
       idle++;
-      const pages = [...s.pages];
-      const target = pages[Math.floor(Math.random() * pages.length)];
+      const fresh = nextUnvisited(s);
+      const pages = [...s.pages].filter((p) => p !== here);
+      const target = fresh ?? pages[Math.floor(Math.random() * pages.length)];
       if (!target) break;
+      if (fresh) idle = 0;
       await s.navigate(target);
       continue;
     }
-    const invalid = validateAction(d.action, info.digest, s.cfg.scope);
+    const invalid = validateAction(d.action, info.digest, s.cfg.scope) ?? alreadyPressed(d.action, info, pressed.get(here));
     if (invalid) {
       s.say(`Brain suggestion refused: ${invalid}.`);
       idle++;
       continue;
     }
     idle = 0;
+    if (d.action.kind === "click") {
+      const id = d.action.target;
+      const label = info.digest.controls.find((x) => x.id === id)?.text;
+      if (label) pressed.set(here, (pressed.get(here) ?? new Set<string>()).add(controlKey(label)));
+    }
     s.trail = [`Open ${s.currentUrl}`];
+    const pagesBefore = s.pages.size;
     const outcome = await s.perform(d.action, info);
     await s.settle(2000);
     s.say(`Brain: ${d.reason} → ${outcome}`);
     if (!inScope(s.currentUrl, s.cfg.scope)) await s.ensureInScope();
     else await s.arrive();
+    // Progress means reaching a page never seen before; a toggle or a revisit is not progress.
+    const now = canonicalUrl(s.currentUrl);
+    if (s.pages.size > pagesBefore || !seen.has(now)) stale = 0;
+    else stale++;
+    seen.add(now);
   }
+  if (stale >= GOAL_STALE_LIMIT) s.say(`Explore: ${GOAL_STALE_LIMIT} actions in a row reached nothing new; moving on.`);
+}
+
+/** Actions in a row that reach nothing new before the goal-directed phase ends. */
+const GOAL_STALE_LIMIT = 12;
+
+/** A queued in-scope page the run has not explored yet. */
+function nextUnvisited(s: Session): string | undefined {
+  while (s.queue.length) {
+    const next = s.queue.shift()!;
+    if (!s.pages.has(next.url) && inScope(next.url, s.cfg.scope)) return next.url;
+  }
+  return undefined;
+}
+
+/** Refuses a click on a control this run already pressed on this page (by label, so both states of a toggle count). */
+function alreadyPressed(a: Action, info: PageInfo, done: Set<string> | undefined): string | null {
+  if (a.kind !== "click" || !done) return null;
+  const label = info.digest.controls.find((x) => x.id === a.target)?.text;
+  return label && done.has(controlKey(label)) ? `"${label}" was already pressed on this page` : null;
 }
 
 /** Pages already explored in this run (by the URL the browser really showed, after redirects). */
@@ -94,7 +134,8 @@ async function explorePage(s: Session, url: string, from: { page: string; text: 
   for (const l of info.raw.links) s.enqueue(l.href, { page: url, text: l.text || shortUrl(l.href) });
 
   const tried = new Set<string>();
-  const sig = (c: RawControl) => `${c.tag}|${c.role}|${c.text}|${c.ariaLabel}|${c.elId}`;
+  // Both states of a toggle ("Collapse sidebar" / "Expand sidebar") are one control.
+  const sig = (c: RawControl) => `${c.tag}|${c.role}|${controlKey(c.text)}|${controlKey(c.ariaLabel)}|${c.elId}`;
   let pressed = 0;
   for (let i = 0; i < 400 && pressed < MAX_CONTROLS_PER_PAGE; i++) {
     if (Date.now() > deadline) return;

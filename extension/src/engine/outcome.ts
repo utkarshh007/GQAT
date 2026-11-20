@@ -1,4 +1,5 @@
 // Judging what happened after an action, from text and signals. Pure, unit tested.
+import { readableBody } from "./security/errorhelpers.ts";
 
 const ERROR_WORDS = /\b(invalid|error|errors|required|must|please (enter|provide|fill|use|check|correct)|not valid|isn't valid|is not a valid|incorrect|too (long|short|large|small|many)|failed|cannot be|can't be|missing|unable|wrong|exceeds|at most|at least|not allowed|try again)\b/i;
 const SUCCESS_WORDS = /\b(thank you|thanks|success|successfully|saved|subscribed|submitted|sent|created|updated|welcome|done|confirmed|received|registered|added)\b/i;
@@ -57,9 +58,16 @@ export function classifyOutcome(s: Signals): { outcome: Outcome; why: string } {
   return { outcome: "unclear", why: "nothing visible changed" };
 }
 
-function firstLine(text: string, re: RegExp): string {
-  const line = text.split("\n").find((l) => re.test(l)) ?? text;
-  return line.slice(0, 120);
+/** The line holding the match, or the words around it: never unrelated text (a banner) that happens to come first. */
+export function firstLine(text: string, re: RegExp): string {
+  const line = (text.split("\n").find((l) => re.test(l)) ?? text).trim();
+  if (line.length <= 100) return line;
+  // A long line (several messages run together): the sentence around the match.
+  const m = new RegExp(re.source, re.flags.replace("g", "")).exec(line);
+  if (!m) return line.slice(0, 120);
+  const start = Math.max(line.lastIndexOf(". ", m.index) + 2, line.lastIndexOf("\n", m.index) + 1, m.index - 60, 0);
+  const stop = line.indexOf(". ", m.index);
+  return line.slice(start, stop === -1 ? m.index + 80 : Math.min(stop + 1, m.index + 80)).trim();
 }
 
 /** A visible error screen (500 page, "something went wrong", raw stack trace, "[object Object]"…), or null. */
@@ -76,8 +84,9 @@ export function errorScreen(text: string): string | null {
   return `shows "${(t.split("\n").find((l) => ERROR_SCREEN.test(l)) ?? m[0]).trim().slice(0, 120)}"`;
 }
 
-/** True when a response body leaks a stack trace, file paths or database errors. */
+/** True when a response body leaks a stack trace, file paths or database errors. An HTML page is judged on its text:
+ * bundle names in its scripts ("node_modules_next_dist_…") are public asset names, not a leak. */
 export function leaksStackTrace(body: string): string | null {
-  const m = STACK.exec(body.slice(0, 20000));
+  const m = STACK.exec(readableBody(body));
   return m ? m[0].slice(0, 120) : null;
 }

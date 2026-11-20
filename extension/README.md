@@ -70,9 +70,14 @@ Scanning needs a SpiderNetra account (the same account as the Ops Portal; see `s
      (see below). Site audit and Security are on by default.
    - **Time budget** in minutes, and the **monkey seed** (the same seed replays the same chaos).
    - **Safety level** (see Safety).
-   - **Test accounts** (optional): role, login page URL, username and password. Functional mode signs in with each
-     and repeats its tests as that role. Security mode signs in with the first account (and again before its deeper
-     tests), so it tests the pages behind the login; without an account it only sees public pages, and says so.
+   - **Test accounts** (optional): role, login page URL, username and password. The run signs in with the first
+     account before any mode starts, so every mode tests the pages behind the login, and signs in again if the
+     session ends during the run. The login URL can be the site itself: the spider follows redirects within the scope
+     (`/` → `/login?next=…`), tries the usual sign-in addresses, and handles login screens with or without a `<form>`
+     and two-step (email, then password) screens. Functional mode then repeats its tests with each other account.
+     Passwords are forgotten when the browser closes; a run with an account but no password does not start. If the
+     sign-in fails (wrong details, a one-time code or CAPTCHA), the run log and the report say why and the run
+     continues with the public pages.
    - **Start testing**. Chrome asks once for access to the scope's sites (only those), then shows its standard
      "started debugging this browser" banner while the run is active.
 3. **Live** tab: state, elapsed time, actions, pages, current mode, counts by severity, the live log and the findings

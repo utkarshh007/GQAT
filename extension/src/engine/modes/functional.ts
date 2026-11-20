@@ -1,12 +1,12 @@
 // Functional: find forms, fill them with valid data and then invalid data (empty, too long, wrong format, boundary
 // numbers), and check the app accepts the good and refuses the bad with a visible message. Logs in with each test
 // account and repeats as that role.
-import type { Account } from "../../shared/types.ts";
 import type { PageInfo, RawField, RawForm } from "../digest.ts";
 import { fieldKind, invalidVariants, validValue, type Variant } from "../inputs.ts";
+import { login } from "../login.ts";
 import { classifyOutcome } from "../outcome.ts";
 import { canSubmitForm } from "../risky.ts";
-import { canonicalUrl, inScope } from "../scope.ts";
+import { canonicalUrl } from "../scope.ts";
 import { fieldName, type Session, shortUrl } from "../session.ts";
 import { bodyText, knownPages } from "./common.ts";
 
@@ -18,16 +18,21 @@ type Attempt = { field?: RawField; variant?: Variant };
 
 export async function runFunctional(s: Session, deadline: number): Promise<void> {
   const tested = new Set<string>();
-  await testAllForms(s, deadline, tested, "");
+  // The run signs in with the first account before the modes start: test as that role first, then the others.
+  const done = new Set<string>();
+  s.trailPrefix = s.signInSteps();
+  await testAllForms(s, deadline, tested, s.signedInAs ?? "");
+  if (s.signedInAs) done.add(s.signedInAs);
   for (const acct of s.cfg.accounts) {
     if (Date.now() > deadline - 5000) return;
+    if (done.has(acct.role)) continue;
+    done.add(acct.role);
     const ok = await login(s, acct);
     if (!ok) continue;
-    s.trailPrefix = [`Sign in as the "${acct.role}" test account (${acct.username}) at ${acct.loginUrl}`];
+    s.trailPrefix = s.signInSteps();
     const info = await s.read();
     for (const l of info.raw.links) s.enqueue(l.href, { page: canonicalUrl(s.currentUrl), text: l.text });
     await testAllForms(s, deadline, tested, acct.role);
-    s.trailPrefix = [];
   }
 }
 
@@ -78,7 +83,7 @@ function formName(form: RawForm, info: PageInfo, index: number): string {
 export function planAttempts(form: Pick<RawForm, "fields">, max = MAX_ATTEMPTS_PER_FORM): Attempt[] {
   const out: Attempt[] = [{}];
   const perField = form.fields
-    .filter((f) => f.type !== "password" && f.type !== "file" && f.type !== "hidden")
+    .filter((f) => f.type !== "password" && f.type !== "file" && f.type !== "hidden" && f.editable !== false)
     .map((f) => invalidVariants(fieldKind(f), f).map((v) => ({ field: f, variant: v })));
   for (let round = 0; out.length < max; round++) {
     let any = false;
@@ -100,7 +105,13 @@ async function runAttempt(s: Session, job: FormJob, attempt: Attempt): Promise<v
   const info = await s.read();
   const form = info.raw.forms[index];
   if (!form) return;
+  const failuresBefore = s.typeFailures;
   await fill(s, form, attempt);
+  if (s.typeFailures > failuresBefore) {
+    // A field did not take what was typed: the form would be judged on input it never got.
+    s.say(`Form "${name}": a field did not accept the typed value, so this attempt is not judged.`);
+    return;
+  }
   const formSel = `[data-netras-id="${form.id}"]`;
   if (!job.submittable) {
     const valid = await s.evaluate<boolean>(`(() => { const f = document.querySelector('${formSel}'); return f ? f.checkValidity() : true; })()`).catch(() => true);
@@ -162,7 +173,7 @@ async function fill(s: Session, form: RawForm, attempt: Attempt): Promise<void> 
     s.check();
     const kind = fieldKind(f);
     const target = attempt.field && attempt.field.name === f.name && attempt.field.label === f.label && attempt.field.type === f.type;
-    if (kind === "password" || kind === "file") continue;
+    if (kind === "password" || kind === "file" || f.editable === false) continue;
     if (kind === "checkbox") {
       if (f.required || /agree|accept|terms|consent/i.test(f.label)) await s.setChecked(f, !(target && attempt.variant?.name.startsWith("empty")));
       continue;
@@ -180,46 +191,3 @@ async function fill(s: Session, form: RawForm, attempt: Attempt): Promise<void> 
   }
 }
 
-/** Signs in with a configured test account. The password is typed only into that account's login page. */
-export async function login(s: Session, acct: Account): Promise<boolean> {
-  if (!acct.loginUrl || !inScope(acct.loginUrl, s.cfg.scope)) {
-    s.say(`Test account "${acct.role}": login URL ${acct.loginUrl || "(none)"} is outside the scope; skipped.`);
-    return false;
-  }
-  if (!(await s.navigate(acct.loginUrl))) return false;
-  if (new URL(s.currentUrl).pathname !== new URL(acct.loginUrl).pathname) {
-    s.say(`Test account "${acct.role}": the login page redirected to ${shortUrl(s.currentUrl)}; not typing the password there.`);
-    return false;
-  }
-  const info = await s.read();
-  const form = info.raw.forms.find((f) => f.fields.some((x) => x.type === "password"));
-  if (!form) {
-    s.say(`Test account "${acct.role}": no login form found on ${shortUrl(acct.loginUrl)}.`);
-    return false;
-  }
-  const pw = form.fields.find((x) => x.type === "password")!;
-  const user = form.fields.find((x) => x.type !== "password" && x.type !== "checkbox" && x.type !== "hidden");
-  const before = await bodyText(s);
-  const urlBefore = s.currentUrl;
-  s.allowWrites = true;
-  try {
-    if (user) await s.type(user, acct.username);
-    await s.type(pw, acct.password, `Type the password of the "${acct.role}" test account into the ${fieldName(pw)}`);
-    const sub = info.raw.controls.find((c) => c.id === form.submitId);
-    const { w } = await s.capture(async () => {
-      // A configured login is always allowed, whatever the safety level says about submitting forms.
-      if (!sub || !(await s.click(sub, false))) await submitByScript(s, `[data-netras-id="${form.id}"]`);
-      await s.settle(6000);
-    });
-    const after = await s.read().catch(() => null);
-    const v = classifyOutcome({ beforeText: before, afterText: after?.raw.text ?? "", visibleErrors: after?.raw.errors ?? [], nativeInvalid: false, statuses: w.statuses, exceptions: w.exceptions.length, urlChanged: canonicalUrl(urlBefore) !== canonicalUrl(s.currentUrl) });
-    if (v.outcome === "refused" || v.outcome === "crashed") {
-      s.addFinding({ severity: "major", kind: "login-failed", title: `Login with the "${acct.role}" test account failed`, detail: `Signing in as ${acct.username} at ${shortUrl(acct.loginUrl)} did not work: ${v.why}. Check the account, or the login flow is broken.`, expectation: `Observe: ${v.why}.` });
-      return false;
-    }
-    s.say(`Signed in as "${acct.role}" (${acct.username}).`);
-    return true;
-  } finally {
-    s.allowWrites = false;
-  }
-}

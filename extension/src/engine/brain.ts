@@ -74,10 +74,30 @@ function target(h: ActionSummary, verb: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** The label a history entry quotes: `click n4 “Collapse sidebar”` → "Collapse sidebar". */
+function quotedLabel(h: ActionSummary): string {
+  return /“([^”]*)”/.exec(h.action)?.[1] ?? "";
+}
+
+// Opposite verbs of one toggle: pressing "Collapse sidebar" shows "Expand sidebar", which is the same control.
+const TOGGLE_WORDS = /\b(collapse|expand|show|hide|open|close|more|less|maximi[sz]e|minimi[sz]e|restore|enable|disable)\b/gi;
+
+/**
+ * What identifies a control across reads. Element ids (n4…) are handed out afresh every time the page is read or
+ * reloaded, so a control the spider already pressed would look new; its label does not change. Both states of a
+ * toggle share one key, so the spider does not flip a sidebar open and shut for the whole run.
+ */
+export function controlKey(label: string): string {
+  const k = label.toLowerCase().replace(TOGGLE_WORDS, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return k || label.toLowerCase().trim();
+}
+
 /** Rule-based next action: unexplored safe controls on this page first, then unvisited in-scope links, then done. */
 export function localDecide(req: DecideRequest): DecideResponse {
   const here = canonicalUrl(req.page.url);
-  const doneHere = new Set(req.history.filter((h) => h.url && canonicalUrl(h.url) === here).map((h) => target(h, "click")).filter(Boolean));
+  const historyHere = req.history.filter((h) => h.url && canonicalUrl(h.url) === here && target(h, "click"));
+  const doneHere = new Set(historyHere.map((h) => target(h, "click")));
+  const doneLabels = new Set(historyHere.map(quotedLabel).filter(Boolean).map(controlKey));
   const visited = new Set(req.history.filter((h) => h.url).map((h) => canonicalUrl(h.url!)));
   for (const h of req.history) {
     const u = target(h, "navigate");
@@ -85,7 +105,7 @@ export function localDecide(req: DecideRequest): DecideResponse {
   }
   visited.add(here);
   if (req.budget.secondsLeft <= 2) return { action: { kind: "done" }, reason: "time budget used" };
-  const safe = req.page.controls.filter((c) => !c.risky && !doneHere.has(c.id));
+  const safe = req.page.controls.filter((c) => !c.risky && !doneHere.has(c.id) && !(c.text && doneLabels.has(controlKey(c.text))));
   const nonLink = safe.find((c) => !c.href && c.role !== "textbox" && c.role !== "combobox" && c.tag !== "input" && c.tag !== "select" && c.tag !== "textarea");
   if (nonLink) return { action: { kind: "click", target: nonLink.id }, reason: `press the unexplored control "${nonLink.text}"` };
   const link = safe.find((c) => c.href && inScope(c.href, req.scope) && !visited.has(canonicalUrl(c.href)));

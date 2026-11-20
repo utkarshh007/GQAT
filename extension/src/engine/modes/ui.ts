@@ -60,6 +60,9 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     if (e.closest('[aria-expanded="false"], details:not([open]) > summary')) return false;
     const cs = getComputedStyle(e);
     if (cs.overflowX !== "hidden" && cs.overflow !== "hidden" && cs.textOverflow !== "ellipsis") return false;
+    // Shortened on purpose with a visible "…" (text-overflow: ellipsis, line-clamp) is a design choice: the reader
+    // sees that there is more. Only text that just stops, with no sign of it, is cut off.
+    if (cs.textOverflow === "ellipsis" || (cs.getPropertyValue("-webkit-line-clamp") || "none") !== "none") return false;
     const he = e as HTMLElement;
     return he.scrollWidth > he.clientWidth + 2 && he.children.length === 0;
   });
@@ -84,20 +87,55 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     });
     if (small.length) out.push({ kind: "small-tap-target", severity: "minor", title: "Tap targets smaller than 24×24 px on phones", detail: `${small.length} control(s) are too small to tap reliably (WCAG 2.2 target size).`, examples: small.slice(0, 4).map((e) => `${desc(e)} ${Math.round(e.getBoundingClientRect().width)}×${Math.round(e.getBoundingClientRect().height)}`) });
   }
-  // Overlapping controls.
-  const boxes = interactive.slice(0, 120).map((e) => ({ e, r: e.getBoundingClientRect() }));
+  // Overlapping controls. Only what the user can see counts: a control's box is cut by every ancestor that clips
+  // (a sidebar's scroll area hides the items scrolled out of it), and floating controls (fixed or sticky, like a chat
+  // or "back to top" button) sit over the content by design. Where the overlap is on screen, the browser must also
+  // draw one of the two on top there; if something else is drawn there, neither is visible at that spot.
+  type Box = { l: number; t: number; r: number; b: number };
+  const shown = (e: Element): Box | null => {
+    const o = e.getBoundingClientRect();
+    const box = { l: o.left, t: o.top, r: o.right, b: o.bottom };
+    for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const pr = p.getBoundingClientRect();
+        box.l = Math.max(box.l, pr.left);
+        box.t = Math.max(box.t, pr.top);
+        box.r = Math.min(box.r, pr.right);
+        box.b = Math.min(box.b, pr.bottom);
+      }
+      if (cs.position === "fixed") break;
+    }
+    return box.r - box.l >= 1 && box.b - box.t >= 1 ? box : null;
+  };
+  const floating = (e: Element) => {
+    for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) {
+      const pos = getComputedStyle(p).position;
+      if (pos === "fixed" || pos === "sticky") return true;
+    }
+    return false;
+  };
+  const boxes = interactive
+    .slice(0, 120)
+    .filter((e) => !floating(e))
+    .map((e) => ({ e, r: shown(e) }))
+    .filter((x): x is { e: Element; r: Box } => !!x.r);
   const overlaps: string[] = [];
   for (let i = 0; i < boxes.length && overlaps.length < 3; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i]!, b = boxes[j]!;
       if (a.e.contains(b.e) || b.e.contains(a.e)) continue;
-      const x = Math.max(0, Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left));
-      const y = Math.max(0, Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top));
-      const area = Math.min(a.r.width * a.r.height, b.r.width * b.r.height);
-      if (area > 0 && (x * y) / area > 0.3) {
-        overlaps.push(`${desc(a.e)} overlaps ${desc(b.e)}`);
-        break;
+      const l = Math.max(a.r.l, b.r.l), t = Math.max(a.r.t, b.r.t), r = Math.min(a.r.r, b.r.r), btm = Math.min(a.r.b, b.r.b);
+      const x = Math.max(0, r - l), y = Math.max(0, btm - t);
+      const area = Math.min((a.r.r - a.r.l) * (a.r.b - a.r.t), (b.r.r - b.r.l) * (b.r.b - b.r.t));
+      if (!(area > 0 && (x * y) / area > 0.3)) continue;
+      const cx = (l + r) / 2, cy = (t + btm) / 2;
+      if (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight) {
+        const top = document.elementFromPoint(cx, cy);
+        if (!top || !(a.e.contains(top) || b.e.contains(top))) continue;
       }
+      overlaps.push(`${desc(a.e)} overlaps ${desc(b.e)}`);
+      break;
     }
   }
   if (overlaps.length) out.push({ kind: "overlap", severity: "minor", title: `Controls overlap at ${size} size`, detail: "Some controls sit on top of each other, so one hides or steals clicks from the other.", examples: overlaps });
@@ -170,7 +208,17 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
 }
 
 export async function runUi(s: Session, deadline: number): Promise<void> {
-  const pages = (await knownPages(s, 10, deadline)).slice(0, 25);
+  // One page per path: "/dashboard?tour=1" lays out like "/dashboard", and the URLs the spider built with test input
+  // are not pages of the site.
+  const paths = new Set<string>();
+  const pages = (await knownPages(s, 10, deadline))
+    .filter((p) => {
+      const key = new URL(p).origin + new URL(p).pathname;
+      if (paths.has(key) || s.isCrafted(p)) return false;
+      paths.add(key);
+      return true;
+    })
+    .slice(0, 25);
   const perPage = Math.max(4000, (deadline - Date.now()) / Math.max(1, pages.length));
   for (const page of pages) {
     if (Date.now() > deadline - 2000) break;

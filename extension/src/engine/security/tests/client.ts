@@ -360,13 +360,15 @@ const webStorageSensitive: SecTest = {
             if (!v || v.length < 4) return null;
             if (credential.test(key) || /^eyJ[\w-]+\.eyJ[\w-]+\./.test(v)) return null;
             if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return "an email address";
+            const n = Number(v);
+            const stamp = (/^\d{10}$/.test(v) && n > 9.4e8 && n < 4.1e9) || (/^\d{13}$/.test(v) && n > 9.4e11 && n < 4.1e12);
+            if ((/^\d+(\.\d+)?$/.test(v) && (/time|date|stamp|ts$|_at$|[a-z]At$|seen|expir|updated|created|last|since|until|ttl|age$/i.test(key) || stamp)) || /^\d{4}-\d{2}-\d{2}([T ]|$)/.test(v)) return null;
             const digits = v.replace(/[\s-]/g, "");
             if (/^\d{13,19}$/.test(digits) && luhn(digits)) return "a payment-card-like number";
             const dc = v.replace(/\D/g, "").length;
-            if (/^[+(]?\d[\d\s().-]{7,15}$/.test(v) && dc >= 8 && dc <= 15) return "a phone number";
+            if (/^[+(]?\d[\d\s().-]{7,15}$/.test(v) && dc >= 8 && dc <= 15 && (/phone|mobile|\btel\b|telephone|msisdn|whatsapp/i.test(key) || /[+()\s.-]/.test(v))) return "a phone number";
             if (/\b\d{1,5}\s+\w+(\s+\w+)*\s+(street|st|road|rd|avenue|ave|lane|ln|boulevard|blvd|drive|dr|court|ct|way|close|crescent)\b/i.test(v)) return "a postal address";
-            if (/^[A-Z][a-z]+(\s+[A-Z][a-z'.-]+)+$/.test(v) && v.length <= 60) return "a person's full name";
-            if (v.length >= 24 && /^[A-Za-z0-9+/_=-]+$/.test(v)) return "a long opaque value (possible identifier)";
+            if (/name|owner|customer|person|author|member|contact|user/i.test(key) && /^[A-Z][a-z]+(\s+[A-Z][a-z'.-]+)+$/.test(v) && v.length <= 60) return "a person's full name";
             return null;
           };
           const out: { store: string; key: string; kind: string }[] = [];

@@ -10,7 +10,7 @@ import { knownPages } from "./common.ts";
 
 const MAX_ENDPOINTS = 30;
 
-type ReplayResult = { status: number; body: string; error?: string; redirected?: boolean };
+type ReplayResult = { status: number; body: string; error?: string; redirected?: boolean; contentType?: string };
 
 export async function runApi(s: Session, deadline: number): Promise<void> {
   if (s.endpoints.size === 0) {
@@ -63,12 +63,33 @@ async function replay(s: Session, v: Replay): Promise<ReplayResult> {
   };
   try {
     return await s.evaluate<ReplayResult>(
-      `(async () => { try { const r = await fetch(${JSON.stringify(v.url)}, ${JSON.stringify(init)}); const t = await r.text(); return { status: r.status, body: t.slice(0, 20000), redirected: r.redirected }; } catch (e) { return { status: 0, body: '', error: String(e && e.message || e) }; } })()`,
+      `(async () => { try { const r = await fetch(${JSON.stringify(v.url)}, ${JSON.stringify(init)}); const t = await r.text(); return { status: r.status, body: t.slice(0, 20000), redirected: r.redirected, contentType: r.headers.get('content-type') || '' }; } catch (e) { return { status: 0, body: '', error: String(e && e.message || e) }; } })()`,
       15000,
     );
   } catch (e) {
     return { status: 0, body: "", error: (e as Error).message };
   }
+}
+
+/**
+ * Whether an answer given without credentials hands out data: a JSON body with content. A page, a React Server
+ * Components payload (`?_rsc=`, text/x-component: the page's code, public by design; its data comes from APIs that
+ * check the sign-in) or an error object is not data.
+ */
+export function servesData(url: string, body: string, contentType = ""): boolean {
+  if (/[?&]_rsc=/.test(url) || /text\/x-component|text\/html|javascript|text\/css|^image\//i.test(contentType)) return false;
+  const b = body.trim();
+  if (!b || b.startsWith("<")) return false;
+  let j: unknown;
+  try {
+    j = JSON.parse(b);
+  } catch {
+    return false;
+  }
+  if (Array.isArray(j)) return j.length > 0;
+  if (!j || typeof j !== "object") return false;
+  const keys = Object.keys(j);
+  return keys.length > 0 && !keys.every((k) => /^(error|errors|message|msg|status|statusCode|code|detail|success|ok|timestamp|path|requestId)$/i.test(k));
 }
 
 /** True when a response is a sign-in page (it has a password field), not data. */
@@ -111,7 +132,7 @@ function judgeReplay(s: Session, key: string, v: Replay, r: ReplayResult): void 
     });
   }
   // A redirect (usually to sign-in) or a sign-in page means the endpoint did ask for credentials.
-  if (v.credentials === "omit" && r.status >= 200 && r.status < 300 && !r.redirected && !looksLikeSignIn(r.body) && /\/(account|profile|me|user|users|admin|settings|orders|billing)(\/|$|\?)/i.test(v.url)) {
+  if (v.credentials === "omit" && r.status >= 200 && r.status < 300 && !r.redirected && !looksLikeSignIn(r.body) && servesData(v.url, r.body, r.contentType) && /\/(account|profile|me|user|users|admin|settings|orders|billing)(\/|$|\?)/i.test(v.url)) {
     s.addFinding({
       severity: "info",
       kind: "api-no-auth",

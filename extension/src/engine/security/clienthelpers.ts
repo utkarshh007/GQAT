@@ -110,11 +110,25 @@ export function classifySensitiveValue(key: string, value: string): string | nul
   if (!v || v.length < 4) return null;
   if (CREDENTIAL_KEY.test(key) || JWT_VALUE.test(v)) return null; // credentials: handled by token-in-storage
   if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return "an email address";
+  // Times and dates are digits too ("lastSeen": 1763475000000, "2026-11-18"): they are not cards or phone numbers.
+  if ((/^\d+(\.\d+)?$/.test(v) && (TIME_KEY.test(key) || looksLikeTimestamp(v))) || /^\d{4}-\d{2}-\d{2}([T ]|$)/.test(v)) return null;
   const digits = v.replace(/[\s-]/g, "");
   if (/^\d{13,19}$/.test(digits) && luhnOk(digits)) return "a payment-card-like number";
-  if (/^[+(]?\d[\d\s().-]{7,15}$/.test(v) && (v.replace(/\D/g, "").length >= 8 && v.replace(/\D/g, "").length <= 15)) return "a phone number";
+  // A bare number is a phone number only when the key says so; written numbers carry a + or separators.
+  const dc = v.replace(/\D/g, "").length;
+  if (/^[+(]?\d[\d\s().-]{7,15}$/.test(v) && dc >= 8 && dc <= 15 && (PHONE_KEY.test(key) || /[+()\s.-]/.test(v))) return "a phone number";
   if (/\b\d{1,5}\s+\w+(\s+\w+)*\s+(street|st|road|rd|avenue|ave|lane|ln|boulevard|blvd|drive|dr|court|ct|way|close|crescent)\b/i.test(v)) return "a postal address";
-  if (/^[A-Z][a-z]+(\s+[A-Z][a-z'.-]+)+$/.test(v) && v.length <= 60) return "a person's full name";
-  if (v.length >= 24 && /^[A-Za-z0-9+/_=-]+$/.test(v)) return "a long opaque value (possible identifier)";
+  // Capitalised words are as often a UI label ("Threat Intelligence") as a name: only under a name-like key.
+  if (NAME_KEY.test(key) && /^[A-Z][a-z]+(\s+[A-Z][a-z'.-]+)+$/.test(v) && v.length <= 60) return "a person's full name";
   return null;
+}
+
+const TIME_KEY = /time|date|stamp|ts$|_at$|[a-z]At$|seen|expir|updated|created|last|since|until|ttl|age$/i;
+const PHONE_KEY = /phone|mobile|\btel\b|telephone|msisdn|whatsapp/i;
+const NAME_KEY = /name|owner|customer|person|author|member|contact|user/i;
+
+/** A Unix time in seconds or milliseconds between 2000 and 2100. */
+export function looksLikeTimestamp(v: string): boolean {
+  const n = Number(v);
+  return (/^\d{10}$/.test(v) && n > 9.4e8 && n < 4.1e9) || (/^\d{13}$/.test(v) && n > 9.4e11 && n < 4.1e12);
 }

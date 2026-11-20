@@ -199,3 +199,16 @@ export function groupIssues(pages: { url: string; issues: HeaderIssue[] }[]): { 
 export function isLocalHost(host: string): boolean {
   return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|::1)$/i.test(host) || /\.localhost$/i.test(host);
 }
+
+/** True for a host only reachable inside a network (private addresses, intranet names): not a public website, so
+ * search engines, sitemaps and public policy pages do not apply to it the same way. */
+export function isPrivateHost(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  if (isLocalHost(host) || /\.(local|internal|intranet|corp|lan|home|test)$/.test(h) || !h.includes(".")) return true;
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]);
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h);
+}

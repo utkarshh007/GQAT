@@ -774,6 +774,13 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "Open the address directly and check the server and network logs; fix the route, server error or timeout. Make sure links point to existing routes.",
     [mdn("Web/HTTP/Status"), google("crawling-indexing/http-network-errors")],
   ),
+  "site-unreachable": k(
+    "stability",
+    "For a while the whole site did not answer: the connection to the server timed out or was refused, for every page alike. This is one event, so the pages requested meanwhile are not reported one by one.",
+    "While the server does not answer nobody can use the site. If the scan's own requests caused it, a small burst of traffic is enough to take the site down. If a firewall or rate limiter blocked the scanner, the results after that point are incomplete.",
+    "Check the server's health and logs for the time of the outage (crash, memory, restarts). If a firewall or rate limiter blocked the scan, allow-list the scanning computer for the test. If the server could not cope with the requests, add capacity or limit request bursts gracefully (HTTP 429) instead of dropping connections.",
+    [mdn("Web/HTTP/Status/429"), google("crawling-indexing/http-network-errors")],
+  ),
   "slow-page": k(
     "stability",
     "The page took a long time to load or respond (more than a few seconds).",

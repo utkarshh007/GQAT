@@ -17,6 +17,7 @@ import { runApi } from "./modes/api.ts";
 import { runMonkey } from "./modes/monkey.ts";
 import { runAudit } from "./modes/audit.ts";
 import { runSecurity } from "./modes/security.ts";
+import { login } from "./login.ts";
 import { buildChecks, enrichFinding } from "./knowledge.ts";
 import { compressible, lowerHeaders, type HeaderMap } from "./headers.ts";
 import { hashParamNames, Pacer, redactText } from "./probes.ts";
@@ -47,6 +48,8 @@ export type CaptureWindow = {
   blocked: string[];
   /** Every request URL started while the window was open. */
   urls: string[];
+  /** HTTP statuses of the writes (POST, PUT, PATCH, DELETE) answered while the window was open. */
+  writes: number[];
 };
 
 /** The main document of a page as the server sent it: status, headers (lower-case names) and TLS details. */
@@ -83,6 +86,11 @@ const REPLAY_HEADER = "X-Netras-Replay";
 /** Console messages that report the site's own security policy doing its job, not a defect. */
 /** Network errors from the scanning computer itself: sleep/suspend, no connection, a network change. */
 const OWN_NETWORK_DOWN = /ERR_NETWORK_IO_SUSPENDED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_ACCESS_DENIED/;
+/** The site's server could not be reached at all (down, overloaded, or a firewall dropping the scanner): one event
+ * for the whole site, not a defect of each page that happened to be requested meanwhile. */
+const SITE_UNREACHABLE = /ERR_CONNECTION_(TIMED_OUT|REFUSED|RESET|CLOSED|FAILED)|ERR_ADDRESS_UNREACHABLE|ERR_NAME_NOT_RESOLVED|ERR_TIMED_OUT|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/;
+/** How long the run waits for an unreachable site to come back before it ends with the results so far. */
+const SITE_WAIT_MS = 90_000;
 /** Test markers the spider puts in URLs it builds (probe payloads, lab paths). */
 const CRAFTED_MARK = /nsp-[a-z0-9]{4,}|data-nsp|netras-nope|\/wstg\//i;
 const BY_DESIGN_CONSOLE = /document.s frame is sandboxed and the .allow-scripts. permission is not set/i;
@@ -120,6 +128,15 @@ export class Session {
   lastInScopeUrl = "";
   /** While true, the safety net lets the page's own writes through (logging in with a configured test account). */
   allowWrites = false;
+  /** Fields that did not end up holding what was typed (no focus, or the page changed the value). A form attempt with
+   * a failed field is not judged: its outcome says nothing about the form. */
+  typeFailures = 0;
+  /** The test account the run is signed in as (role), or null. */
+  signedInAs: string | null = null;
+  /** Path of the page the password was typed into: landing there again means the session ended. */
+  loginPath: string | null = null;
+  private signingIn = false;
+  private relogins = 0;
   /** Discovered in-scope pages not yet visited, with how to reach them. */
   readonly queue: { url: string; from?: { page: string; text: string } }[] = [];
   readonly seenUrls = new Set<string>();
@@ -252,6 +269,14 @@ export class Session {
       else await this.arrive();
       this.lastInScopeUrl = start;
       this.seenUrls.add(canonicalUrl(start));
+      // With a test account every mode tests the signed-in application, not just its login page.
+      const acct = this.cfg.accounts[0];
+      if (acct) {
+        this.signingIn = true;
+        const ok = await login(this, acct).finally(() => (this.signingIn = false));
+        if (ok) await this.navigate(start);
+        else this.say("Continuing without signing in: only pages visible to visitors are tested.");
+      }
       for (let i = 0; i < this.cfg.modes.length; i++) {
         this.check();
         const mode = this.cfg.modes[i]!;
@@ -263,7 +288,7 @@ export class Session {
           continue;
         }
         this.currentMode = mode;
-        this.trailPrefix = [];
+        this.trailPrefix = this.signInSteps();
         for (const c of MODE_CHECKS[mode] ?? []) this.checksRun.add(c);
         this.say(`Mode ${mode} started (${Math.round((deadline - Date.now()) / 1000)} s).`);
         this.update(true);
@@ -298,6 +323,7 @@ export class Session {
 
   private async finish(): Promise<RunRecord> {
     this.state = "stopping";
+    this.reportOutages();
     this.unsub();
     // Let in-flight evidence screenshots finish before the CDP session goes away, so late findings keep their shot.
     if (this.pendingShots.size) await withTimeout(Promise.allSettled([...this.pendingShots]), 45000, "screenshots").catch(() => {});
@@ -648,6 +674,7 @@ export class Session {
     if (info?.replay) return;
     for (const w of this.windows) {
       w.statuses.push(status);
+      if (info && !/^(GET|HEAD|OPTIONS)$/.test(info.method)) w.writes.push(status);
       if (p.type === "Document" && p.frameId === this.mainFrameId) w.documentStatus = status;
     }
     if (status < 400) return;
@@ -692,6 +719,66 @@ export class Session {
     return true;
   }
 
+  /** Times the site could not be reached, for the one finding that describes them (written when the run ends). */
+  private outages: { error: string; url: string; from: number; to?: number; failed: number }[] = [];
+
+  /** True while the site is unreachable (an outage that has not ended). */
+  get unreachable(): boolean {
+    const o = this.outages[this.outages.length - 1];
+    return !!o && o.to === undefined;
+  }
+
+  private noteUnreachable(errorText: string, url: string): void {
+    const o = this.outages[this.outages.length - 1];
+    if (o && o.to === undefined) {
+      o.failed++;
+      return;
+    }
+    this.outages.push({ error: errorText, url, from: Date.now(), failed: 1 });
+    this.say(`The site stopped answering (${errorText} on ${shortUrl(url)}). Requests that fail meanwhile are one event, not a defect per page.`);
+  }
+
+  /**
+   * Waits for the site to answer again, trying `url` with growing pauses. Returns true when it is back; after
+   * SITE_WAIT_MS without an answer the run ends with the results so far (testing a site that is down finds nothing).
+   */
+  private async waitForSite(url: string): Promise<boolean> {
+    const o = this.outages[this.outages.length - 1];
+    if (!o || o.to !== undefined) return true;
+    const giveUp = o.from + SITE_WAIT_MS;
+    for (let pause = 5000; Date.now() < giveUp; pause = Math.min(pause * 2, 20000)) {
+      await this.sleep(Math.min(pause, Math.max(0, giveUp - Date.now())));
+      this.check();
+      const r = await this.send<{ errorText?: string }>("Page.navigate", { url }).catch((e) => ({ errorText: String((e as Error).message) }));
+      if (!r.errorText || !SITE_UNREACHABLE.test(r.errorText)) {
+        o.to = Date.now();
+        this.say(`The site answers again after ${Math.round((o.to - o.from) / 1000)} s; the scan carries on.`);
+        return true;
+      }
+    }
+    this.say(`The site has not answered for ${Math.round(SITE_WAIT_MS / 1000)} s; ending the scan with the results so far.`);
+    this.stop("error");
+    return false;
+  }
+
+  /** One finding for all the times the site could not be reached. */
+  private reportOutages(): void {
+    if (!this.outages.length) return;
+    const first = this.outages[0]!;
+    const total = this.outages.reduce((n, o) => n + ((o.to ?? Date.now()) - o.from), 0);
+    const failed = this.outages.reduce((n, o) => n + o.failed, 0);
+    const ended = this.outages.every((o) => o.to !== undefined);
+    this.addFinding({
+      severity: "info",
+      kind: "site-unreachable",
+      title: `The site stopped answering during the scan (${first.error.replace(/^net::/, "")})`,
+      detail: `${this.outages.length === 1 ? "Once" : `${this.outages.length} times`}, for ${Math.round(total / 1000)} s in all, ${new URL(first.url).host} did not answer at all (${first.error}); ${failed} request(s) failed meanwhile and are not listed one by one. ${ended ? "It came back each time." : "It had not come back when the scan ended, so the remaining checks did not run."} Usual causes: the server went down or was overloaded, or a firewall or rate limiter blocked the scanning computer. If the scan itself caused it, the server may need protection against bursts of requests.`,
+      url: first.url,
+      screenshot: false,
+      expectation: `Observe that ${shortUrl(first.url)} does not answer (${first.error}).`,
+    });
+  }
+
   private onLoadingFailed(p: any): void {
     const info = this.requestInfo.get(p.requestId);
     if (!info || info.replay || p.canceled || p.blockedReason) return;
@@ -699,6 +786,10 @@ export class Session {
     if (this.offline(p.errorText)) return;
     for (const w of this.windows) w.failures.push(`${info.method} ${info.url}: ${p.errorText}`);
     if (!inScope(info.url, this.cfg.scope)) return;
+    if (SITE_UNREACHABLE.test(p.errorText)) {
+      this.noteUnreachable(p.errorText, info.url);
+      return;
+    }
     this.addFinding({ mode: this.currentMode, severity: "major", kind: "request-failed", title: `Request failed: ${info.method} ${shortUrl(info.url)} (${p.errorText})`, detail: `The ${info.type} request ${info.method} ${info.url} failed at the network level: ${p.errorText}.`, screenshot: false, expectation: "Observe the failed request in DevTools > Network." });
   }
 
@@ -731,7 +822,7 @@ export class Session {
   // ---------- capture, settle, findings ----------
 
   async capture<T>(fn: () => Promise<T>): Promise<{ result: T; w: CaptureWindow }> {
-    const w: CaptureWindow = { exceptions: [], statuses: [], requests: 0, failures: [], dialogs: [], navigated: false, popups: [], blocked: [], urls: [] };
+    const w: CaptureWindow = { exceptions: [], statuses: [], requests: 0, failures: [], dialogs: [], navigated: false, popups: [], blocked: [], urls: [], writes: [] };
     this.windows.add(w);
     try {
       const result = await fn();
@@ -894,11 +985,15 @@ export class Session {
     const isNew = !this.pages.has(url);
     this.pages.add(url);
     this.seenUrls.add(url);
-    if (!this.timedPages.has(url)) {
-      this.timedPages.add(url);
+    // Load time is measured once per path, on pages the site links to (not on URLs the spider built with test input).
+    const timingKey = new URL(url).origin + new URL(url).pathname;
+    if (!this.timedPages.has(timingKey) && !this.isCrafted(this.currentUrl)) {
+      this.timedPages.add(timingKey);
       try {
+        // Only a finished load of this very document counts. In a single-page app the navigation entry belongs to the
+        // first page the tab loaded, and "now" would measure how long the spider has been in the app.
         const t = await this.evaluate<{ load: number; ttfb: number } | null>(
-          "(() => { const n = performance.getEntriesByType('navigation')[0]; if (!n) return null; const end = n.loadEventEnd || n.domContentLoadedEventEnd || performance.now(); return { load: Math.round(end - n.startTime), ttfb: Math.round(n.responseStart - n.requestStart) }; })()",
+          `(() => { const n = performance.getEntriesByType('navigation')[0]; if (!n || !n.loadEventEnd) return null; const a = new URL(n.name), b = new URL(location.href); if (a.origin + a.pathname !== b.origin + b.pathname) return null; return { load: Math.round(n.loadEventEnd - n.startTime), ttfb: Math.round(n.responseStart - n.requestStart) }; })()`,
         );
         if (t && t.load > 3000) {
           this.addFinding({
@@ -966,6 +1061,12 @@ export class Session {
     const r = await this.send<{ errorText?: string; loaderId?: string }>("Page.navigate", { url });
     this.noteAction({ kind: "navigate", url }, r.errorText ?? "ok");
     if (r.errorText) {
+      if (SITE_UNREACHABLE.test(r.errorText) && inScope(url, this.cfg.scope)) {
+        // The whole site is unreachable: wait for it instead of failing page after page; carry on when it is back.
+        this.noteUnreachable(r.errorText, url);
+        if (await this.waitForSite(url)) return this.navigate(url, steps);
+        return false;
+      }
       if (!/ERR_BLOCKED_BY_CLIENT|ERR_ABORTED/.test(r.errorText) && !this.offline(r.errorText) && inScope(url, this.cfg.scope)) {
         this.addFinding({ severity: "major", kind: "navigation-failed", title: `Page ${shortUrl(url)} could not be loaded (${r.errorText})`, detail: `Navigating to ${url} failed: ${r.errorText}.`, url, expectation: `Observe the browser error ${r.errorText}.` });
       }
@@ -982,8 +1083,37 @@ export class Session {
     // After a redirect the page is somewhere else: record where the browser really is.
     const real = await this.evaluate<string>("location.href", 3000).catch(() => "");
     this.currentUrl = /^https?:/.test(real) ? real : url;
+    if (await this.reauth(url)) return this.navigate(url, steps);
     await this.arrive();
     return true;
+  }
+
+  /** The reproduction steps that sign in first, while the run is signed in. */
+  signInSteps(): string[] {
+    const acct = this.signedInAs ? this.cfg.accounts.find((a) => a.role === this.signedInAs) : undefined;
+    return acct ? [`Sign in as the "${acct.role}" test account (${acct.username})`] : [];
+  }
+
+  /**
+   * The session ended (expired, or something the spider pressed signed it out): opening `url` landed on the login
+   * page. Signs in again, at most three times per run, and returns true so the caller opens `url` once more.
+   */
+  private async reauth(url: string): Promise<boolean> {
+    if (!this.signedInAs || !this.loginPath || this.signingIn || this.relogins >= 3) return false;
+    if (new URL(this.currentUrl).pathname !== this.loginPath || new URL(url).pathname === this.loginPath) return false;
+    const pw = await this.evaluate<boolean>("!!Array.from(document.querySelectorAll('input[type=password]')).find((e) => e.getBoundingClientRect().width > 0)", 3000).catch(() => false);
+    if (!pw) return false;
+    const acct = this.cfg.accounts.find((a) => a.role === this.signedInAs);
+    if (!acct) return false;
+    this.relogins++;
+    this.say(`Opening ${shortUrl(url)} showed the login page: the session ended. Signing in again as "${acct.role}".`);
+    this.signedInAs = null;
+    this.signingIn = true;
+    try {
+      return await login(this, acct);
+    } finally {
+      this.signingIn = false;
+    }
   }
 
   async reload(): Promise<void> {
@@ -1064,16 +1194,23 @@ export class Session {
     return true;
   }
 
-  /** Clears a field and types text into it with Input.insertText (date-like inputs get their value set directly). */
+  /**
+   * Clears a field and types text into it with Input.insertText (date-like inputs get their value set directly).
+   * A disabled or read-only field is left alone (returns false; not a failure). Keystrokes only go out when the field
+   * really has focus: otherwise they would land in whichever field had it before and corrupt the form. The value is
+   * read back afterwards; a field that does not hold what was typed counts in `typeFailures`.
+   */
   async type(c: { id: string; type: string; label: string; tag?: string }, text: string, stepText?: string): Promise<boolean> {
     this.check();
     if (c.type === "password" && !this.allowWrites) return false;
     const mode = await this.evaluate<string | null>(`(() => {
       const el = document.querySelector('[data-netras-id="${c.id}"]');
-      if (!el) return null;
+      if (!el) return 'gone';
+      if (el.matches(':disabled') || el.readOnly || el.closest('[inert], [aria-disabled="true"]')) return 'locked';
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
       el.focus();
       const direct = /^(date|datetime-local|month|week|time|color|range|select-one|select-multiple)$/.test(el.type || '');
+      if (!direct && document.activeElement !== el && !(el.isContentEditable && el.contains(document.activeElement))) return 'unfocused';
       if ('value' in el) {
         const proto = Object.getPrototypeOf(el);
         const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
@@ -1081,15 +1218,30 @@ export class Session {
         el.dispatchEvent(new Event('input', { bubbles: true }));
       } else if (el.isContentEditable) el.textContent = '';
       return direct ? 'direct' : 'type';
-    })()`);
-    if (!mode) return false;
+    })()`).catch(() => "gone");
+    if (mode === "locked") return false;
+    if (mode !== "direct" && mode !== "type") {
+      this.typeFailures++;
+      return false;
+    }
     const shown = text.length > 60 ? `a ${text.length}-character text ("${text.slice(0, 30)}…")` : `"${text}"`;
     this.step(stepText ?? `Type ${shown} into the ${fieldName(c)}`);
-    if (mode === "direct") {
-      await this.evaluate(`(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set; set ? set.call(el, ${JSON.stringify(text)}) : (el.value = ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    } else if (text) {
-      await this.send("Input.insertText", { text });
+    const setValue = `(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (!el) return; const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set; set ? set.call(el, ${JSON.stringify(text)}) : (el.value = ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+    if (mode === "direct") await this.evaluate(setValue);
+    else if (text) await this.send("Input.insertText", { text });
+    // Read the value back: a field that formats, limits or resets its input may not hold what was typed. A shorter value
+    // is fine when the field has a maxlength (that is the field doing its job).
+    const held = `(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (!el) return null; const v = 'value' in el ? String(el.value) : el.textContent || ''; return { v, max: el.maxLength > 0 ? el.maxLength : -1 }; })()`;
+    const digits = (x: string) => x.replace(/\D/g, "");
+    // Masked phone/number fields reformat what is typed; their digits must still match.
+    const fits = (r: { v: string; max: number }) => r.v === text || (r.max > 0 && r.v === text.slice(0, r.max)) || (/^(tel|number)$/.test(c.type) && digits(r.v) === digits(text));
+    let got = await this.evaluate<{ v: string; max: number } | null>(held).catch(() => null);
+    if (got && !fits(got) && mode === "type") {
+      // Controlled inputs sometimes drop the keystrokes on their first render: set the value the way frameworks see it.
+      await this.evaluate(setValue).catch(() => {});
+      got = await this.evaluate<{ v: string; max: number } | null>(held).catch(() => null);
     }
+    if (got && !fits(got)) this.typeFailures++;
     // Leave the field the way a user would, so change/blur validation runs.
     await this.evaluate(`(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (el) { el.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     this.noteAction({ kind: "type", target: c.id, text: "" }, "ok", c.label);
@@ -1259,7 +1411,8 @@ export class Session {
     this.crafted.add(canonicalUrl(url));
   }
 
-  private isCrafted(url: string): boolean {
+  /** A URL the spider built with test input (a probe marker or payload), not a page of the site. */
+  isCrafted(url: string): boolean {
     if (this.crafted.has(canonicalUrl(url))) return true;
     try {
       return CRAFTED_MARK.test(decodeURIComponent(url));
