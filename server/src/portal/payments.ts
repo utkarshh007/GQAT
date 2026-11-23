@@ -96,6 +96,8 @@ export class DevProvider implements PaymentProvider {
 export function createPaymentProvider(c: PaymentConfig): PaymentProvider | null {
   if (c.provider === "razorpay") {
     if (!c.razorpayKeyId || !c.razorpayKeySecret) throw new Error("PAYMENT_PROVIDER=razorpay needs RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET");
+    // Live keys charge real money: only a production server may use them (test keys are rzp_test_…).
+    if (/^rzp_live_/.test(c.razorpayKeyId) && !c.production) throw new Error("live Razorpay keys (rzp_live_…) need NODE_ENV=production; use Test Mode keys (rzp_test_…) for development");
     return new RazorpayProvider(c.razorpayKeyId, c.razorpayKeySecret, c.razorpayWebhookSecret);
   }
   if (c.provider === "dev") {

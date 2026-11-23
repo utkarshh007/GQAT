@@ -97,7 +97,11 @@ async function main() {
   // Razorpay Checkout.
   const err = h("p", { class: "error", role: "alert" });
   const pay = h("button", { class: "btn btn-primary", style: "width:100%" }, `Pay ${money(s.amount, s.currency)}`);
-  show(h("h2", {}, "Complete your purchase"), summary(s), err, pay, h("p", { class: "small muted", style: "margin-top:10px" }, "Payments are processed by Razorpay. SpiderNetra never sees your card or bank details."));
+  // Razorpay test keys (rzp_test_…) never charge money: say so, with the sandbox's test card.
+  const sandbox = /^rzp_test_/.test(s.keyId ?? "")
+    ? h("div", { class: "banner warn" }, "Test mode (Razorpay sandbox): no real money is charged. Pay with a test card such as 4111 1111 1111 1111, any future expiry date and any CVV, or the test UPI ID success@razorpay.")
+    : null;
+  show(h("h2", {}, "Complete your purchase"), summary(s), ...(sandbox ? [sandbox] : []), err, pay, h("p", { class: "small muted", style: "margin-top:10px" }, "Payments are processed by Razorpay. SpiderNetra never sees your card or bank details."));
   try {
     await loadScript("https://checkout.razorpay.com/v1/checkout.js");
   } catch (e) {
