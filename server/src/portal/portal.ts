@@ -867,15 +867,16 @@ export class Portal {
    * Self-service sign-up: the user, a personal workspace on the Free plan and a default project, created together or
    * not at all. Emails are normalized and unique, so an address can only ever get one account (and one free scan).
    */
-  register(input: { name: string; email: string; password: string; source: "extension" | "portal" }): User {
+  register(input: { name: string; email: string; password: string; company?: string; source: "extension" | "portal" }): User {
     const free = this.one("SELECT * FROM plans WHERE is_free = 1 AND active = 1 AND quota_mode = 'term' ORDER BY sort LIMIT 1");
     if (!free) throw new PortalError(503, "signup_unavailable", "sign-up is not available right now");
     return this.tx(() => {
       const user = this.createUser({ email: input.email, name: input.name, password: input.password });
-      this.run("UPDATE users SET signup_source = ? WHERE id = ?", input.source, user.id);
+      const company = input.company?.trim().slice(0, 120) || null;
+      this.run("UPDATE users SET signup_source = ?, company = ? WHERE id = ?", input.source, company, user.id);
       const orgId = newId("org");
       const at = this.iso();
-      this.run("INSERT INTO organizations (id, name, created_at, created_by, personal_owner_id) VALUES (?, ?, ?, ?, ?)", orgId, `${user.name}'s workspace`.slice(0, 120), at, user.id, user.id);
+      this.run("INSERT INTO organizations (id, name, created_at, created_by, personal_owner_id) VALUES (?, ?, ?, ?, ?)", orgId, (company ?? `${user.name}'s workspace`).slice(0, 120), at, user.id, user.id);
       this.run("INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)", orgId, user.id, at);
       const snap = this.toPlan(free);
       this.run("INSERT INTO subscriptions (org_id, plan_id, status, period_start, period_end, grace_days, billing, credits_total, plan_snapshot, created_at, updated_at, term_id) VALUES (?, ?, 'active', ?, ?, 0, 'free', ?, ?, ?, ?, ?)", orgId, free.id, at, this.iso(snap.validityDays * DAY), snap.scanQuota, JSON.stringify(snap), at, at, newId("term"));
@@ -1253,7 +1254,7 @@ export class Portal {
     const ws = this.workspaces(userId);
     const main = ws[0];
     return {
-      user: { id: u.id, email: u.email, name: u.name, platformRole: u.platform_role, status: u.status, createdAt: u.created_at, lastLoginAt: u.last_login_at, signupSource: u.signup_source },
+      user: { id: u.id, email: u.email, name: u.name, platformRole: u.platform_role, status: u.status, createdAt: u.created_at, lastLoginAt: u.last_login_at, signupSource: u.signup_source, company: u.company ?? null },
       workspaces: ws.map((r) => ({ id: r.org_id, name: r.name, role: r.role, personal: r.personal_owner_id === userId, status: r.status })),
       main: main ? { orgId: main.org_id, entitlements: this.entitlements(main.org_id), subscription: this.subscription(main.org_id) } : null,
       scans: main ? this.listAssessments({ orgId: main.org_id, limit: 20 }).items : [],

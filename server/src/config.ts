@@ -24,6 +24,10 @@ export type Config = {
   /** ALLOW_PRIVATE_TARGETS=1 lets self-serve users scan localhost/private addresses (local development only). */
   allowPrivateTargets: boolean;
   production: boolean;
+  /** Outgoing email (welcome, sign-in alerts, operator notices): SMTP_USER + SMTP_PASS (a Gmail app password); unset: off. */
+  mail: { host: string; port: number; user: string; pass: string; fromName: string } | undefined;
+  /** Where sign-up and sign-in notices for the operator go (NOTIFY_EMAIL); defaults to SMTP_USER. */
+  notifyEmail: string | undefined;
 };
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -52,7 +56,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowPrivateTargets: env.ALLOW_PRIVATE_TARGETS === "1",
     production: env.NODE_ENV === "production",
     secureCookies: env.COOKIE_SECURE === "1" || /^https:/i.test(env.PORTAL_ORIGIN ?? ""),
+    mail: mailFrom(env),
+    notifyEmail: nonEmpty(env.NOTIFY_EMAIL) ?? nonEmpty(env.SMTP_USER),
   };
+}
+
+function mailFrom(env: NodeJS.ProcessEnv): Config["mail"] {
+  const user = nonEmpty(env.SMTP_USER);
+  // Gmail shows app passwords in groups of four ("abcd efgh ijkl mnop"): the spaces are not part of it.
+  const pass = nonEmpty(env.SMTP_PASS)?.replace(/\s+/g, "");
+  if (!user || !pass) return undefined;
+  return { host: nonEmpty(env.SMTP_HOST) ?? "smtp.gmail.com", port: intFrom(env.SMTP_PORT, 465), user, pass, fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "SpiderNetra" };
 }
 
 function nonEmpty(v: string | undefined): string | undefined {

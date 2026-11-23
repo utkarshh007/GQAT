@@ -229,7 +229,8 @@ function loginPage() {
   const email = h("input", { id: "email", type: "email", autocomplete: "username", required: true });
   const password = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
   const form = h("form", { novalidate: true },
-    h("div", { class: "field" }, h("label", { for: "email" }, "Email"), email),
+    h("div", { class: "field" }, h("label", { for: "email" }, "Work email"), email),
+    h("div", { class: "field" }, h("label", { for: "company" }, "Company ", h("span", { class: "hint" }, "optional")), company),
     h("div", { class: "field" }, h("label", { for: "password" }, "Password"), password),
     err,
     h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Sign in"),
@@ -251,6 +252,7 @@ function signupPage() {
   const err = h("p", { class: "error", role: "alert" });
   const name = h("input", { id: "name", autocomplete: "name", required: true });
   const email = h("input", { id: "email", type: "email", autocomplete: "username", required: true });
+  const company = h("input", { id: "company", autocomplete: "organization", maxlength: "120" });
   const password = h("input", { id: "password", type: "password", autocomplete: "new-password", required: true });
   const btn = h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Create account");
   const form = h("form", { novalidate: true },
@@ -264,7 +266,7 @@ function signupPage() {
     err.textContent = "";
     btn.disabled = true;
     try {
-      state.me = await api("/api/v1/auth/register", { method: "POST", body: { name: name.value, email: email.value, password: password.value, client: "portal" } });
+      state.me = await api("/api/v1/auth/register", { method: "POST", body: { name: name.value, email: email.value, password: password.value, company: company.value.trim() || undefined, client: "portal" } });
       location.hash = defaultRoute();
     } catch (x) {
       err.textContent = x.message;
@@ -668,6 +670,7 @@ async function adminUser(id, params) {
         h("dt", {}, "Email"), h("dd", {}, u.email),
         h("dt", {}, "Status"), h("dd", {}, pill(u.status)),
         h("dt", {}, "Registered"), h("dd", {}, `${fmtDate(u.createdAt)} (${u.signupSource})`),
+        h("dt", {}, "Company"), h("dd", {}, u.company || "–"),
         h("dt", {}, "Last sign-in"), h("dd", {}, fmtDate(u.lastLoginAt)),
         h("dt", {}, "Platform role"), h("dd", {}, u.platformRole ? u.platformRole.replace(/_/g, " ") : "none"),
         h("dt", {}, "Workspaces"), h("dd", {}, d.workspaces.length ? d.workspaces.map((w, i) => [i ? ", " : null, h("a", { href: `#/admin/organizations/${w.id}` }, w.name), ` (${w.role}${w.personal ? ", personal" : ""})`]) : "none"),

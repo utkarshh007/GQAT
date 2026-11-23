@@ -283,6 +283,14 @@ CREATE TABLE password_resets (
 );
 `,
   },
+  {
+    version: 3,
+    name: "company on sign-up",
+    sql: `
+-- What a self-serve user gives about themselves at sign-up besides name and email (optional).
+ALTER TABLE users ADD COLUMN company TEXT;
+`,
+  },
 ];
 
 /** Self-serve plans (prices in paise, INR). Defaults only: every value is editable in the portal. */

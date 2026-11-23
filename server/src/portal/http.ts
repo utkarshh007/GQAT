@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { type Actor, type Installation, Portal, PortalError, type User } from "./portal.ts";
+import type { Notifier } from "./notify.ts";
 import { ORG_ROLES, PLATFORM_ROLES, type OrgRole, type Permission } from "./rbac.ts";
 import { MODULES } from "./schema.ts";
 
@@ -34,6 +35,8 @@ export type PortalHttpDeps = {
   /** The portal's public origin (e.g. https://portal.example.com); when unset it is taken from the Host header. */
   publicOrigin?: string;
   secureCookies?: boolean;
+  /** Account emails after a sign-up or sign-in; unset: none. */
+  notifier?: Notifier;
 };
 
 type Ctx = { req: IncomingMessage; url: URL; params: string[]; body: any; user: User | null; installation: Installation | null; token?: string };
@@ -84,7 +87,7 @@ const S = {
   installation: z.object({ label: z.string().max(80) }),
   start: z.object({ projectId: z.string().max(60), targetUrl: z.string().max(2000), modules: z.array(z.string().max(20)).max(10), safety: z.enum(["safe", "standard", "full"]), extensionVersion: z.string().max(40).optional(), startKey: z.string().max(100) }),
   event: z.object({ idempotencyKey: z.string().min(1).max(100), type: z.enum(["progress", "page", "finding", "log"]), data: z.record(z.string(), z.unknown()) }),
-  register: z.object({ name: z.string().max(120), email: z.string().max(254), password: z.string().max(200), client: z.enum(["extension", "portal"]) }),
+  register: z.object({ name: z.string().max(120), email: z.string().max(254), password: z.string().max(200), company: z.string().max(120).optional(), client: z.enum(["extension", "portal"]) }),
   email: z.object({ email: z.string().max(254) }),
   reset: z.object({ token: z.string().max(200), password: z.string().max(200) }),
   scan: z.object({ orgId: z.string().max(60).optional(), targetUrl: z.string().max(2000), scopeOrigins: z.array(z.string().max(300)).max(9).optional(), modules: z.array(z.string().max(20)).min(1).max(10), safety: z.enum(["safe", "standard", "full"]), startKey: z.string().max(100), extensionVersion: z.string().max(40).optional(), authorizationConfirmed: z.boolean().optional() }),
@@ -317,6 +320,8 @@ export function portalRoutes(deps: PortalHttpDeps) {
     });
   }
 
+  const signedIn = (req: IncomingMessage, user: User, client: "extension" | "portal") =>
+    deps.notifier?.signin({ name: user.name, email: user.email, client, ip: addr(req), userAgent: String(req.headers["user-agent"] ?? "") });
   const expectedOrigin = (req: IncomingMessage) => deps.publicOrigin ?? `${deps.secureCookies ? "https" : "http"}://${req.headers.host ?? ""}`;
   const cookie = (token: string, maxAge: number) => `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${deps.secureCookies ? "; Secure" : ""}`;
 
@@ -365,9 +370,11 @@ export function portalRoutes(deps: PortalHttpDeps) {
           const b = parse(S.register, body);
           if (b.client === "portal") csrf(req, expectedOrigin(req));
           if (limited(`register|${addr(req)}`, 5, 3_600_000)) throw tooMany("too many sign-ups from this address; try again later");
-          const user = p.register({ name: b.name, email: b.email, password: b.password, source: b.client });
+          const user = p.register({ name: b.name, email: b.email, password: b.password, company: b.company, source: b.client });
           const session = p.login(user.email, b.password, b.client === "extension" ? "extension" : "portal");
-          if (b.client === "extension") return json(res, 200, { token: session.token, account: p.account(user) });
+          const acct = p.account(user);
+          deps.notifier?.signup({ name: user.name, email: user.email, company: b.company?.trim() || undefined, source: b.client, plan: acct.plan?.name ?? "Free", scans: acct.scans?.total ?? null });
+          if (b.client === "extension") return json(res, 200, { token: session.token, account: acct });
           res.setHeader("Set-Cookie", cookie(session.token, 7 * 86_400));
           return json(res, 200, p.me(user));
         }
@@ -381,6 +388,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
           attempts.get(key)!.push(Date.now());
           throw e;
         }
+        signedIn(req, session.user, "extension");
         return json(res, 200, { token: session.token, account: p.account(session.user) });
       }
       // ---- session endpoints that set or clear the cookie
@@ -410,6 +418,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
             attempts.get(key)!.push(Date.now());
             throw e;
           }
+          signedIn(req, session.user, "portal");
         }
         res.setHeader("Set-Cookie", cookie(session.token, 7 * 86_400));
         return json(res, 200, p.me(session.user));
