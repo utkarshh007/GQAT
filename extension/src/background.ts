@@ -18,13 +18,16 @@ let keepAlive: ReturnType<typeof setInterval> | undefined;
 
 // Chrome, Edge, Brave and Vivaldi open the panel in the browser's side panel. Chromium browsers without one (Opera,
 // Arc and others) get it in a small window of its own, bound to the tab the toolbar button was clicked on.
-let sidePanel = Boolean(chrome.sidePanel?.setPanelBehavior);
+// (The Chrome-only code below sits behind !__FIREFOX__ so the Firefox build does not contain it at all.)
+let sidePanel = !__FIREFOX__ && Boolean(chrome.sidePanel?.setPanelBehavior);
 
 function setupPanel(): void {
-  if (!sidePanel) return;
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
-    sidePanel = false;
-  });
+  if (!__FIREFOX__) {
+    if (!sidePanel) return;
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
+      sidePanel = false;
+    });
+  }
 }
 
 // Only fires when the click doesn't open the side panel.
@@ -53,7 +56,7 @@ void chrome.storage.session
     for (const tabId of active) {
       if (!runs.has(tabId)) {
         finished.set(tabId, { state: "done", actions: 0, pages: 0, findings: [], log: ["The run was interrupted because the browser restarted the extension. Start it again."] });
-        chrome.debugger?.detach({ tabId }).catch(() => {});
+        if (!__FIREFOX__) chrome.debugger.detach({ tabId }).catch(() => {});
       }
     }
     await chrome.storage.session.set({ activeRuns: [] });
@@ -191,7 +194,7 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     await report("finish", body);
     await openScans((list) => list.filter((x) => x.scanId !== scanId));
   };
-  if (!transport) {
+  if (!__FIREFOX__ && !transport) {
     try {
       await chrome.debugger.attach({ tabId }, "1.3");
     } catch (e) {
@@ -200,6 +203,7 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     }
     transport = debuggerTransport(tabId);
   }
+  if (!transport) return { ok: false, error: "No page connection." };
   const settings = await getSettings();
   const local = new LocalBrain();
   let session: Session;
@@ -299,7 +303,10 @@ const PDF_OPTIONS = {
 /** The PDF report: the HTML report printed by the browser itself in a background tab that is closed afterwards. */
 async function reportPdf(reportId: string): Promise<PdfReply> {
   // Firefox gives extensions no way to print a page to PDF data.
-  if (__FIREFOX__) return { ok: false, error: "In Firefox, download the HTML report, open it and use Print → Save to PDF." };
+  return __FIREFOX__ ? { ok: false, error: "In Firefox, download the HTML report, open it and use Print → Save to PDF." } : chromePdf(reportId);
+}
+
+async function chromePdf(reportId: string): Promise<PdfReply> {
   const rec = (await chrome.storage.local.get("report:" + reportId))["report:" + reportId] as RunRecord | undefined;
   if (!rec) return { ok: false, error: "This report no longer exists." };
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
@@ -375,15 +382,17 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   runs.get(tabId)?.stop("tab-closed");
 });
 
-chrome.debugger?.onDetach.addListener((src, reason) => {
-  if (src.tabId !== undefined) {
-    const s = runs.get(src.tabId);
-    if (s && !s.stoppedFlag) {
-      s.say(reason === "canceled_by_user" ? "Debugging was cancelled from the browser banner." : `The debugger detached (${reason}).`);
-      s.stop("detached");
+if (!__FIREFOX__) {
+  chrome.debugger.onDetach.addListener((src, reason) => {
+    if (src.tabId !== undefined) {
+      const s = runs.get(src.tabId);
+      if (s && !s.stoppedFlag) {
+        s.say(reason === "canceled_by_user" ? "Debugging was cancelled from the browser banner." : `The debugger detached (${reason}).`);
+        s.stop("detached");
+      }
     }
-  }
-});
+  });
+}
 
 // New tabs opened by the tested page (target=_blank, window.open) are closed; in-scope ones are queued.
 chrome.tabs.onCreated.addListener((tab) => {

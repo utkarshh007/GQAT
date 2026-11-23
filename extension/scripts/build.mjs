@@ -27,7 +27,10 @@ const options = {
   outdir: dist,
   bundle: true,
   format: "iife",
-  target: firefox ? "firefox128" : "chrome116",
+  target: firefox ? "firefox142" : "chrome116",
+  // Firefox: drop the branches behind __FIREFOX__ (Chrome-only APIs that add-on review would flag); names and
+  // whitespace stay readable.
+  minifySyntax: firefox,
   // Firefox: the promise-based browser.* namespace stands in for chrome.*.
   ...(firefox ? { banner: { js: "if (typeof browser !== \"undefined\") globalThis.chrome = browser;" } } : {}),
   sourcemap: watch ? "inline" : false,

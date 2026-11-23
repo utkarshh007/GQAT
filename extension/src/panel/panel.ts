@@ -9,6 +9,14 @@ import type { Account, ActiveRun, BackgroundBroadcast, Finding, Mode, PanelMessa
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "../shared/types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+/**
+ * Puts markup built from escaped values (esc) into an element: parsed by DOMParser into inert nodes, so it never runs
+ * scripts, and without assigning innerHTML (which add-on stores flag for any dynamic value).
+ */
+function setHtml(el: Element, html: string): void {
+  el.replaceChildren(...new DOMParser().parseFromString(html, "text/html").body.childNodes);
+}
+
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 let tabId: number | undefined;
@@ -222,7 +230,7 @@ function renderStatus(): void {
 function renderFindings(): void {
   const box = $("findings");
   if (!status.findings.length) {
-    box.innerHTML = '<p class="empty">No findings yet.</p>';
+    setHtml(box, '<p class="empty">No findings yet.</p>');
     return;
   }
   const html = status.findings
@@ -249,7 +257,7 @@ function renderFindings(): void {
     })
     .join("");
   if (box.dataset.html !== html) {
-    box.innerHTML = html;
+    setHtml(box, html);
     box.dataset.html = html;
   }
 }
@@ -391,10 +399,10 @@ async function renderReports(): Promise<void> {
   $("reports-bar").hidden = !reports.length;
   $("reports-count").textContent = `${reports.length} saved report${reports.length === 1 ? "" : "s"}`;
   if (!reports.length) {
-    box.innerHTML = '<p class="empty">No reports yet. Finished runs appear here.</p>';
+    setHtml(box, '<p class="empty">No reports yet. Finished runs appear here.</p>');
     return;
   }
-  box.innerHTML = reports
+  setHtml(box, reports
     .map(
       (r) => `<div class="report" data-id="${esc(r.id)}">
   <div class="when">${esc(new Date(r.startedAt).toLocaleString())}</div>
@@ -403,7 +411,7 @@ async function renderReports(): Promise<void> {
   <div class="actions"><button type="button" class="btn btn-ghost btn-small" data-act="html">Download HTML</button><button type="button" class="btn btn-ghost btn-small" data-act="pdf">Download PDF</button><button type="button" class="btn btn-ghost btn-small" data-act="delete" aria-label="Delete report from ${esc(new Date(r.startedAt).toLocaleString())}">Delete</button></div>
 </div>`,
     )
-    .join("");
+    .join(""));
 }
 
 $("reports").addEventListener("click", async (e) => {
@@ -512,7 +520,7 @@ $("test-connection").addEventListener("click", async () => {
     const limits = Object.entries(r.limits ?? {})
       .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
       .join(", ");
-    me.innerHTML = `<dl><dt>Client</dt><dd>${esc(r.client)}</dd><dt>Plan</dt><dd>${esc(r.plan)}</dd>${r.month ? `<dt>Month</dt><dd>${esc(r.month)}</dd>` : ""}<dt>Runs this month</dt><dd>${r.usage.runsThisMonth}</dd><dt>Actions this month</dt><dd>${r.usage.actionsThisMonth}</dd><dt>Limits</dt><dd>${esc(limits || "–")}</dd>${health ? `<dt>Service</dt><dd>${esc(`${health.version ?? ""} (${health.brain === "claude" ? "AI brain" : "rule brain"})`)}</dd>` : ""}</dl>`;
+    setHtml(me, `<dl><dt>Client</dt><dd>${esc(r.client)}</dd><dt>Plan</dt><dd>${esc(r.plan)}</dd>${r.month ? `<dt>Month</dt><dd>${esc(r.month)}</dd>` : ""}<dt>Runs this month</dt><dd>${r.usage.runsThisMonth}</dd><dt>Actions this month</dt><dd>${r.usage.actionsThisMonth}</dd><dt>Limits</dt><dd>${esc(limits || "–")}</dd>${health ? `<dt>Service</dt><dd>${esc(`${health.version ?? ""} (${health.brain === "claude" ? "AI brain" : "rule brain"})`)}</dd>` : ""}</dl>`);
     me.hidden = false;
   } catch (err) {
     settingsMsg(explainServiceError(err), "bad");
