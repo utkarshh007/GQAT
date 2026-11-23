@@ -229,8 +229,7 @@ function loginPage() {
   const email = h("input", { id: "email", type: "email", autocomplete: "username", required: true });
   const password = h("input", { id: "password", type: "password", autocomplete: "current-password", required: true });
   const form = h("form", { novalidate: true },
-    h("div", { class: "field" }, h("label", { for: "email" }, "Work email"), email),
-    h("div", { class: "field" }, h("label", { for: "company" }, "Company ", h("span", { class: "hint" }, "optional")), company),
+    h("div", { class: "field" }, h("label", { for: "email" }, "Email"), email),
     h("div", { class: "field" }, h("label", { for: "password" }, "Password"), password),
     err,
     h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Sign in"),
@@ -257,7 +256,8 @@ function signupPage() {
   const btn = h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Create account");
   const form = h("form", { novalidate: true },
     h("div", { class: "field" }, h("label", { for: "name" }, "Your name"), name),
-    h("div", { class: "field" }, h("label", { for: "email" }, "Email"), email),
+    h("div", { class: "field" }, h("label", { for: "email" }, "Work email"), email),
+    h("div", { class: "field" }, h("label", { for: "company" }, "Company ", h("span", { class: "hint" }, "optional")), company),
     h("div", { class: "field" }, h("label", { for: "password" }, "Password"), password, h("span", { class: "hint" }, "At least 12 characters, not only letters or only digits.")),
     err, btn,
   );
