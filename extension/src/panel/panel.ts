@@ -5,7 +5,7 @@ import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
 import { buildHtmlReport, modeName, reportFileName, richText } from "../engine/report.ts";
 import { isProductionLike, normalizeScope, parseScopeEntry, permissionPatterns } from "../engine/scope.ts";
-import type { Account, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
+import type { Account, ActiveRun, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "../shared/types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -297,9 +297,63 @@ async function pollStatus(): Promise<void> {
   } catch {
     /* background starting */
   }
+  await renderOtherRuns();
 }
 
+/**
+ * Scans running in other tabs. The panel follows the tab you are looking at, so a scan started in another tab would
+ * otherwise be out of sight with no way to stop it: show it on every view, with "Go to tab" and "Stop scan".
+ */
+async function renderOtherRuns(): Promise<void> {
+  const list = await send<ActiveRun[]>({ type: "runs", tabId }).catch(() => [] as ActiveRun[]);
+  const others = (Array.isArray(list) ? list : []).filter((r) => r.tabId !== tabId && (r.state === "running" || r.state === "stopping"));
+  const box = $("other-runs");
+  box.hidden = !others.length;
+  box.replaceChildren();
+  for (const r of others) {
+    const item = document.createElement("div");
+    item.className = "other-run";
+    const head = document.createElement("p");
+    const b = document.createElement("b");
+    b.textContent = r.state === "stopping" ? "A scan is stopping in another tab" : "A scan is running in another tab";
+    head.append(b, document.createElement("br"), document.createTextNode(r.title || r.url || `tab ${r.tabId}`));
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "btn btn-ghost btn-small";
+    go.textContent = "Go to tab";
+    go.addEventListener("click", async () => {
+      const t = await chrome.tabs.update(r.tabId, { active: true }).catch(() => undefined);
+      if (t?.windowId !== undefined) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+    });
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.className = "btn btn-ghost btn-danger btn-small";
+    stop.textContent = r.state === "stopping" ? "Stopping…" : "Stop scan";
+    stop.disabled = r.state === "stopping";
+    stop.addEventListener("click", async () => {
+      stop.disabled = true;
+      stop.textContent = "Stopping…";
+      await send({ type: "stop", tabId: r.tabId });
+      await renderOtherRuns();
+    });
+    actions.append(go, stop);
+    item.append(head, actions);
+    box.append(item);
+  }
+}
+
+let otherRunsShown = "";
 chrome.runtime.onMessage.addListener((msg: BackgroundBroadcast) => {
+  // A scan in another tab started, changed state or ended: refresh its banner (only when its state changes).
+  if (msg?.type === "update" && msg.tabId !== tabId) {
+    const key = `${msg.tabId}:${msg.status.state}`;
+    if (key !== otherRunsShown) {
+      otherRunsShown = key;
+      void renderOtherRuns().then(() => (msg.status.state === "done" ? refreshAccount() : undefined));
+    }
+  }
   if (msg?.type === "update" && msg.tabId === tabId) {
     const wasRunning = status.state === "running" || status.state === "stopping";
     status = msg.status;

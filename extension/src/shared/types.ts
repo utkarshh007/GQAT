@@ -236,7 +236,11 @@ export type PanelMessage =
   | { type: "stop"; tabId?: number }
   | { type: "status"; tabId?: number }
   | { type: "screenshot"; tabId?: number; findingId: string }
-  | { type: "pdf"; tabId?: number; reportId: string };
+  | { type: "pdf"; tabId?: number; reportId: string }
+  | { type: "runs"; tabId?: number };
+
+/** A scan running in this browser, in any tab (the answer to "runs"). `scanId` is its id on the SpiderNetra server. */
+export type ActiveRun = { tabId: number; title: string; url: string; state: RunStatus["state"]; scanId: string; startedAt: string };
 
 export type PdfReply = { ok: true; data: string } | { ok: false; error: string };
 

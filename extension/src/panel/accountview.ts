@@ -2,7 +2,7 @@
 // checkout) and sign-out. Everything shown comes from the SpiderNetra server; the extension decides nothing about
 // quotas. All text is set with textContent (never HTML).
 import { accountApi, BLOCK_REASONS, getAccount, serverOrigin, setAccount, type AccountInfo, type PlanOffer, type StoredAccount } from "../shared/account.ts";
-import { DEFAULT_SETTINGS, type Settings } from "../shared/types.ts";
+import { DEFAULT_SETTINGS, type ActiveRun, type Settings } from "../shared/types.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const input = (id: string) => $(id) as HTMLInputElement;
@@ -100,6 +100,7 @@ function bindAuth(): void {
     const name = input("signup-name").value.trim();
     const email = input("signup-email").value.trim();
     const password = input("signup-password").value;
+    const company = input("signup-company").value.trim();
     if (!name) return showError("signup-error", "Enter your name.");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return showError("signup-error", "Enter a valid email address.");
     if (password.length < 12) return showError("signup-error", "Use at least 12 characters for your password.");
@@ -107,7 +108,7 @@ function bindAuth(): void {
     if (!server) return;
     const form = $("signup-form") as HTMLFormElement;
     setBusy(form, true, "Create free account");
-    const r = await accountApi<{ token: string; account: AccountInfo }>(server, "/api/v1/auth/register", { body: { name, email, password, client: "extension" } });
+    const r = await accountApi<{ token: string; account: AccountInfo }>(server, "/api/v1/auth/register", { body: { name, email, password, company: company || undefined, client: "extension" } });
     setBusy(form, false, "Create free account");
     if (!r.ok) return showError("signup-error", r.code === "email_taken" ? "An account with this email already exists. Sign in instead." : r.message);
     input("signup-password").value = "";
@@ -173,16 +174,43 @@ function render(): void {
   else if (a.canScan) $("upgrade").hidden = true;
   else {
     $("upgrade").hidden = false;
+    const busy = a.blockedBy.includes("concurrency_limit");
+    $("upgrade-title").textContent = busy ? "Another scan is still running" : "Scanning is not available";
     $("upgrade-why").textContent = a.blockedBy.map((b) => BLOCK_REASONS[b] ?? b).join(" ");
-    $("upgrade-plans").replaceChildren();
-    $("upgrade-note").textContent = "";
+    $("upgrade-plans").replaceChildren(...(busy ? runningScans(a) : []));
+    $("upgrade-note").textContent = busy ? "If that scan is not running any more (the browser closed or the extension was reloaded during it), stop it here to start a new one." : "";
   }
+}
+
+/** The account's running scans, each with a button that stops it: in this browser if it runs here, otherwise by
+ * telling the server it ended (a scan lost when the browser closed or the extension reloaded). */
+function runningScans(a: AccountInfo): HTMLElement[] {
+  return a.recentScans
+    .filter((s) => s.status === "running")
+    .map((s) => {
+      const row = el("div", "running-scan");
+      row.append(el("p", "", `${s.target} · started ${new Date(s.createdAt).toLocaleString()}`));
+      const btn = el("button", "btn btn-ghost btn-danger btn-small", "Stop this scan");
+      btn.type = "button";
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = "Stopping…";
+        const local = ((await chrome.runtime.sendMessage({ type: "runs" }).catch(() => [])) as ActiveRun[]).find((r) => r.scanId === s.id);
+        if (local) await chrome.runtime.sendMessage({ type: "stop", tabId: local.tabId }).catch(() => {});
+        else if (current) await accountApi(current.serverUrl, `/api/v1/account/scans/${s.id}/finish`, { token: current.token, body: { status: "interrupted", error: "stopped from the extension: no longer running in this browser" } });
+        await new Promise((r) => setTimeout(r, local ? 2500 : 300));
+        await refreshAccount();
+      });
+      row.append(btn);
+      return row;
+    });
 }
 
 /** Shows why scanning is unavailable and the plans to choose from. */
 export async function showUpgrade(reason?: string): Promise<void> {
   const box = $("upgrade");
   box.hidden = false;
+  $("upgrade-title").textContent = "Choose a plan to keep scanning";
   $("upgrade-why").textContent = reason ? (BLOCK_REASONS[reason] ?? reason) : "";
   if (!plans.length && current) {
     const r = await accountApi<PlanOffer[]>(current.serverUrl, "/api/v1/plans");

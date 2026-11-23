@@ -31,7 +31,8 @@
     </form>
     <form id="signup-form" class="auth-form" novalidate hidden>
       <div class="field"><label for="signup-name">Your name</label><input id="signup-name" type="text" autocomplete="name" required></div>
-      <div class="field"><label for="signup-email">Email</label><input id="signup-email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="signup-email">Work email</label><input id="signup-email" type="email" autocomplete="username" required></div>
+      <div class="field"><label for="signup-company">Company <span class="hint">optional</span></label><input id="signup-company" type="text" autocomplete="organization" maxlength="120"></div>
       <div class="field">
         <label for="signup-password">Password <span class="hint">at least 12 characters</span></label>
         <div class="inline"><input id="signup-password" type="password" autocomplete="new-password" required><button type="button" class="btn btn-ghost" data-toggle-pw="signup-password" aria-pressed="false" aria-label="Show password">Show</button></div>
@@ -62,6 +63,8 @@
   </nav>
 
   <main>
+    <!-- Scans running in other tabs: visible on every view, so they can always be reached and stopped. -->
+    <div id="other-runs" class="other-runs" role="status" aria-live="polite" hidden></div>
     <!-- RUN -->
     <section id="view-run" role="tabpanel" aria-labelledby="tab-run">
       <div id="acct-card" class="acct" hidden>
@@ -71,7 +74,7 @@
         <div class="actions"><button type="button" id="acct-upgrade" class="btn btn-ghost btn-small">Upgrade</button><button type="button" id="acct-refresh" class="btn btn-ghost btn-small">Refresh</button><button type="button" id="acct-portal" class="btn btn-ghost btn-small">Open portal</button></div>
       </div>
       <div id="upgrade" class="upgrade" hidden>
-        <h2>Choose a plan to keep scanning</h2>
+        <h2 id="upgrade-title">Choose a plan to keep scanning</h2>
         <p id="upgrade-why" class="error"></p>
         <div id="upgrade-plans" class="plans"></div>
         <p id="upgrade-note" class="hint small"></p>

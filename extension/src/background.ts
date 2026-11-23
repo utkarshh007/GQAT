@@ -4,13 +4,15 @@ import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
 import { normalizeScope, parseScopeEntry, scopeRoot } from "./engine/scope.ts";
 import { accountApi, BLOCK_REASONS, getAccount, setAccount } from "./shared/account.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
-import type { BackgroundBroadcast, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
+import type { ActiveRun, BackgroundBroadcast, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
 import { buildHtmlReport } from "./engine/report.ts";
 import { trustedSender } from "./shared/trust.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "./shared/types.ts";
 
 const runs = new Map<number, Session>();
 const finished = new Map<number, RunStatus>();
+/** The SpiderNetra server's id of the scan running in each tab. */
+const scanIds = new Map<number, string>();
 let keepAlive: ReturnType<typeof setInterval> | undefined;
 
 // Chrome, Edge, Brave and Vivaldi open the panel in the browser's side panel. Chromium browsers without one (Opera,
@@ -54,6 +56,29 @@ void chrome.storage.session
     await chrome.storage.session.set({ activeRuns: [] });
   })
   .catch(() => {});
+
+// Scans reserved on the SpiderNetra server and not yet reported finished. A fresh worker has no runs, so any scan
+// still listed here was lost (the extension was reloaded, the browser closed or crashed): tell the server, or it
+// counts the scan as running and refuses new ones ("Another scan is still running") until it times out.
+type OpenScan = { scanId: string; serverUrl: string };
+async function openScans(change?: (list: OpenScan[]) => OpenScan[]): Promise<OpenScan[]> {
+  const { openScans: list = [] } = (await chrome.storage.local.get("openScans")) as { openScans?: OpenScan[] };
+  if (!change) return list;
+  const next = change(list);
+  await chrome.storage.local.set({ openScans: next });
+  return next;
+}
+void (async () => {
+  const lost = await openScans();
+  if (!lost.length) return;
+  const account = await getAccount();
+  for (const o of lost) {
+    if (account && account.serverUrl === o.serverUrl) {
+      await accountApi(o.serverUrl, `/api/v1/account/scans/${o.scanId}/finish`, { token: account.token, body: { status: "interrupted", error: "the extension restarted during the scan" } });
+    }
+  }
+  await openScans((list) => list.filter((x) => !lost.some((l) => l.scanId === x.scanId)));
+})().catch(() => {});
 
 function persistActive(): void {
   chrome.storage.session.set({ activeRuns: [...runs.keys()] }).catch(() => {});
@@ -143,10 +168,15 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
   }
   const scanId = reserve.data.id;
   const report = (path: string, body: unknown) => accountApi<{ continue?: boolean; reason?: string }>(account.serverUrl, `/api/v1/account/scans/${scanId}/${path}`, { token: account.token, body });
+  await openScans((list) => [...list, { scanId, serverUrl: account.serverUrl }]);
+  const closeScan = async (body: unknown) => {
+    await report("finish", body);
+    await openScans((list) => list.filter((x) => x.scanId !== scanId));
+  };
   try {
     await chrome.debugger.attach({ tabId }, "1.3");
   } catch (e) {
-    await report("finish", { status: "failed", error: "could not attach to the tab" });
+    await closeScan({ status: "failed", error: "could not attach to the tab" });
     return { ok: false, error: `Could not attach to the tab: ${(e as Error).message}` };
   }
   const settings = await getSettings();
@@ -173,15 +203,17 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     onFinish: async (record) => {
       await saveReport(record);
       const status = record.stoppedBy === "complete" || record.stoppedBy === "time" ? "completed" : record.stoppedBy === "user" ? "cancelled" : record.stats.pages > 0 ? "interrupted" : "failed";
-      await report("finish", { status, pages: record.stats.pages, actions: record.stats.actions, findings: record.stats.bySeverity });
+      await closeScan({ status, pages: record.stats.pages, actions: record.stats.actions, findings: record.stats.bySeverity });
     },
   });
   runs.set(tabId, session);
+  scanIds.set(tabId, scanId);
   finished.delete(tabId);
   persistActive();
   void session.run().finally(() => {
     finished.set(tabId, session.status());
     runs.delete(tabId);
+    scanIds.delete(tabId);
     persistActive();
     broadcast(tabId, session.status());
   });
@@ -216,7 +248,18 @@ async function saveReport(r: RunRecord): Promise<void> {
 
 // ---------- messages ----------
 
-const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot", "pdf"]);
+const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot", "pdf", "runs"]);
+
+/** Every scan running in this browser, whichever tab it is in, so the panel can show and stop it from any tab. */
+async function activeRuns(): Promise<ActiveRun[]> {
+  const out: ActiveRun[] = [];
+  for (const [tabId, s] of runs) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const st = s.status();
+    out.push({ tabId, title: tab?.title ?? "", url: tab?.url ?? "", state: st.state, scanId: scanIds.get(tabId) ?? "", startedAt: st.startedAt ?? "" });
+  }
+  return out;
+}
 
 // A1 portrait, in inches, with a page footer. The report's own print styles (@media print) lay out the pages.
 const PDF_OPTIONS = {
@@ -266,6 +309,7 @@ chrome.runtime.onMessage.addListener((msg: PanelMessage, sender, reply) => {
     return false;
   }
   void (async () => {
+    if (msg.type === "runs") return reply(await activeRuns());
     if (msg.type === "pdf") return reply(typeof msg.reportId === "string" && /^run-[\w-]{1,60}$/.test(msg.reportId) ? await reportPdf(msg.reportId) : { ok: false, error: "Unknown report." });
     const tabId = msg.tabId ?? (await activeTabId());
     if (tabId === undefined) return reply({ ok: false, error: "No tab to test." });

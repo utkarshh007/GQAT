@@ -259,7 +259,7 @@ export class SpiderStage {
     for (let r = 0; r <= rings && r < RINGS_MAX; r++) {
       const frac = r === rings ? partial : 1;
       if (frac <= 0.01 || spokes.length < 2) continue;
-      c.strokeStyle = `rgba(213, 25, 58, ${0.35 + 0.08 * r})`;
+      c.strokeStyle = `rgba(225, 6, 0, ${0.35 + 0.08 * r})`;
       c.beginPath();
       const count = Math.max(1, Math.floor(spokes.length * frac));
       for (let j = 0; j <= count && j < spokes.length + 1; j++) {
@@ -351,7 +351,7 @@ export class SpiderStage {
     c.beginPath();
     c.ellipse(0, 7, 6.5, 8, 0, 0, TAU);
     c.fill();
-    c.fillStyle = "#d5193a";
+    c.fillStyle = "#e10600";
     c.beginPath();
     c.moveTo(0, 4);
     c.lineTo(2.6, 8);
