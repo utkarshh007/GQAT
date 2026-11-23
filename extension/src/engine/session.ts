@@ -18,6 +18,7 @@ import { runMonkey } from "./modes/monkey.ts";
 import { runAudit } from "./modes/audit.ts";
 import { runSecurity } from "./modes/security.ts";
 import { login } from "./login.ts";
+import { unsupportedBrowserText, USER_AGENTS } from "./siteaudit.ts";
 import { buildChecks, enrichFinding } from "./knowledge.ts";
 import { compressible, lowerHeaders, type HeaderMap } from "./headers.ts";
 import { hashParamNames, Pacer, redactText } from "./probes.ts";
@@ -133,6 +134,8 @@ export class Session {
   typeFailures = 0;
   /** The test account the run is signed in as (role), or null. */
   signedInAs: string | null = null;
+  /** The user agent the run presents ("" = the browser's own); Chrome's when the site turns the scanning browser away. */
+  baseUserAgent = "";
   /** Path of the page the password was typed into: landing there again means the session ended. */
   loginPath: string | null = null;
   private signingIn = false;
@@ -269,6 +272,7 @@ export class Session {
       else await this.arrive();
       this.lastInScopeUrl = start;
       this.seenUrls.add(canonicalUrl(start));
+      await this.checkTurnedAway(start);
       // With a test account every mode tests the signed-in application, not just its login page.
       const acct = this.cfg.accounts[0];
       if (acct) {
@@ -397,6 +401,32 @@ export class Session {
     } catch {
       /* the panel may be closed */
     }
+  }
+
+  /**
+   * A site that answers the scanning browser (Firefox, say) with "browser not supported" leaves nothing to test: say so,
+   * report it (the site audit's browser check reports it when it runs), and present as Chrome for the rest of the run.
+   */
+  private async checkTurnedAway(start: string): Promise<void> {
+    const page = await this.evaluate<{ text: string; ua: string }>("({ text: (document.body && document.body.innerText || '').slice(0, 20000), ua: navigator.userAgent })").catch(() => null);
+    const blocked = page && unsupportedBrowserText(page.text);
+    if (!page || !blocked) return;
+    const name = /Firefox\//.test(page.ua) ? "Firefox" : /Edg\//.test(page.ua) ? "Edge" : "this browser";
+    const chrome = USER_AGENTS[0]!;
+    const ok = await this.send("Emulation.setUserAgentOverride", { userAgent: chrome.ua, platform: chrome.platform }).then(
+      () => true,
+      () => false,
+    );
+    if (!ok) {
+      this.say(`${shortUrl(start)} turns ${name} away ("${blocked.slice(0, 80)}") and the browser cannot present as another one: only that page can be tested.`);
+      return;
+    }
+    this.baseUserAgent = chrome.ua;
+    this.say(`${shortUrl(start)} turns ${name} away ("${blocked.slice(0, 80)}"); the scan continues presenting as Chrome so the site can be tested.`);
+    if (!this.cfg.modes.includes("audit")) {
+      this.addFinding({ severity: "major", kind: "browser-blocked", title: `${shortUrl(start)} blocks ${name}: ${blocked.slice(0, 90)}`, detail: `Opened in ${name}, ${shortUrl(start)} shows "${blocked}" instead of the site. Visitors using ${name} cannot use it.`, url: start, expectation: `Observe in ${name}: ${blocked}` });
+    }
+    await this.navigate(start);
   }
 
   // ---------- CDP plumbing ----------

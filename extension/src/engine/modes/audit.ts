@@ -90,7 +90,7 @@ export async function runAudit(s: Session, deadline: number): Promise<void> {
       s.say(`Audit: the ${step.id} check hit a problem and moved on: ${(e as Error).message}`);
     }
   }
-  await s.send("Emulation.setUserAgentOverride", { userAgent: "" }).catch(() => {});
+  await s.send("Emulation.setUserAgentOverride", { userAgent: s.baseUserAgent }).catch(() => {});
   await s.ensureInScope();
 }
 
@@ -827,12 +827,15 @@ async function browsers(c: Ctx, until: number): Promise<void> {
     return { status: w.documentStatus, title: info.title, textLength: info.text.length, exceptions: w.exceptions, unsupported: unsupportedBrowserText(info.text) };
   };
   const emulate = async (ua: { ua: string; platform?: string } | null, size: { width: number; height: number; mobile: boolean }) => {
-    await s.send("Emulation.setUserAgentOverride", ua ? { userAgent: ua.ua, platform: ua.platform } : { userAgent: "" });
+    // The reference view is Chrome, named explicitly: run in Firefox, the browser's own user agent is Firefox's.
+    const ref = ua ?? USER_AGENTS[0]!;
+    await s.send("Emulation.setUserAgentOverride", { userAgent: ref.ua, platform: ref.platform });
     await s.send("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: size.mobile ? 2 : 1, mobile: size.mobile });
     await s.send("Emulation.setTouchEmulationEnabled", size.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false }).catch(() => {});
   };
   await s.send("Network.setCacheDisabled", { cacheDisabled: true }).catch(() => {});
   try {
+    await emulate(null, { ...DESKTOP, mobile: false });
     const base = new Map<string, BrowserView>();
     for (const p of pages) {
       const v = await view(p);
@@ -877,7 +880,7 @@ async function browsers(c: Ctx, until: number): Promise<void> {
     }
     s.noteCheck("browsers", `Emulated ${tested} of ${USER_AGENTS.length} browsers (${USER_AGENTS.slice(0, tested).map((u) => u.name).join(", ")}) on ${pages.length} page(s).`);
   } finally {
-    await s.send("Emulation.setUserAgentOverride", { userAgent: "" }).catch(() => {});
+    await s.send("Emulation.setUserAgentOverride", { userAgent: s.baseUserAgent }).catch(() => {});
     await s.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});
     await s.send("Network.setCacheDisabled", { cacheDisabled: false }).catch(() => {});
     await s.resize(DESKTOP.width, DESKTOP.height, "desktop").catch(() => {});
