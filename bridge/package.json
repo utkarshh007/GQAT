@@ -1,0 +1,16 @@
+{
+  "name": "spidernetra-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SpiderNetra Bridge: the companion program that runs SpiderNetra scans in Firefox (native messaging + WebDriver BiDi).",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "install-windows": "powershell -ExecutionPolicy Bypass -File install.ps1",
+    "install-unix": "sh install.sh"
+  }
+}

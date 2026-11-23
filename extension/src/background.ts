@@ -1,12 +1,13 @@
 // Background service worker: toolbar toggle, one run per tab, chrome.debugger (CDP) control of the tested tab,
 // keeps runs alive when the panel is closed, stores finished reports.
 import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
-import { normalizeScope, parseScopeEntry, scopeRoot } from "./engine/scope.ts";
+import { inScope, normalizeScope, parseScopeEntry, scopeRoot } from "./engine/scope.ts";
 import { accountApi, BLOCK_REASONS, getAccount, setAccount } from "./shared/account.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
 import type { ActiveRun, BackgroundBroadcast, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
 import { buildHtmlReport } from "./engine/report.ts";
 import { trustedSender } from "./shared/trust.ts";
+import { BridgeMissingError, bridgeTransport } from "./bridge-transport.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "./shared/types.ts";
 
 const runs = new Map<number, Session>();
@@ -28,6 +29,8 @@ function setupPanel(): void {
 
 // Only fires when the click doesn't open the side panel.
 chrome.action.onClicked.addListener(async (tab) => {
+  // Firefox: the panel is the browser's sidebar.
+  if (__FIREFOX__) return void (globalThis as any).browser?.sidebarAction?.toggle();
   if (sidePanel || tab.id === undefined) return;
   const key = `panelWindow:${tab.id}`;
   const open = (await chrome.storage.session.get(key))[key] as number | undefined;
@@ -50,7 +53,7 @@ void chrome.storage.session
     for (const tabId of active) {
       if (!runs.has(tabId)) {
         finished.set(tabId, { state: "done", actions: 0, pages: 0, findings: [], log: ["The run was interrupted because the browser restarted the extension. Start it again."] });
-        chrome.debugger.detach({ tabId }).catch(() => {});
+        chrome.debugger?.detach({ tabId }).catch(() => {});
       }
     }
     await chrome.storage.session.set({ activeRuns: [] });
@@ -143,17 +146,31 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return { ok: false, error: "The tab to test no longer exists." };
   const url = tab.url || tab.pendingUrl || "";
-  if (!/^https?:/.test(url) && !/^about:blank/.test(url)) {
+  if (!__FIREFOX__ && !/^https?:/.test(url) && !/^about:blank/.test(url)) {
     // The debugger cannot attach to browser pages (chrome://, the Web Store…): open the scope root first.
     const root = scopeRoot(normalizeScope(config.scope));
     if (!root) return { ok: false, error: "Set a valid scope." };
     await chrome.tabs.update(tabId, { url: root });
     await new Promise((r) => setTimeout(r, 1500));
   }
+  // Firefox: the scan runs in a window the SpiderNetra Bridge opens; check it is installed before using up a scan.
+  let transport: CdpTransport | null = null;
+  if (__FIREFOX__) {
+    const startUrl = /^https?:/.test(url) && inScope(url, config.scope) ? url : scopeRoot(normalizeScope(config.scope));
+    if (!startUrl) return { ok: false, error: "Set a valid scope." };
+    try {
+      transport = await bridgeTransport(startUrl);
+    } catch (e) {
+      return { ok: false, error: e instanceof BridgeMissingError ? "Firefox scans need the SpiderNetra Bridge, a small companion program. Install it (run install.ps1 in the SpiderNetra bridge folder, or install.sh on macOS and Linux), restart Firefox and try again." : `The SpiderNetra Bridge could not open the scan window: ${(e as Error).message}` };
+    }
+  }
   // Every scan is reserved with the SpiderNetra server first: it checks the account, the plan, the remaining scans and
   // the target, and counts the scan. A refusal stops here, before anything is tested.
   const account = await getAccount();
-  if (!account) return { ok: false, code: "signed_out", error: BLOCK_REASONS.signed_out! };
+  if (!account) {
+    await transport?.detach();
+    return { ok: false, code: "signed_out", error: BLOCK_REASONS.signed_out! };
+  }
   const origins = normalizeScope(config.scope).map((r) => {
     const e = parseScopeEntry(r)!;
     return `${e.protocol}//${e.host}${e.port ? ":" + e.port : ""}`;
@@ -163,6 +180,7 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     body: { targetUrl: origins[0], scopeOrigins: origins.slice(1), modules: config.modes, safety: config.safety, startKey: crypto.randomUUID(), extensionVersion: chrome.runtime.getManifest().version, authorizationConfirmed: !!config.authorized },
   });
   if (!reserve.ok) {
+    await transport?.detach();
     if (reserve.status === 401) await setAccount(null);
     return { ok: false, code: reserve.status === 401 ? "signed_out" : reserve.code, error: BLOCK_REASONS[reserve.code] ?? reserve.message };
   }
@@ -173,11 +191,14 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     await report("finish", body);
     await openScans((list) => list.filter((x) => x.scanId !== scanId));
   };
-  try {
-    await chrome.debugger.attach({ tabId }, "1.3");
-  } catch (e) {
-    await closeScan({ status: "failed", error: "could not attach to the tab" });
-    return { ok: false, error: `Could not attach to the tab: ${(e as Error).message}` };
+  if (!transport) {
+    try {
+      await chrome.debugger.attach({ tabId }, "1.3");
+    } catch (e) {
+      await closeScan({ status: "failed", error: "could not attach to the tab" });
+      return { ok: false, error: `Could not attach to the tab: ${(e as Error).message}` };
+    }
+    transport = debuggerTransport(tabId);
   }
   const settings = await getSettings();
   const local = new LocalBrain();
@@ -186,7 +207,7 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
   const brain: Brain = settings.licenceKey && !settings.offline ? new RemoteBrain(settings.serviceUrl, settings.licenceKey, local, warn) : local;
   let lastProgress = Date.now();
   let progressN = 0;
-  session = new Session(config, debuggerTransport(tabId), brain, {
+  session = new Session(config, transport, brain, {
     onUpdate: (s) => {
       broadcast(tabId, s.status());
       // Progress to the server about every 30 s; it may tell the run to stop (scope removed, workspace suspended).
@@ -277,6 +298,8 @@ const PDF_OPTIONS = {
 
 /** The PDF report: the HTML report printed by the browser itself in a background tab that is closed afterwards. */
 async function reportPdf(reportId: string): Promise<PdfReply> {
+  // Firefox gives extensions no way to print a page to PDF data.
+  if (__FIREFOX__) return { ok: false, error: "In Firefox, download the HTML report, open it and use Print → Save to PDF." };
   const rec = (await chrome.storage.local.get("report:" + reportId))["report:" + reportId] as RunRecord | undefined;
   if (!rec) return { ok: false, error: "This report no longer exists." };
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
@@ -303,7 +326,7 @@ async function reportPdf(reportId: string): Promise<PdfReply> {
 }
 
 chrome.runtime.onMessage.addListener((msg: PanelMessage, sender, reply) => {
-  if (!trustedSender(sender, chrome.runtime.id)) return false;
+  if (!trustedSender(sender, chrome.runtime.id, chrome.runtime.getURL(""))) return false;
   if (!msg || typeof msg !== "object" || !MESSAGE_TYPES.has(msg.type) || (msg.tabId !== undefined && !Number.isInteger(msg.tabId))) {
     reply({ ok: false, error: "unknown message" });
     return false;
@@ -352,7 +375,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   runs.get(tabId)?.stop("tab-closed");
 });
 
-chrome.debugger.onDetach.addListener((src, reason) => {
+chrome.debugger?.onDetach.addListener((src, reason) => {
   if (src.tabId !== undefined) {
     const s = runs.get(src.tabId);
     if (s && !s.stoppedFlag) {

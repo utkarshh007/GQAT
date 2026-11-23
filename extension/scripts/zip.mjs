@@ -1,11 +1,13 @@
 // Packs dist/ into netras-spider-<version>.zip for the Chrome Web Store (no dependencies: deflate + CRC from zlib).
+// --firefox packs dist-firefox/ into netras-spider-firefox-<version>.zip for addons.mozilla.org or about:debugging.
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const dist = join(root, "dist");
+const firefox = process.argv.includes("--firefox");
+const dist = join(root, firefox ? "dist-firefox" : "dist");
 const { version } = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
 
 function walk(dir) {
@@ -56,6 +58,6 @@ end.writeUInt16LE(centrals.length / 2, 8);
 end.writeUInt16LE(centrals.length / 2, 10);
 end.writeUInt32LE(cdir.length, 12);
 end.writeUInt32LE(offset, 16);
-const out = join(root, `netras-spider-${version}.zip`);
+const out = join(root, `netras-spider-${firefox ? "firefox-" : ""}${version}.zip`);
 writeFileSync(out, Buffer.concat([...locals, cdir, end]));
 console.log(`wrote ${relative(process.cwd(), out)} (${centrals.length / 2} files)`);

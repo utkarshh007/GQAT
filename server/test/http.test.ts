@@ -167,6 +167,15 @@ describe("CORS", () => {
     assert.equal(r.headers.get("vary"), "Origin");
   });
 
+  it("allows a Firefox extension (moz-extension://<install UUID>) and refuses look-alikes", async () => {
+    const ff = "moz-extension://1b2c3d4e-0000-4abc-8def-0123456789ab";
+    const r = await call(open, "/v1/me", { headers: { origin: ff } });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("access-control-allow-origin"), ff);
+    const bad = await call(open, "/v1/me", { headers: { origin: "moz-extension://evil.example" } });
+    assert.equal(bad.headers.get("access-control-allow-origin"), null);
+  });
+
   it("answers preflight requests", async () => {
     const res = await fetch(open.url + "/v1/decide", {
       method: "OPTIONS",

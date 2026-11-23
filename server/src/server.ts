@@ -39,12 +39,14 @@ class HttpError extends Error {
   }
 }
 
-const EXTENSION_ORIGIN = /^chrome-extension:\/\/([a-p]{32})$/;
+// Chrome and other Chromium browsers: chrome-extension://<32 letters a–p>. Firefox: moz-extension://<a UUID chosen per
+// installation> (ALLOWED_EXTENSION_IDS can list that UUID).
+const EXTENSION_ORIGIN = /^(?:chrome-extension:\/\/([a-p]{32})|moz-extension:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))$/;
 
 export function isAllowedOrigin(origin: string, allowedIds: string[]): boolean {
   const m = EXTENSION_ORIGIN.exec(origin);
   if (!m) return false;
-  return allowedIds.length === 0 || allowedIds.includes(m[1]!);
+  return allowedIds.length === 0 || allowedIds.includes((m[1] ?? m[2])!);
 }
 
 type Route = { method: "GET" | "POST"; limiter: keyof RateLimits; handler: (ctx: Ctx) => Promise<unknown> };
