@@ -8,6 +8,7 @@
 import type { SecCtx } from "../context.ts";
 import type { SecTest } from "../registry.ts";
 import { withParam } from "../../probes.ts";
+import { login, signOut } from "../../login.ts";
 import { cacheAllowsSensitive, DEFAULT_CREDENTIALS, enumerationDiffers, insecurePersistentCookie, weakResetToken, weakSecurityQuestions } from "../authnhelpers.ts";
 
 type Flow = { url?: string; login?: string; change?: string; cookie?: string; param?: string; user?: string };
@@ -75,12 +76,11 @@ const defaultCredentials: SecTest = {
   title: "Default / Well-known Credentials",
   area: "authn",
   needs: "standard",
+  // A few real sign-ins through the login form take longer than a page read.
+  weight: 3,
   async run(ctx, until) {
     const flows = (await labManifest(ctx))["default"] ?? [];
-    if (!flows.length) {
-      ctx.note("Default-credentials was not run: no login endpoint was identified to test a small set of well-known defaults against.");
-      return;
-    }
+    if (!flows.length) return siteLoginDefaults(ctx, until);
     for (const f of flows) {
       if (ctx.out(until) || !f.login) return;
       ctx.check();
@@ -110,6 +110,65 @@ const defaultCredentials: SecTest = {
     }
   },
 };
+
+/**
+ * The default-credential check on a real site: the site's own login form (a page seen with a password field, else the
+ * usual sign-in addresses), filled in the way a user does. A random, certainly-wrong pair goes first as a control: if
+ * the site "accepts" that too, success cannot be told apart and nothing is reported. Then at most the few well-known
+ * pairs, stopping on the first that signs in. The session it opens is cleared afterwards and the run's own test
+ * account, if any, signs in again.
+ */
+async function siteLoginDefaults(ctx: SecCtx, until: number): Promise<void> {
+  const s = ctx.s;
+  const seen = ctx.snaps.find((p) => p.forms.some((f) => f.hasPassword))?.url;
+  const loginUrl = seen ?? ctx.root;
+  const restore = async () => {
+    await signOut(s);
+    const acct = s.cfg.accounts[0];
+    if (acct?.password) await login(s, acct);
+  };
+  const attempt = (user: string, pass: string) => login(s, { role: "default-credential check", loginUrl, username: user, password: pass }, { quiet: true });
+  ctx.check();
+  const wasSignedIn = !!s.signedInAs;
+  if (await attempt(`nsp-${rid()}`, `wrong-${rid()}-${rid()}`)) {
+    await restore();
+    ctx.note("Default-credentials was not judged: the login page also moved on for a random wrong username and password, so a real sign-in could not be told apart.");
+    return;
+  }
+  let hit: { user: string; pass: string } | null = null;
+  let tried = 0;
+  for (const pair of DEFAULT_CREDENTIALS) {
+    if (ctx.out(until)) break;
+    tried++;
+    ctx.check();
+    if (await attempt(pair.user, pair.pass)) {
+      hit = pair;
+      break;
+    }
+  }
+  const loginPage = s.currentUrl;
+  if (!hit) {
+    if (wasSignedIn) await restore();
+    const where = seen ? ctx.short(seen) : "the site";
+    if (tried < DEFAULT_CREDENTIALS.length) {
+      ctx.s.partialCheck("vapt", `Default-credentials ran out of time after ${tried} of ${DEFAULT_CREDENTIALS.length} well-known pairs at ${where}.`);
+      return;
+    }
+    ctx.note(`Default-credentials tried the login at ${where} with ${DEFAULT_CREDENTIALS.length} well-known pairs (admin/admin, test/test, demo/demo); none signed in. It never brute-forces or guesses real passwords.`);
+    return;
+  }
+  const path = new URL(seen ?? loginPage).pathname;
+  // The finding's screenshot shows the signed-in page; the session is cleared right after.
+  ctx.finding({
+    severity: "critical",
+    kind: "default-credentials",
+    title: `Default credentials accepted on ${path}`,
+    detail: `The login form at ${path} signed in with a well-known default pair (${hit.user} / ${hit.pass}): the password field went away and the site moved on to ${ctx.short(loginPage)}. A random wrong username and password were refused first, so this is a real sign-in. At most ${DEFAULT_CREDENTIALS.length} well-known pairs were tried and the check stopped on the first success: not brute force, no real user's password was guessed.`,
+    url: loginPage,
+    steps: [`Open ${seen ?? ctx.root}`, `Sign in with the username "${hit.user}" and the password "${hit.pass}"`, `Observe you are signed in (${ctx.short(loginPage)}): a shipped or default account was never changed`],
+  });
+  await restore();
+}
 
 // ---------------------------------------------------------------- weak lockout (bounded wrong-password probe)
 const weakLockout: SecTest = {

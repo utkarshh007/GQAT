@@ -105,8 +105,13 @@ export async function signOut(s: Session): Promise<void> {
   s.say("Signed out (cleared this site's cookies and storage) to switch test accounts.");
 }
 
+/** How a sign-in attempt behaves. `quiet`: a probe (the default-credential check), not the run's test account: a refused
+ * sign-in is not logged or reported, and a successful one does not become the run's session. */
+export type LoginOptions = { quiet?: boolean };
+
 /** Signs in with a configured test account. Returns true when the run is signed in afterwards. */
-export async function login(s: Session, acct: Account): Promise<boolean> {
+export async function login(s: Session, acct: Account, opts: LoginOptions = {}): Promise<boolean> {
+  const failed = (s: Session, acct: Account, why: string) => (opts.quiet ? false : failedSignIn(s, acct, why));
   if (!acct.password) {
     s.say(`Test account "${acct.role}" has no password (passwords are forgotten when the browser closes); enter it again in the scan settings.`);
     return false;
@@ -114,6 +119,8 @@ export async function login(s: Session, acct: Account): Promise<boolean> {
   if (s.signedInAs && s.signedInAs !== acct.role) await signOut(s);
   const { info, alreadyIn } = await openLoginPage(s, acct);
   if (!info) {
+    // A probe proves nothing without a login form to type into (an existing session is not its success).
+    if (opts.quiet) return false;
     if (s.signedInAs === acct.role) return true;
     if (alreadyIn) {
       s.say(`Test account "${acct.role}": ${shortUrl(acct.loginUrl)} leads straight to ${shortUrl(alreadyIn)} with no login form: this browser is already signed in to the site; the scan continues with that session.`);
@@ -146,18 +153,19 @@ export async function login(s: Session, acct: Account): Promise<boolean> {
     const after = await readUntil(s, (i) => !loginFields(i.raw.controls).pw || i.raw.errors.some((e) => !errorsBefore.includes(e)), 12000);
     const left = loginFields(after.raw.controls);
     if (left.code) {
-      s.say(`Test account "${acct.role}": the site asks for a one-time code or CAPTCHA after the password; the spider cannot complete that step. Use an account without two-factor sign-in for scans.`);
+      if (!opts.quiet) s.say(`Test account "${acct.role}": the site asks for a one-time code or CAPTCHA after the password; the spider cannot complete that step. Use an account without two-factor sign-in for scans.`);
       return false;
     }
     if (left.pw) {
       const err = after.raw.errors.find((e) => !errorsBefore.includes(e));
       const fivexx = w.statuses.find((x) => x >= 500);
       if (fivexx || w.exceptions.length) {
-        s.addFinding({ severity: "major", kind: "login-failed", title: `Signing in fails with ${fivexx ? `HTTP ${fivexx}` : "a JavaScript error"}`, detail: `Signing in as the "${acct.role}" test account at ${shortUrl(loginPage)} made ${fivexx ? `the server answer HTTP ${fivexx}` : `the page throw: ${w.exceptions[0]}`}.`, url: loginPage, expectation: fivexx ? `Observe the HTTP ${fivexx} response in DevTools → Network.` : "Observe the error in DevTools → Console." });
+        if (!opts.quiet) s.addFinding({ severity: "major", kind: "login-failed", title: `Signing in fails with ${fivexx ? `HTTP ${fivexx}` : "a JavaScript error"}`, detail: `Signing in as the "${acct.role}" test account at ${shortUrl(loginPage)} made ${fivexx ? `the server answer HTTP ${fivexx}` : `the page throw: ${w.exceptions[0]}`}.`, url: loginPage, expectation: fivexx ? `Observe the HTTP ${fivexx} response in DevTools → Network.` : "Observe the error in DevTools → Console." });
         return false;
       }
       return failed(s, acct, err ? `the site refused the sign-in: "${err.slice(0, 120)}". Check the username and password` : "the login page stayed open after submitting (wrong username or password?)");
     }
+    if (opts.quiet) return true;
     s.signedInAs = acct.role;
     s.loginPath = new URL(loginPage).pathname;
     s.say(`Signed in as "${acct.role}" (${acct.username}).`);
@@ -177,7 +185,7 @@ async function submit(s: Session, f: LoginFields): Promise<void> {
 
 /** A sign-in that did not work: said in the run log and noted in the report, not counted as a site defect (the
  * account details are the usual cause). */
-function failed(s: Session, acct: Account, why: string): false {
+function failedSignIn(s: Session, acct: Account, why: string): false {
   s.say(`Could not sign in as "${acct.role}" (${acct.username}): ${why}.`);
   s.addFinding({ severity: "info", kind: "login-failed", title: `Could not sign in as the "${acct.role}" test account`, detail: `The spider could not sign in as ${acct.username}: ${why}. Pages behind the login were not tested with this account.`, screenshot: true, expectation: `Observe: ${why}.` });
   return false;
