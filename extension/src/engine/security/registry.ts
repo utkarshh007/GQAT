@@ -20,6 +20,8 @@ export type SecTest = {
   needs: SafetyLevel;
   /** Relative share of its area's time budget (default 1). */
   weight?: number;
+  /** Time it needs at the least (e.g. real sign-ins through a form); taken from later tests when its share is smaller. */
+  minMs?: number;
   run(ctx: SecCtx, until: number): Promise<void>;
 };
 

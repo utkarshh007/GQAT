@@ -12,6 +12,23 @@ export const DEFAULT_CREDENTIALS: { user: string; pass: string }[] = [
   { user: "demo", pass: "demo" },
 ];
 
+/**
+ * A SMALL fixed set of generic SQL-injection login-bypass payloads (OWASP WSTG 04-04 / 07-05). Each makes a login query
+ * built as "username = '…' AND password = '…'" always true, or comments out the password check, in the quoting styles
+ * of the common databases. `pass: null` means a random wrong password is typed, so only the injection can sign in.
+ */
+export const SQLI_LOGIN_PAYLOADS: { user: string; pass: string | null }[] = [
+  // Each attempt is a real sign-in through the form, so this list is kept short: these six cover the comment styles
+  // (--, #) and the quote styles (', ", ')) that the common databases use, which is where nearly all real hits come
+  // from. A longer list costs the rest of the security suite more time than the extra coverage is worth.
+  { user: "admin' --", pass: null },
+  { user: "admin' #", pass: null },
+  { user: "admin", pass: "' or 1=1--" },
+  { user: "' or '1'='1' --", pass: null },
+  { user: "admin') --", pass: null },
+  { user: 'admin" --', pass: null },
+];
+
 const NOUSER = /(no account|not found|no such user|unknown user|does not exist|isn'?t registered|user unknown)/i;
 const WRONGPW = /(wrong password|incorrect password|invalid password|bad password)/i;
 

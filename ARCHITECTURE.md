@@ -222,7 +222,7 @@ status/redirect — never attacker JavaScript actually executed, never real data
 | `injection` | `sql-injection`, `nosql-injection`, `command-injection`, `file-inclusion`, `ssrf`, `xxe`, `xml-injection`, `ldap-injection`, `orm-injection`, `ssi-injection`, `xpath-injection`, `http-response-splitting`, `http-smuggling`, `parameter-pollution`, `host-header-injection` |
 | `client-side` | `html-injection`, `dom-xss`, `iframe-injection`, `client-url-redirect`, `css-injection`, `client-resource-manipulation`, `websocket-insecure`, `postmessage-insecure`, `web-storage-sensitive` |
 | `session` | `session-fixation`, `session-not-rotated`, `session-not-invalidated-logout`, `no-session-timeout`, `exposed-session-id`, `weak-session-id`, `session-puzzling` |
-| `authn` | `default-credentials`, `weak-lockout`, `auth-schema-bypass`, `username-enumeration`, `remember-password-insecure`, `browser-cache-sensitive`, `weak-password-policy`, `weak-security-question`, `insecure-password-reset`, `alt-channel-weak-auth` |
+| `authn` | `default-credentials`, `sqli-auth-bypass`, `weak-lockout`, `auth-schema-bypass`, `username-enumeration`, `remember-password-insecure`, `browser-cache-sensitive`, `weak-password-policy`, `weak-security-question`, `insecure-password-reset`, `alt-channel-weak-auth` |
 | `authz` | `idor`, `privilege-escalation`, `authz-bypass`, `directory-traversal`, `oauth-misconfig` |
 | `logic` | `business-logic-validation`, `request-forgery-logic`, `integrity-check-missing`, `timing-leak`, `rate-limit-missing`, `workflow-bypass`, `app-misuse-defense`, `unexpected-file-type-upload`, `malicious-file-upload`, `race-condition` |
 | `crypto` | `weak-cipher`, `padding-oracle`, `cleartext-submission`, `cleartext-channel` |

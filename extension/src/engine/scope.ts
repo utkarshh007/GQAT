@@ -45,7 +45,9 @@ export function inScope(url: string, scope: string[]): boolean {
   for (const raw of scope) {
     const e = parseScopeEntry(raw);
     if (!e) continue;
-    if (e.protocol !== u.protocol || e.port !== u.port) continue;
+    if (e.port !== u.port) continue;
+    // An http:// entry also covers the same site upgraded to https:// (default ports); never the reverse.
+    if (e.protocol !== u.protocol && !(e.protocol === "http:" && u.protocol === "https:" && !e.port)) continue;
     const hostOk = e.wildcard ? host === e.host || host.endsWith("." + e.host) : host === e.host;
     if (!hostOk) continue;
     if (e.path !== "/" && !(u.pathname + "/").startsWith(e.path)) continue;

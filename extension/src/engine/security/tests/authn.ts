@@ -9,7 +9,7 @@ import type { SecCtx } from "../context.ts";
 import type { SecTest } from "../registry.ts";
 import { withParam } from "../../probes.ts";
 import { login, signOut } from "../../login.ts";
-import { cacheAllowsSensitive, DEFAULT_CREDENTIALS, enumerationDiffers, insecurePersistentCookie, weakResetToken, weakSecurityQuestions } from "../authnhelpers.ts";
+import { cacheAllowsSensitive, DEFAULT_CREDENTIALS, enumerationDiffers, insecurePersistentCookie, SQLI_LOGIN_PAYLOADS, weakResetToken, weakSecurityQuestions } from "../authnhelpers.ts";
 
 type Flow = { url?: string; login?: string; change?: string; cookie?: string; param?: string; user?: string };
 
@@ -78,6 +78,7 @@ const defaultCredentials: SecTest = {
   needs: "standard",
   // A few real sign-ins through the login form take longer than a page read.
   weight: 3,
+  minMs: 25000,
   async run(ctx, until) {
     const flows = (await labManifest(ctx))["default"] ?? [];
     if (!flows.length) return siteLoginDefaults(ctx, until);
@@ -169,6 +170,76 @@ async function siteLoginDefaults(ctx: SecCtx, until: number): Promise<void> {
   });
   await restore();
 }
+
+// ---------------------------------------------------------------- SQL injection login bypass (bounded payload set)
+const sqliLoginBypass: SecTest = {
+  id: "sqli-auth-bypass",
+  title: "Authentication Bypass via SQL Injection",
+  area: "authn",
+  needs: "standard",
+  // Up to a dozen real sign-ins through the login form.
+  weight: 3,
+  minMs: 40000,
+  async run(ctx, until) {
+    const s = ctx.s;
+    // A page seen with a password field, else the site root (the login helper then tries the usual sign-in addresses).
+    const seen = ctx.snaps.find((p) => p.forms.some((f) => f.hasPassword))?.url;
+    let loginUrl = seen ?? ctx.root;
+    const restore = async () => {
+      await signOut(s);
+      const acct = s.cfg.accounts[0];
+      if (acct?.password) await login(s, acct);
+    };
+    const attempt = (user: string, pass: string) => login(s, { role: "SQL injection login check", loginUrl, username: user, password: pass }, { quiet: true });
+    ctx.check();
+    const wasSignedIn = !!s.signedInAs;
+    // Control: a random wrong pair must be refused, or a "success" cannot be told apart.
+    if (await attempt(`nsp-${rid()}`, `wrong-${rid()}-${rid()}`)) {
+      await restore();
+      ctx.note("SQL injection login bypass was not judged: the login page also moved on for a random wrong username and password, so a real sign-in could not be told apart.");
+      return;
+    }
+    // A refused sign-in leaves the login form on screen; with none, there is nothing to inject into.
+    if (!seen) {
+      if (!(await ctx.call(() => !!document.querySelector("input[type=password]")).catch(() => false))) {
+        ctx.note("SQL injection login bypass was not run: no login form (a password field) was found on the site.");
+        return;
+      }
+      // The login page the control found: the payloads go straight there instead of searching again.
+      loginUrl = s.currentUrl;
+    }
+    let hit: { user: string; pass: string } | null = null;
+    let tried = 0;
+    for (const p of SQLI_LOGIN_PAYLOADS) {
+      if (ctx.out(until)) break;
+      tried++;
+      ctx.check();
+      const pair = { user: p.user, pass: p.pass ?? `wrong-${rid()}-${rid()}` };
+      if (await attempt(pair.user, pair.pass)) {
+        hit = pair;
+        break;
+      }
+    }
+    const landed = s.currentUrl;
+    const where = seen ? ctx.short(seen) : "the site";
+    if (!hit) {
+      if (wasSignedIn) await restore();
+      if (tried < SQLI_LOGIN_PAYLOADS.length) ctx.s.partialCheck("vapt", `SQL injection login bypass ran out of time after ${tried} of ${SQLI_LOGIN_PAYLOADS.length} payloads at ${where}.`);
+      else ctx.note(`SQL injection login bypass tried ${SQLI_LOGIN_PAYLOADS.length} generic payloads (such as admin' -- and ' or 1=1--) at ${where}; none signed in.`);
+      return;
+    }
+    const path = new URL(seen ?? landed).pathname;
+    ctx.finding({
+      severity: "critical",
+      kind: "sqli-auth-bypass",
+      title: `Login bypassed with SQL injection on ${path}`,
+      detail: `The login form at ${path} signed in with the username "${hit.user}" and the password "${hit.pass}", which is SQL injection rather than a real credential: the password field went away and the site moved on to ${ctx.short(landed)}. A random wrong username and password were refused first, so this is a real sign-in. The login query is built by joining the typed text into SQL, so anyone can sign in (often as the first account, usually an administrator) without knowing a password, and the same flaw can usually read the whole database.`,
+      url: landed,
+      steps: [`Open ${seen ?? ctx.root}`, `Type the username ${hit.user}`, `Type the password ${hit.pass}`, "Press the sign-in button", `Observe you are signed in (${ctx.short(landed)}) without a valid password`],
+    });
+    await restore();
+  },
+};
 
 // ---------------------------------------------------------------- weak lockout (bounded wrong-password probe)
 const weakLockout: SecTest = {
@@ -482,6 +553,7 @@ const altChannelWeakAuth: SecTest = {
 
 export const authnTests: SecTest[] = [
   defaultCredentials,
+  sqliLoginBypass,
   weakLockout,
   authSchemaBypass,
   usernameEnumeration,

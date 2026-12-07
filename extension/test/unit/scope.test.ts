@@ -14,6 +14,14 @@ test("inScope matches origin, protocol and port exactly", () => {
   assert.equal(inScope("not a url", scope), false);
 });
 
+test("an http:// scope also covers the same site upgraded to https://, never the reverse", () => {
+  assert.equal(inScope("https://testfire.net/login.jsp", ["http://testfire.net"]), true);
+  assert.equal(inScope("https://testfire.net:8443/", ["http://testfire.net"]), false);
+  assert.equal(inScope("https://localhost/", ["http://localhost:4517"]), false);
+  assert.equal(inScope("https://other.test/", ["http://testfire.net"]), false);
+  assert.equal(inScope("http://testfire.net/", ["https://testfire.net"]), false);
+});
+
 test("inScope supports subdomain wildcards and path prefixes", () => {
   assert.equal(inScope("https://a.acme.test/", ["https://*.acme.test"]), true);
   assert.equal(inScope("https://acme.test/", ["https://*.acme.test"]), true);

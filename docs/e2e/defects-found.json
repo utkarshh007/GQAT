@@ -13,7 +13,7 @@
     {
       "id": 3,
       "name": "API returns 500 on a particular input (/api/search with a quote)",
-      "finding": "API GET /api/search?q returned 500"
+      "finding": "API GET /api/search?q returns 500 when query parameter \"q\" set to a single quote"
     },
     {
       "id": 4,
@@ -41,17 +41,17 @@
       "finding": "1 form field(s) without a label: /newsletter.html"
     },
     {
-      "id": 9,
-      "name": "Button that does nothing (Dashboard > Export CSV)",
-      "finding": "Button \"Export CSV\" does nothing"
-    },
-    {
       "id": 10,
       "name": "Slow page > 3 s (/reports.html)",
       "finding": "Slow page: /reports.html took 3.6 s to load"
     }
   ],
-  "missed": [],
+  "missed": [
+    {
+      "id": 9,
+      "name": "Button that does nothing (Dashboard > Export CSV)"
+    }
+  ],
   "v11Found": [
     {
       "id": 11,
@@ -111,7 +111,7 @@
     {
       "id": 22,
       "name": "Broken icon image (home, /icons/truck.svg)",
-      "finding": "Broken icon on /: image http://localhost:4770/icons/truck.svg failed to load"
+      "finding": "Broken icon on /: image http://localhost:4557/icons/truck.svg failed to load"
     },
     {
       "id": 23,
@@ -181,7 +181,7 @@
     {
       "id": 36,
       "name": "Broken external link (partner site /discontinued)",
-      "finding": "Broken external link: http://localhost:4771/discontinued returns 404"
+      "finding": "Broken external link: http://localhost:4558/discontinued returns 404"
     },
     {
       "id": 37,

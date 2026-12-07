@@ -42,7 +42,10 @@ export function scopeOrigins(req: Pick<DecideRequest, "scope" | "page">): Set<st
   const out = new Set<string>();
   for (const s of req.scope ?? []) {
     try {
-      out.add(new URL(s).origin);
+      const u = new URL(s);
+      out.add(u.origin);
+      // An http:// entry also covers the same site upgraded to https:// (default ports), as in the extension.
+      if (u.protocol === "http:" && !u.port) out.add(`https://${u.host}`);
     } catch {
       /* ignore malformed scope entries */
     }

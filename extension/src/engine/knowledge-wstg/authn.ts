@@ -11,6 +11,13 @@ export const authnKnowledge: Record<string, Knowledge> = {
     "Change or disable every default account before go-live, and force a password change on first use. Keep a checklist of shipped accounts (`admin`, `root`, `test`, vendor accounts) and verify none still accept their default. Add the defaults to a blocked-password list.",
     [WSTG("04-Authentication_Testing/02-Testing_for_Default_Credentials"), CHEAT("Authentication_Cheat_Sheet"), CWE(1392)],
   ),
+  "sqli-auth-bypass": k(
+    "authn",
+    "The login can be passed without a password by typing SQL into it. We entered a generic SQL injection (such as `admin' --` or `' or 1=1--`) in the username or password box and the site signed us in, after first checking that a random wrong username and password were refused.",
+    "Anyone can sign in as any user, usually the first account in the table, which is typically the administrator, without knowing a password. The same flaw normally lets an attacker read, change or delete the whole database.",
+    "Never build the login query by joining the typed text into SQL. Use parameterised queries, e.g. `SELECT id, hash FROM users WHERE username = ?`, then compare the password hash in code (bcrypt/Argon2). Give the database account only the rights it needs, and log and alert on failed sign-ins that contain quotes or SQL comments.",
+    [WSTG("07-Input_Validation_Testing/05-Testing_for_SQL_Injection"), CHEAT("SQL_Injection_Prevention_Cheat_Sheet"), CWE(89)],
+  ),
   "weak-lockout": k(
     "authn",
     "The login lets someone keep trying passwords with no brake. We sent a few deliberately-wrong passwords for a test account and every one was processed normally — no lockout, no slow-down, no CAPTCHA (we stopped at a small, safe cap).",
