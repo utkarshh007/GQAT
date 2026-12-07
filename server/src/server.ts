@@ -6,6 +6,7 @@ import type { Config } from "./config.ts";
 import { portalRoutes } from "./portal/http.ts";
 import type { Portal } from "./portal/portal.ts";
 import type { Notifier } from "./portal/notify.ts";
+import type { Mailer } from "./mailer.ts";
 import { DEFAULT_RATE_LIMITS, LicenceStore, PLANS, RateLimiter, type Licence, type MeterKind, type RateLimits } from "./licences.ts";
 import {
   DecideRequestSchema,
@@ -27,6 +28,8 @@ export type AppDeps = {
   portal?: Portal;
   /** Account emails (welcome, sign-in alerts, operator notices); unset: none are sent. */
   notifier?: Notifier;
+  /** The shared mailer, so the portal can email a password-reset link; unset: links are shown, never sent. */
+  mailer?: Mailer;
 };
 
 class HttpError extends Error {
@@ -165,7 +168,7 @@ export function createApp(deps: AppDeps): Server {
   };
 
   const portalHandler = deps.portal
-    ? portalRoutes({ portal: deps.portal, readJson, isAllowedExtensionOrigin: (o) => isAllowedOrigin(o, config.allowedExtensionIds), publicOrigin: config.portalOrigin, secureCookies: config.secureCookies, notifier: deps.notifier })
+    ? portalRoutes({ portal: deps.portal, readJson, isAllowedExtensionOrigin: (o) => isAllowedOrigin(o, config.allowedExtensionIds), publicOrigin: config.portalOrigin, secureCookies: config.secureCookies, notifier: deps.notifier, mailer: deps.mailer })
     : null;
 
   const handle = async (req: IncomingMessage, res: ServerResponse, state: { licenceId?: string }) => {

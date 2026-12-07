@@ -48,6 +48,34 @@ curl -H "Authorization: Bearer ns_live_..." http://127.0.0.1:8787/v1/me
 | `PAYMENT_PROVIDER` | unset | `razorpay` (with `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) or `dev` (local testing; refused when `NODE_ENV=production`). Unset: plan purchases are off. See PORTAL.md. |
 | `ALLOW_PRIVATE_TARGETS` | unset | `1` lets self-serve users scan localhost/private addresses (development; ignored in production). |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Override for a proxy/gateway. |
+| `SMTP_HOST` | `smtp.gmail.com` | Mail server for outgoing account email. |
+| `SMTP_PORT` | from `SMTP_SECURITY` | `465` for TLS, `587` for STARTTLS, `25` for none. |
+| `SMTP_SECURITY` | from `SMTP_PORT` | `tls` (implicit TLS), `starttls`, or `none` (only to a relay on this machine or a private address). |
+| `SMTP_USER` | unset | SMTP username. With `SMTP_USER` and `SMTP_PASS` unset, email is off unless it is configured in the portal. |
+| `SMTP_PASS` | unset | SMTP password (a Gmail app password; its spaces are ignored). Never logged. |
+| `SMTP_AUTH` | `auto` | `auto` (PLAIN or LOGIN, whichever the server offers), `login`, `plain`, or `none` for a relay that authorises by address. |
+| `MAIL_FROM` | `SMTP_USER` | The From address and the envelope sender. |
+| `MAIL_FROM_NAME` | `SpiderNetra` | The display name in the From header. |
+| `MAIL_REPLY_TO` | unset | Default Reply-To. |
+| `SMTP_TLS_REJECT_UNAUTHORIZED` | `1` | `0` accepts a self-signed certificate (an internal relay only). |
+| `SMTP_TIMEOUT_MS` | `20000` | Timeout for each SMTP conversation. |
+| `NOTIFY_EMAIL` | `MAIL_FROM` | Where sign-up and sign-in notices for the operator go. |
+| `SETTINGS_KEY` | unset | 32 random bytes as hex, used to encrypt the SMTP password saved in the portal. Unset: a key is generated and kept in the database, which protects the password from a stray log line but not from anyone holding the database file. |
+
+### Outgoing email
+
+Account email (the welcome message, sign-in alerts, operator notices and password-reset links) is off until an SMTP
+server is configured. There are two places to do it, and they work together:
+
+- **The environment**, with the `SMTP_*` variables above. This is the starting point and the fallback.
+- **The operations portal**, under *Settings -> Email*, which a super admin or operations admin can edit while the
+  server runs: host, port, encryption, authentication mechanism, credentials, sender, Reply-To, certificate
+  verification, timeout, the operator address and which of the emails go out. It also tests the connection, sends a
+  test message and shows every delivery attempt with the mail server's own error text.
+
+Settings saved in the portal win over the environment, and apply to the next message without a restart. "Revert to
+environment" on that page deletes them, including the stored password. The password is encrypted at rest (see
+`SETTINGS_KEY`) and is never returned by the API: the portal only shows whether one is set.
 
 ## Licences
 
@@ -77,8 +105,9 @@ Metering (UTC calendar months):
   limited beyond the run limit.
 - Invalid requests (400) are not metered. `GET /v1/me` shows this month's usage and the plan limits.
 
-Rate limits per licence (token bucket, in memory, per process): `decide` 10/s with bursts of 20, `judge`
-2/s (burst 6), `report` 1/s (burst 3), `me` 5/s (burst 10). Over the limit: `429` with `Retry-After`.
+Rate limits per licence (token bucket, in memory, per process). No route hands out more than five requests at a
+time, and none refills faster than five a second: `decide` 5/s with bursts of 5, `judge` 2/s (burst 5), `report`
+1/s (burst 3), `me` 5/s (burst 5). Over the limit: `429` with `Retry-After`.
 
 ## API notes
 

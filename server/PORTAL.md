@@ -91,13 +91,48 @@ Admin additions: `GET /api/v1/admin/users?plan=&subscription=&source=&nearLimit=
 `POST /api/v1/admin/plans` (create), and the overview's sign-ups, free vs paid, revenue, payments, scans, scans by plan
 and workspaces near their limit.
 
-Rate limits (per process): sign-up 5/hour per address, sign-in 10 failures/15 min per email+address, scan starts
-30/minute per user, checkouts 10/hour per user, reset requests 5/hour per address.
+Rate limits (per process): every counted action allows at most **five** per window — sign-up 5/hour per address,
+scan starts 5/minute per user, checkouts 5/hour per user, reset requests 5/hour per address, payment verifications
+5/hour per address, email tests 5/10 min per administrator. Sign-in is stricter: **three** failures per
+email+address in 15 minutes.
 
 **Limits of enforcement**: the server is the authority for accounts, plans, credits and which scans are recorded and
 counted; a modified copy of the extension cannot obtain credits, plans or recorded scans it is not entitled to. The
 rule-based engine itself runs in the user's own browser, so the server cannot physically stop a modified local copy
 from testing a site; the account system governs the official extension, the record of scans and the hosted services.
+
+## Outgoing email (SMTP)
+
+Account email is configured in the portal under **Settings -> Email**, by a super admin or an operations admin
+(`platform.settings.manage`; a security auditor may read it). The environment's `SMTP_*` variables are the starting
+point and the fallback: with nothing saved they are used unchanged and shown read-only, and saved settings win from
+then on. Changes apply to the next message without a restart, and "Revert to environment" deletes them.
+
+What the page configures, and what the server does with it:
+
+| Setting | Notes |
+|---|---|
+| Host, port | Any SMTP server; the port follows the encryption unless it is set on purpose |
+| Encryption | `tls` (implicit, usually 465), `starttls` (usually 587), or `none` — refused unless the host is loopback or a private address, so a password never crosses the internet in the clear |
+| Authentication | `auto` (PLAIN or LOGIN, whichever the server offers), `login`, `plain`, or `none` for a relay that authorises by address |
+| Username, password | The password is encrypted with AES-256-GCM (see `SETTINGS_KEY` in README.md) and is never returned by the API: the page shows only whether one is set |
+| Certificate verification | On by default; off only for an internal relay with a self-signed certificate |
+| From name, From address, Reply-To | The From address is also the envelope sender |
+| Timeout | Per SMTP conversation, 1–120 seconds |
+| Operator address | Where sign-up and sign-in notices go; empty means none are sent |
+| Which emails go out | A master switch plus one switch each for the welcome email, the sign-in alert and the operator notices |
+
+Two tests sit beside the form. **Test connection** opens a real connection, greets the server, upgrades to TLS and
+signs in, then quits without sending; it reports the greeting, what the server offers and whether the credentials
+were accepted. **Send test email** sends one real message with the values on screen, saved or not. Both use the form
+as it stands, are limited to five attempts per administrator every ten minutes, and are audited — with the mail
+server's own error text as the reason when they fail, which is usually enough to find the mistake.
+
+Every delivery attempt is recorded in `mail_log` (the newest 2000) and listed on the page: kind, recipient, subject,
+server, result, the SMTP error and how long it took. Account email is queued and sent one message at a time in the
+background, so a slow or failing mail server never delays a sign-up or a sign-in; a failure is logged and recorded,
+never shown to the user. When email is on, an administrator's password-reset link is also emailed to the user
+instead of only being shown on screen.
 
 ## Architecture
 
@@ -123,10 +158,14 @@ write transaction (`BEGIN IMMEDIATE`), which also serializes quota reservations 
 | `src/portal/security.ts` | scrypt passwords, random tokens stored as SHA-256 hashes, origin normalization and matching |
 | `src/portal/rbac.ts` | The permission matrix (the only place roles map to permissions) |
 | `src/portal/portal.ts` | Business rules |
+| `src/portal/settings.ts` | Platform settings kept in the database (the SMTP configuration), secrets encrypted at rest, the mail log |
+| `src/mailer.ts` | The SMTP client (implicit TLS, STARTTLS or none; PLAIN, LOGIN or no authentication) and the send queue |
+| `src/portal/notify.ts` | The account emails themselves (welcome, sign-in alert, operator notice, test message) |
 | `src/portal/http.ts` | Routes, sessions, CSRF, login throttling, extension token auth, static UI with CSP |
 | `portal-ui/` | The web app |
 | `scripts/create-admin.ts` | Creates a platform admin (there is no public sign-up) |
 | `test/portal.test.ts`, `test/portal-http.test.ts` | Business-rule and HTTP tests |
+| `test/mail-settings.test.ts` | The SMTP conversation against a mock mail server, the settings, and their routes |
 
 ## Roles and permissions
 
@@ -146,6 +185,8 @@ act only in the platform-admin context. A customer role never grants platform ac
 | platform.users.read | ✓ | ✓ | | ✓ |
 | platform.usage.read | ✓ | ✓ | ✓ | |
 | platform.assessments.read | ✓ | ✓ | | |
+| platform.settings.read | ✓ | ✓ | | ✓ |
+| platform.settings.manage | ✓ | ✓ | | |
 | platform.organizations.manage, platform.users.manage, platform.quota.override | ✓ | ✓ | | |
 | platform.subscriptions.manage | ✓ | | ✓ | |
 | platform.audit.read | ✓ | | | ✓ |
@@ -214,6 +255,8 @@ All responses are JSON. Errors: `{ "error": { "code", "message", "correlationId"
   `GET /api/v1/admin/organizations/:id`, `POST …/:id/status`, `POST …/:id/subscription`, `POST …/:id/quota-overrides`,
   `GET /api/v1/admin/users`, `POST /api/v1/admin/users/:id/status`, `POST …/:id/platform-role`,
   `GET /api/v1/admin/plans`, `PATCH /api/v1/admin/plans/:id`, `GET /api/v1/admin/assessments`, `GET /api/v1/admin/audit`
+- Platform settings (email): `GET|PATCH /api/v1/admin/settings/email`, `POST …/email/test` (connect and sign in,
+  sending nothing), `POST …/email/test-send` (one real message), `POST …/email/revert`, `GET …/email/log`
 - Workspace (`/api/v1/orgs/:orgId/…`): `overview`, `members` (GET; `PATCH members/:userId`; `POST members/:userId/remove`;
   `POST members/:userId/transfer-ownership`), `invitations` (GET, POST, `POST :id/revoke`), `projects` (GET, POST,
   `POST :projectId/archive`, `POST :projectId/scopes`, `POST :projectId/scopes/:scopeId/remove`), `installations`
@@ -230,8 +273,9 @@ Lists take `limit` (max 100) and `offset`. Request bodies are validated with zod
 - **CSRF**: cookie-authenticated writes must send `X-SN-CSRF: 1` (a cross-site form cannot) and, when the browser sends
   `Origin`, it must equal the portal's origin.
 - **Passwords**: scrypt (N=16384, r=8, p=1), at least 12 characters and not a single character class. Sign-in errors
-  never reveal whether the email exists (an unknown email costs the same scrypt work). At most 10 failed attempts per
-  email and address in 15 minutes.
+  never reveal whether the email exists (an unknown email costs the same scrypt work). At most 3 failed attempts per
+  email and address in 15 minutes; the fourth is refused with `429` whether or not the password is right. The count
+  is per email and address together, so one attacker cannot lock another person out of their account.
 - **Invitations**: 256-bit single-use tokens, stored hashed, expire after 7 days, revocable; seats count pending
   invitations. No email service is configured: the inviter copies the one-time link. The token travels in the URL
   fragment, so it never reaches server logs.
@@ -266,6 +310,12 @@ To restore: stop the service, replace the file (and remove any `-wal`/`-shm` fil
 already applied are skipped. Test a restore regularly.
 
 ## Tests (what is verified)
+
+Email: the SMTP conversation against a mock mail server (AUTH LOGIN, AUTH PLAIN, no authentication, a rejected
+password, a refused connection, multi-line replies, the envelope and both body parts), that a queued message never
+throws into the caller, that saved settings override the environment and reverting goes back to it, that an omitted
+password keeps the stored one, that the password is in no API answer and in no audit entry, that incomplete or
+unsafe settings are refused, and that only the right platform roles can read and change them.
 
 `npm test` runs 125 tests (26 for the portal), including: tenant isolation over the API and in the rules; no
 self-elevation; invitation single use and expiry; seats; plan validation and versioning; module, scope, production

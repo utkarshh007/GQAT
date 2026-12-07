@@ -1,4 +1,5 @@
 // Runtime configuration, read from environment variables (see README.md).
+import type { MailAuth, MailConfig, MailSecurity } from "./mailer.ts";
 
 export type Config = {
   port: number;
@@ -24,10 +25,16 @@ export type Config = {
   /** ALLOW_PRIVATE_TARGETS=1 lets self-serve users scan localhost/private addresses (local development only). */
   allowPrivateTargets: boolean;
   production: boolean;
-  /** Outgoing email (welcome, sign-in alerts, operator notices): SMTP_USER + SMTP_PASS (a Gmail app password); unset: off. */
-  mail: { host: string; port: number; user: string; pass: string; fromName: string } | undefined;
-  /** Where sign-up and sign-in notices for the operator go (NOTIFY_EMAIL); defaults to SMTP_USER. */
+  /**
+   * Outgoing email (welcome, sign-in alerts, operator notices) as the environment configures it: an SMTP server and
+   * a From address (SMTP_USER or MAIL_FROM); unset: off. A platform admin can configure all of it in the portal
+   * instead (Settings -> Email); what is saved there wins, and this is the fallback.
+   */
+  mail: MailConfig | undefined;
+  /** Where sign-up and sign-in notices for the operator go (NOTIFY_EMAIL); defaults to the From address. */
   notifyEmail: string | undefined;
+  /** Key for the SMTP password at rest (SETTINGS_KEY, 32 bytes as hex or base64); unset: a key kept in the database. */
+  settingsKey: string | undefined;
 };
 
 export const DEFAULT_MODEL = "claude-opus-5-5";
@@ -57,16 +64,42 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     production: env.NODE_ENV === "production",
     secureCookies: env.COOKIE_SECURE === "1" || /^https:/i.test(env.PORTAL_ORIGIN ?? ""),
     mail: mailFrom(env),
-    notifyEmail: nonEmpty(env.NOTIFY_EMAIL) ?? nonEmpty(env.SMTP_USER),
+    notifyEmail: nonEmpty(env.NOTIFY_EMAIL) ?? nonEmpty(env.MAIL_FROM) ?? nonEmpty(env.SMTP_USER),
+    settingsKey: nonEmpty(env.SETTINGS_KEY),
   };
 }
 
-function mailFrom(env: NodeJS.ProcessEnv): Config["mail"] {
-  const user = nonEmpty(env.SMTP_USER);
+const SECURITIES: MailSecurity[] = ["tls", "starttls", "none"];
+const AUTHS: MailAuth[] = ["auto", "login", "plain", "none"];
+/** The port each security mode listens on by convention. */
+const PORT_FOR: Record<MailSecurity, number> = { tls: 465, starttls: 587, none: 25 };
+
+function mailFrom(env: NodeJS.ProcessEnv): MailConfig | undefined {
+  const user = nonEmpty(env.SMTP_USER) ?? "";
   // Gmail shows app passwords in groups of four ("abcd efgh ijkl mnop"): the spaces are not part of it.
-  const pass = nonEmpty(env.SMTP_PASS)?.replace(/\s+/g, "");
-  if (!user || !pass) return undefined;
-  return { host: nonEmpty(env.SMTP_HOST) ?? "smtp.gmail.com", port: intFrom(env.SMTP_PORT, 465), user, pass, fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "SpiderNetra" };
+  const pass = nonEmpty(env.SMTP_PASS)?.replace(/\s+/g, "") ?? "";
+  const fromEmail = nonEmpty(env.MAIL_FROM) ?? user;
+  const port = intFrom(env.SMTP_PORT, 0);
+  const askedSecurity = nonEmpty(env.SMTP_SECURITY)?.toLowerCase() as MailSecurity | undefined;
+  const security = askedSecurity && SECURITIES.includes(askedSecurity) ? askedSecurity : port === 587 ? "starttls" : port === 25 ? "none" : "tls";
+  const askedAuth = nonEmpty(env.SMTP_AUTH)?.toLowerCase() as MailAuth | undefined;
+  const authMethod = askedAuth && AUTHS.includes(askedAuth) ? askedAuth : "auto";
+  // Off unless the environment names a sender; with authentication (the default) credentials are needed too.
+  if (!fromEmail) return undefined;
+  if (authMethod !== "none" && (!user || !pass)) return undefined;
+  return {
+    host: nonEmpty(env.SMTP_HOST) ?? "smtp.gmail.com",
+    port: port || PORT_FOR[security],
+    security,
+    user,
+    pass,
+    authMethod,
+    fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "SpiderNetra",
+    fromEmail,
+    replyTo: nonEmpty(env.MAIL_REPLY_TO) ?? "",
+    rejectUnauthorized: env.SMTP_TLS_REJECT_UNAUTHORIZED !== "0",
+    timeoutMs: intFrom(env.SMTP_TIMEOUT_MS, 20_000),
+  };
 }
 
 function nonEmpty(v: string | undefined): string | undefined {

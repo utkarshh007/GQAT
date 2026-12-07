@@ -180,6 +180,7 @@ const PLATFORM_NAV = [
   ["plans", "Plans", "platform.organizations.read"],
   ["payments", "Payments", "platform.usage.read"],
   ["assessments", "Assessments", "platform.assessments.read"],
+  ["email", "Email (SMTP)", "platform.settings.read"],
   ["audit", "Audit log", "platform.audit.read"],
 ];
 const ORG_NAV = [
@@ -821,6 +822,201 @@ async function adminPlans() {
   ];
 }
 
+// ---------------------------------------------------------------- platform settings: outgoing email
+
+const SECURITY_LABELS = { tls: "TLS (implicit, usually port 465)", starttls: "STARTTLS (usually port 587)", none: "None (unencrypted, local relay only)" };
+const AUTH_LABELS = { auto: "Automatic (PLAIN or LOGIN)", login: "AUTH LOGIN", plain: "AUTH PLAIN", none: "None (the relay authorises by address)" };
+const DEFAULT_PORTS = { tls: 465, starttls: 587, none: 25 };
+const MAIL_KINDS = { welcome: "Welcome", signin: "Sign-in alert", operator: "Operator notice", test: "Test", password_reset: "Password reset", other: "Other" };
+
+/**
+ * The SMTP settings page: the connection, the sender, which account emails go out, a connection test, a test send,
+ * and the log of every delivery attempt. The password is write-only: the API never sends it back.
+ */
+async function adminEmail() {
+  const [s, log] = await Promise.all([api("/api/v1/admin/settings/email"), api("/api/v1/admin/settings/email/log?limit=100").catch(() => [])]);
+  const canEdit = state.me.platform.permissions.includes("platform.settings.manage");
+  const fields = {};
+  const result = h("div", {});
+  const logBox = h("div", {});
+  /** Redraws the delivery log on its own, so what is typed in the form is not lost. */
+  const refreshLog = async () => {
+    const rows = await api("/api/v1/admin/settings/email/log?limit=100").catch(() => []);
+    logBox.replaceChildren(...[logTable(rows)].flat());
+  };
+
+  const input = (name, label, opts = {}) => {
+    const id = `m-${name}`;
+    let el;
+    if (opts.type === "select") el = h("select", { id, disabled: !canEdit }, opts.options.map(([v, l]) => h("option", { value: v, selected: v === opts.value }, l)));
+    else if (opts.type === "checkbox") el = h("input", { id, type: "checkbox", checked: !!opts.value, disabled: !canEdit });
+    else el = h("input", { id, type: opts.type ?? "text", value: opts.value ?? "", placeholder: opts.placeholder, autocomplete: "off", spellcheck: "false", disabled: !canEdit, min: opts.min, max: opts.max });
+    fields[name] = { el, type: opts.type ?? "text" };
+    if (opts.type === "checkbox") return h("div", { class: "field" }, h("label", { class: "check", for: id }, el, label), opts.hint ? h("span", { class: "hint" }, opts.hint) : null);
+    return h("div", { class: "field" }, h("label", { for: id }, label), el, opts.hint ? h("span", { class: "hint" }, opts.hint) : null);
+  };
+  const read = () => {
+    const v = {};
+    for (const [k, { el, type }] of Object.entries(fields)) v[k] = type === "checkbox" ? el.checked : type === "number" ? Number(el.value) : el.value.trim();
+    return v;
+  };
+  /** What the form holds, as the API takes it. An untouched password field means "keep the stored one". */
+  const patch = () => {
+    const v = read();
+    const body = {
+      enabled: v.enabled, host: v.host, port: v.port, security: v.security, user: v.user, authMethod: v.authMethod,
+      fromName: v.fromName, fromEmail: v.fromEmail, replyTo: v.replyTo, rejectUnauthorized: v.rejectUnauthorized, timeoutMs: v.timeoutMs,
+      notifyEmail: v.notifyEmail, notices: { welcome: v.welcome, signin: v.signin, operator: v.operator },
+    };
+    if (v.pass !== "") body.pass = v.pass;
+    return body;
+  };
+
+  const server = h("div", { class: "card" },
+    h("h3", {}, "SMTP server"),
+    h("p", { class: "muted small" }, "Any SMTP server works. Gmail: smtp.gmail.com, port 465, TLS, your address and a 16-character app password."),
+    h("div", { class: "grid g2" },
+      input("host", "Host", { value: s.host, placeholder: "smtp.gmail.com" }),
+      input("port", "Port", { value: s.port, type: "number", min: 1, max: 65535 }),
+      input("security", "Encryption", { type: "select", value: s.security, options: Object.entries(SECURITY_LABELS) }),
+      input("authMethod", "Authentication", { type: "select", value: s.authMethod, options: Object.entries(AUTH_LABELS) }),
+      input("user", "Username", { value: s.user, placeholder: "you@example.com" }),
+      input("pass", "Password", { type: "password", placeholder: s.passwordSet ? "unchanged — type to replace" : "not set", hint: s.passwordSet ? "Stored encrypted. Leave blank to keep it." : "An app password, API key or mailbox password." }),
+    ),
+    h("div", { class: "grid g2" },
+      input("rejectUnauthorized", "Verify the server's TLS certificate", { type: "checkbox", value: s.rejectUnauthorized, hint: "Turn off only for a relay with a self-signed certificate on your own network." }),
+      input("timeoutMs", "Timeout (ms)", { value: s.timeoutMs, type: "number", min: 1000, max: 120000 }),
+    ),
+  );
+
+  const sender = h("div", { class: "card" },
+    h("h3", {}, "Sender"),
+    h("div", { class: "grid g3" },
+      input("fromName", "From name", { value: s.fromName, placeholder: "SpiderNetra" }),
+      input("fromEmail", "From address", { value: s.fromEmail, placeholder: "no-reply@example.com", hint: "Also the envelope sender. Most providers require an address they have verified." }),
+      input("replyTo", "Reply-To", { value: s.replyTo, placeholder: "optional" }),
+    ),
+  );
+
+  const notices = h("div", { class: "card" },
+    h("h3", {}, "Which emails go out"),
+    input("enabled", "Send account emails", { type: "checkbox", value: s.enabled, hint: "The master switch. Off keeps these settings but sends nothing." }),
+    h("div", { class: "grid g3" },
+      input("welcome", "Welcome email to each new user", { type: "checkbox", value: s.notices.welcome }),
+      input("signin", "Sign-in alert to the user", { type: "checkbox", value: s.notices.signin }),
+      input("operator", "Sign-up and sign-in notices to the operator", { type: "checkbox", value: s.notices.operator }),
+    ),
+    input("notifyEmail", "Operator address", { value: s.notifyEmail, placeholder: "ops@example.com", hint: "Where operator notices go. Empty: none are sent." }),
+  );
+
+  // Changing the encryption offers that mode's usual port, unless a port was chosen on purpose.
+  fields.security.el.addEventListener("change", (e) => {
+    const port = Number(fields.port.el.value);
+    if (Object.values(DEFAULT_PORTS).includes(port)) fields.port.el.value = DEFAULT_PORTS[e.target.value];
+  });
+
+  const busy = async (btn, fn) => {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Working…";
+    try {
+      await fn();
+    } catch (x) {
+      result.replaceChildren(h("div", { class: "banner bad", role: "alert" }, x.message));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  };
+
+  const saveBtn = () => {
+    const b = h("button", { class: "btn btn-primary", onclick: () => busy(b, async () => {
+      await api("/api/v1/admin/settings/email", { method: "PATCH", body: patch() });
+      await route();
+      flash("ok", "Email settings saved.");
+    }) }, "Save settings");
+    return b;
+  };
+
+  const testBtn = () => {
+    const b = h("button", { class: "btn", onclick: () => busy(b, async () => {
+      const r = await api("/api/v1/admin/settings/email/test", { method: "POST", body: { settings: patch() } });
+      result.replaceChildren(h("div", { class: "banner ok", role: "status" },
+        `Connected to ${r.host}:${r.port} in ${fmtNum(r.ms)} ms. ${r.tls ? "Encrypted" : "Not encrypted"}. ${r.authenticated ? "Credentials accepted." : "No credentials were sent."}`,
+        r.capabilities.length ? h("div", { class: "small muted" }, `Server offers: ${r.capabilities.join(", ").slice(0, 300)}`) : null));
+    }) }, "Test connection");
+    return b;
+  };
+
+  const sendTestBtn = () => {
+    const b = h("button", { class: "btn", onclick: () => busy(b, async () => {
+      const sent = await ask({
+        title: "Send a test email",
+        intro: "Sends one real message with the settings on screen, saved or not. It is recorded in the delivery log below.",
+        fields: [{ name: "to", label: "To", type: "email", value: state.me.user.email, required: true }],
+        submitLabel: "Send",
+        submit: (v) => api("/api/v1/admin/settings/email/test-send", { method: "POST", body: { to: v.to, settings: patch() } }),
+      });
+      if (sent) {
+        result.replaceChildren(h("div", { class: "banner ok", role: "status" }, `Test email sent to ${sent.to} through ${sent.host} in ${fmtNum(sent.ms)} ms.`));
+        await refreshLog();
+      }
+    }) }, "Send test email");
+    return b;
+  };
+
+  const revert = h("button", { class: "btn btn-danger", onclick: async () => {
+    if (await ask({
+      title: "Revert to the environment",
+      intro: "Deletes the saved settings, including the stored password. The server goes back to the SMTP_* environment variables, or sends no email if there are none. Audited.",
+      fields: [reasonField], danger: true, submitLabel: "Revert",
+      submit: (v) => api("/api/v1/admin/settings/email/revert", { method: "POST", body: v }),
+    })) route();
+  } }, "Revert to environment");
+
+  logBox.replaceChildren(...[logTable(log)].flat());
+  const stats = s.stats ?? { sent: 0, failed: 0, lastSentAt: null, lastFailure: null };
+  const sourceNote = s.source === "database"
+    ? `Saved in the portal${s.updatedBy ? ` by ${s.updatedBy}` : ""}${s.updatedAt ? ` on ${fmtDate(s.updatedAt)}` : ""}.`
+    : s.source === "environment"
+      ? "From the server's environment variables. Saving here stores the settings in the database, which then take precedence."
+      : "Nothing is configured yet, here or in the environment.";
+
+  return [
+    header("Email (SMTP)", "Outgoing account email: the welcome message, sign-in alerts, operator notices and password-reset links.",
+      canEdit ? [testBtn(), sendTestBtn(), saveBtn()] : []),
+    h("div", { class: "kpis" },
+      kpi("Status", s.ready ? "Sending" : s.enabled ? "Incomplete" : "Off", "Email is sent only when it is switched on and the settings are complete.", s.ready ? `${s.host}:${s.port}` : s.enabled ? "Fill in the missing fields below" : "Switch on 'Send account emails'"),
+      kpi("Settings from", s.source === "database" ? "The portal" : s.source === "environment" ? "The environment" : "Nowhere", "Saved settings win over the environment.", s.environmentConfigured ? "An environment configuration exists as a fallback" : "No environment configuration"),
+      kpi("Delivered", fmtNum(stats.sent), "Messages the mail server accepted (newest 2000 attempts).", stats.lastSentAt ? `Last: ${fmtDate(stats.lastSentAt)}` : "None yet"),
+      kpi("Failed", fmtNum(stats.failed), "Attempts the mail server refused or that timed out.", stats.lastFailure ? `Last: ${fmtDate(stats.lastFailure.at)}` : "None"),
+    ),
+    h("div", { class: "banner info" }, sourceNote),
+    s.passwordSet && s.keySource === "database"
+      ? h("div", { class: "banner warn" }, "The SMTP password is encrypted with a key kept in the same database, which protects it from a stray log line but not from anyone holding the database file. Set SETTINGS_KEY (32 random bytes as hex) in the server's environment and save the password again to keep the key out of the database.")
+      : null,
+    result,
+    h("div", { class: "grid" }, server, sender, notices),
+    canEdit ? h("div", { class: "toolbar" }, saveBtn(), testBtn(), sendTestBtn(), h("span", { class: "grow" }), s.source === "database" ? revert : null) : h("div", { class: "banner info" }, "You can see these settings but not change them."),
+    h("h3", {}, "Delivery log"),
+    h("p", { class: "muted small" }, "Every attempt, newest first: the newest 2000 are kept. A failure shows exactly what the mail server said."),
+    logBox,
+  ];
+}
+
+/** The delivery log, drawn on its own so a test send can refresh only this part of the page. */
+function logTable(rows) {
+  return table([
+    { label: "When", cell: (r) => fmtDate(r.at) },
+    { label: "Kind", cell: (r) => MAIL_KINDS[r.kind] ?? r.kind },
+    { label: "To", cell: (r) => r.to },
+    { label: "Subject", cell: (r) => h("span", { class: "small" }, r.subject) },
+    { label: "Server", cell: (r) => h("span", { class: "small muted" }, r.host) },
+    { label: "Result", cell: (r) => [pill(r.status === "sent" ? "completed" : "failed", r.status), r.error ? h("div", { class: "small muted" }, r.error) : null] },
+    { label: "Took", num: true, cell: (r) => `${fmtNum(r.ms)} ms` },
+  ], rows, "No email has been sent yet.");
+}
+
 async function adminAssessments(params) {
   const status = params.get("status") ?? "";
   const offset = Number(params.get("offset")) || 0;
@@ -1151,6 +1347,7 @@ async function route() {
       else if (section === "payments") content = await adminPayments(params);
       else if (section === "plans") content = await adminPlans();
       else if (section === "assessments") content = await adminAssessments(params);
+      else if (section === "email") content = await adminEmail();
       else if (section === "audit") content = await adminAudit(params);
       else content = h("div", { class: "card empty" }, "Page not found.");
       return app.replaceChildren(shell(ctx, section, content));

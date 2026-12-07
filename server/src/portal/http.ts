@@ -10,7 +10,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { type Actor, type Installation, Portal, PortalError, type User } from "./portal.ts";
-import type { Notifier } from "./notify.ts";
+import { layout as mailLayout, testMail, type Notifier } from "./notify.ts";
+import { probe, sendOnce, type MailConfig } from "../mailer.ts";
 import { ORG_ROLES, PLATFORM_ROLES, type OrgRole, type Permission } from "./rbac.ts";
 import { MODULES } from "./schema.ts";
 
@@ -37,22 +38,30 @@ export type PortalHttpDeps = {
   secureCookies?: boolean;
   /** Account emails after a sign-up or sign-in; unset: none. */
   notifier?: Notifier;
+  /** The shared mailer, used to email a password-reset link when outgoing email is configured. */
+  mailer?: { enabled: boolean; send(mail: { to: string; subject: string; text: string; html: string; replyTo?: string; kind?: string }): void };
 };
 
 type Ctx = { req: IncomingMessage; url: URL; params: string[]; body: any; user: User | null; installation: Installation | null; token?: string };
 type Handler = (c: Ctx) => unknown | Promise<unknown>;
 type Route = { method: string; pattern: RegExp; auth: "none" | "user" | "installation"; handler: Handler };
 
-// Login attempts: at most 10 per email+address in 15 minutes (in memory, per process).
+// Login attempts: at most 3 per email+address in 15 minutes (in memory, per process). After the third wrong
+// password the address is refused until the window passes, whether or not the email exists.
+/** Wrong passwords allowed for one email and address inside the window before sign-in is refused. */
+export const MAX_SIGNIN_ATTEMPTS = 3;
+/** The ceiling on every other counted action in this file: nothing may be done more than five times per window. */
+const MAX_REQUESTS = 5;
 const attempts = new Map<string, number[]>();
 function tooManyAttempts(key: string, now: number): boolean {
   const recent = (attempts.get(key) ?? []).filter((t) => now - t < 15 * 60_000);
   attempts.set(key, recent);
   if (attempts.size > 10_000) attempts.clear();
-  return recent.length >= 10;
+  return recent.length >= MAX_SIGNIN_ATTEMPTS;
 }
 
-// Other abuse limits (in memory, per process): sign-ups per address, checkouts per user.
+// Other abuse limits (in memory, per process): sign-ups per address, checkouts per user, and the rest. Every one
+// of them allows at most MAX_REQUESTS in its window; only the window differs.
 const buckets = new Map<string, number[]>();
 function limited(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
@@ -98,8 +107,29 @@ const S = {
   devComplete: z.object({ paymentId: z.string().max(60), token: z.string().max(200), outcome: z.enum(["paid", "failed"]) }),
   assignPlan: z.object({ planId: z.string().max(60), reason, carryOver: z.boolean().optional() }),
   adjust: z.object({ scansDelta: z.number().int().optional(), daysDelta: z.number().int().optional(), reason }),
+  mailSettings: z
+    .object({
+      enabled: z.boolean().optional(),
+      host: z.string().max(260).optional(),
+      port: z.number().int().optional(),
+      security: z.enum(["tls", "starttls", "none"]).optional(),
+      user: z.string().max(254).optional(),
+      pass: z.string().max(400).optional(),
+      authMethod: z.enum(["auto", "login", "plain", "none"]).optional(),
+      fromName: z.string().max(80).optional(),
+      fromEmail: z.string().max(254).optional(),
+      replyTo: z.string().max(254).optional(),
+      rejectUnauthorized: z.boolean().optional(),
+      timeoutMs: z.number().int().optional(),
+      notifyEmail: z.string().max(254).optional(),
+      notices: z.object({ welcome: z.boolean().optional(), signin: z.boolean().optional(), operator: z.boolean().optional() }).strict().optional(),
+    })
+    .strict(),
   finish: z.object({ status: z.enum(["completed", "failed", "cancelled", "interrupted"]), pages: z.number().optional(), actions: z.number().optional(), findings: z.object({ critical: z.number().optional(), major: z.number().optional(), minor: z.number().optional(), info: z.number().optional() }).optional(), error: z.string().max(500).optional() }),
 };
+
+/** A test uses the values on screen, saved or not; an omitted password means "the one already stored". */
+const MailTest = z.object({ to: z.string().max(254).optional(), settings: S.mailSettings.optional() }).strict();
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -172,8 +202,23 @@ export function portalRoutes(deps: PortalHttpDeps) {
   });
   add("POST", "/api/v1/admin/organizations/:id/adjust-plan", "user", (c) => p.adjustTerm(admin(c, "platform.subscriptions.manage"), c.params[0]!, parse(S.adjust, c.body)));
   add("POST", "/api/v1/admin/users/:id/password-reset", "user", (c) => {
-    const r = p.createPasswordReset(admin(c, "platform.users.manage"), c.params[0]!);
-    return { ...r, note: "No email service is configured: send this link to the user yourself. It works once, for 24 hours." };
+    const a = admin(c, "platform.users.manage");
+    const r = p.createPasswordReset(a, c.params[0]!);
+    const user = p.userById(c.params[0]!);
+    // An emailed link has to be absolute: PORTAL_ORIGIN when it is set, otherwise the address this request came to.
+    const origin = deps.publicOrigin ?? (c.req.headers.host ? `${deps.secureCookies ? "https" : "http"}://${c.req.headers.host}` : "");
+    const url = `${origin}${r.resetPath}`;
+    // When email is configured the user gets the link directly; the link is still returned so an admin can pass it on.
+    if (deps.mailer?.enabled && user) {
+      deps.mailer.send({
+        to: user.email,
+        kind: "password_reset",
+        subject: "Reset your SpiderNetra password",
+        text: `Hi ${user.name},\n\nAn administrator started a password reset for your SpiderNetra account.\n\nSet a new password here (the link works once, within 24 hours):\n${url}\n\nIf you did not expect this, reply to this email.\n\nThe SpiderNetra team`,
+        html: mailLayout("Reset your password", `<p>Hi ${escapeHtml(user.name)}, an administrator started a password reset for your SpiderNetra account.</p><p><a href="${escapeHtml(url)}" style="display:inline-block;background:#e10600;color:#ffffff;text-decoration:none;font-weight:600;padding:9px 16px;border-radius:6px">Set a new password</a></p><p class="small" style="color:#617086;font-size:13px">The link works once, within 24 hours. If you did not expect this, reply to this email.</p>`),
+      });
+    }
+    return { ...r, url, emailed: !!(deps.mailer?.enabled && user), note: deps.mailer?.enabled ? "The link was emailed to the user. It works once, for 24 hours." : "Outgoing email is off (Settings -> Email): send this link to the user yourself. It works once, for 24 hours." };
   });
   add("GET", "/api/v1/admin/payments", "user", (c) => (admin(c, "platform.usage.read"), p.listPayments({ status: c.url.searchParams.get("status") ?? undefined, limit: int(c.url.searchParams.get("limit"), 25), offset: int(c.url.searchParams.get("offset"), 0) })));
   add("POST", "/api/v1/admin/plans", "user", (c) => {
@@ -197,6 +242,50 @@ export function portalRoutes(deps: PortalHttpDeps) {
   add("GET", "/api/v1/admin/plans", "user", (c) => (admin(c, "platform.organizations.read"), p.listPlans()));
   add("PATCH", "/api/v1/admin/plans/:id", "user", (c) => p.updatePlan(admin(c, "platform.plans.manage"), c.params[0]!, parse(S.plan, c.body)));
   add("GET", "/api/v1/admin/assessments", "user", (c) => (admin(c, "platform.assessments.read"), p.listAssessments({ orgId: c.url.searchParams.get("orgId") ?? undefined, status: c.url.searchParams.get("status") ?? undefined, limit: int(c.url.searchParams.get("limit"), 25), offset: int(c.url.searchParams.get("offset"), 0) })));
+  // ---------- platform settings: outgoing email (SMTP) ----------
+  add("GET", "/api/v1/admin/settings/email", "user", (c) => (admin(c, "platform.settings.read"), p.mailSettings()));
+  add("PATCH", "/api/v1/admin/settings/email", "user", (c) => p.updateMailSettings(admin(c, "platform.settings.manage"), parse(S.mailSettings, c.body)));
+  add("POST", "/api/v1/admin/settings/email/revert", "user", (c) => p.resetMailSettings(admin(c, "platform.settings.manage"), parse(S.reasonOnly, c.body).reason));
+  add("GET", "/api/v1/admin/settings/email/log", "user", (c) => (admin(c, "platform.settings.read"), p.mailLog(int(c.url.searchParams.get("limit"), 50))));
+  // Connects, greets, upgrades to TLS and signs in, then quits without sending: the quickest way to find a typo.
+  add("POST", "/api/v1/admin/settings/email/test", "user", async (c) => {
+    const a = admin(c, "platform.settings.manage");
+    const b = parse(MailTest, c.body ?? {});
+    const cfg = p.mailDraft(b.settings ?? {});
+    rateLimitMailTest(c);
+    try {
+      const r = await probe(cfg);
+      p.auditMailTest(a, { action: "settings.mail_test", host: cfg.host, ok: true, details: { port: cfg.port, security: cfg.security, authenticated: r.authenticated, ms: r.ms } });
+      return r;
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      p.auditMailTest(a, { action: "settings.mail_test", host: cfg.host, ok: false, error: message, details: { port: cfg.port, security: cfg.security } });
+      throw new PortalError(502, "smtp_failed", message);
+    }
+  });
+  // Sends one real message with those settings and records it in the mail log like any other.
+  add("POST", "/api/v1/admin/settings/email/test-send", "user", async (c) => {
+    const a = admin(c, "platform.settings.manage") as Actor & { kind: "user" };
+    const b = parse(MailTest, c.body ?? {});
+    const cfg = p.mailDraft(b.settings ?? {});
+    const to = (b.to ?? a.user.email).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) throw new PortalError(400, "invalid_request", "to: enter the address to send the test to");
+    rateLimitMailTest(c);
+    const mail = testMail(to, mailFacts(cfg, a.user.email));
+    const started = Date.now();
+    try {
+      const ms = await sendOnce(cfg, mail);
+      p.recordMail({ to, subject: mail.subject, kind: "test", status: "sent", host: cfg.host, ms });
+      p.auditMailTest(a, { action: "settings.mail_test_send", host: cfg.host, to, ok: true, details: { port: cfg.port, security: cfg.security, ms } });
+      return { ok: true, to, ms, host: cfg.host, port: cfg.port, security: cfg.security };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      p.recordMail({ to, subject: mail.subject, kind: "test", status: "failed", error: message, host: cfg.host, ms: Date.now() - started });
+      p.auditMailTest(a, { action: "settings.mail_test_send", host: cfg.host, to, ok: false, error: message, details: { port: cfg.port, security: cfg.security } });
+      throw new PortalError(502, "smtp_failed", message);
+    }
+  });
+
   add("GET", "/api/v1/admin/audit", "user", (c) => (admin(c, "platform.audit.read"), p.listAudit({ orgId: c.url.searchParams.get("orgId") ?? undefined, action: c.url.searchParams.get("action") ?? undefined, before: int(c.url.searchParams.get("before"), 0) || undefined, limit: int(c.url.searchParams.get("limit"), 50) })));
 
   // ---------- customer workspace ----------
@@ -268,20 +357,20 @@ export function portalRoutes(deps: PortalHttpDeps) {
   const tooMany = (msg: string) => new PortalError(429, "rate_limited", msg);
   add("GET", "/api/v1/plans", "none", () => p.publicPlans());
   add("POST", "/api/v1/auth/password-reset/request", "none", (c) => {
-    if (limited(`pwreq|${addr(c.req)}`, 5, 3_600_000)) throw tooMany("too many requests; try again later");
+    if (limited(`pwreq|${addr(c.req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many requests; try again later");
     p.requestPasswordReset(parse(S.email, c.body).email);
     return { ok: true, message: "If this email has an account, our team has been notified. Email reset is not set up yet: contact support to get a reset link." };
   });
   add("GET", "/api/v1/account", "user", (c) => p.account(me(c), c.url.searchParams.get("orgId") ?? undefined));
   add("POST", "/api/v1/account/scans", "user", (c) => {
-    if (limited(`scan|${me(c).id}`, 30, 60_000)) throw tooMany("too many scan requests; slow down");
+    if (limited(`scan|${me(c).id}`, MAX_REQUESTS, 60_000)) throw tooMany("too many scan requests; slow down");
     return p.startUserScan(me(c), parse(S.scan, c.body));
   });
   add("POST", "/api/v1/account/scans/:id/events", "user", (c) => p.recordEvent(p.userScanInstallation(me(c), c.params[0]!), c.params[0]!, parse(S.event, c.body)));
   add("POST", "/api/v1/account/scans/:id/finish", "user", (c) => p.finishAssessment(p.userScanInstallation(me(c), c.params[0]!), c.params[0]!, parse(S.finish, c.body)));
   add("GET", "/api/v1/account/payments", "user", (c) => p.listPayments({ userId: me(c).id, limit: 50 }));
   add("POST", "/api/v1/account/checkout", "user", async (c) => {
-    if (limited(`checkout|${me(c).id}`, 10, 3_600_000)) throw tooMany("too many checkout attempts; try again later");
+    if (limited(`checkout|${me(c).id}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many checkout attempts; try again later");
     const corr = p.correlationId;
     const r = await p.createCheckout(me(c), parse(S.checkout, c.body));
     p.correlationId = corr;
@@ -293,7 +382,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
     return p.checkoutSession(b.paymentId, b.token);
   });
   add("POST", "/api/v1/checkout/verify", "none", (c) => {
-    if (limited(`verify|${addr(c.req)}`, 30, 3_600_000)) throw tooMany("too many attempts");
+    if (limited(`verify|${addr(c.req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many attempts");
     const b = parse(S.verify, c.body);
     return p.verifyCheckout(b.paymentId, b.token, { providerOrderId: b.razorpayOrderId, providerPaymentId: b.razorpayPaymentId, signature: b.razorpaySignature });
   });
@@ -367,7 +456,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         const body = await deps.readJson(req);
         p.correlationId = correlationId;
         if (path === "/api/v1/auth/password-reset/complete") {
-          if (limited(`reset|${addr(req)}`, 10, 3_600_000)) throw tooMany("too many attempts; try again later");
+          if (limited(`reset|${addr(req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many attempts; try again later");
           const b = parse(S.reset, body);
           p.completePasswordReset(b.token, b.password);
           return json(res, 200, { ok: true });
@@ -375,7 +464,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         if (path === "/api/v1/auth/register") {
           const b = parse(S.register, body);
           if (b.client === "portal") csrf(req, expectedOrigin(req));
-          if (limited(`register|${addr(req)}`, 5, 3_600_000)) throw tooMany("too many sign-ups from this address; try again later");
+          if (limited(`register|${addr(req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many sign-ups from this address; try again later");
           const user = p.register({ name: b.name, email: b.email, password: b.password, company: b.company, source: b.client });
           const session = p.login(user.email, b.password, b.client === "extension" ? "extension" : "portal");
           const acct = p.account(user);
@@ -386,7 +475,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         }
         const b = parse(S.login, body);
         const key = `${b.email.trim().toLowerCase()}|${addr(req)}`;
-        if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", "too many sign-in attempts; wait 15 minutes");
+        if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", `too many sign-in attempts (${MAX_SIGNIN_ATTEMPTS} allowed); wait 15 minutes`);
         let session: { token: string; user: User };
         try {
           session = p.login(b.email, b.password, "extension");
@@ -417,7 +506,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         } else {
           const b = parse(S.login, body);
           const key = `${b.email.trim().toLowerCase()}|${req.socket.remoteAddress ?? ""}`;
-          if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", "too many sign-in attempts; wait 15 minutes");
+          if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", `too many sign-in attempts (${MAX_SIGNIN_ATTEMPTS} allowed); wait 15 minutes`);
           try {
             session = p.login(b.email, b.password);
           } catch (e) {
@@ -523,3 +612,23 @@ async function serveUi(res: ServerResponse, file: string, method: string): Promi
   res.end(method === "HEAD" ? undefined : body);
   return 200;
 }
+
+/** At most 5 connection tests or test sends per administrator every 10 minutes: each one opens a real connection. */
+function rateLimitMailTest(c: Ctx): void {
+  if (limited(`mailtest:${c.user!.id}`, MAX_REQUESTS, 10 * 60_000)) throw new PortalError(429, "rate_limited", "too many email tests: wait a few minutes and try again");
+}
+
+/** What the test email reports back, so the person reading it can see which server and settings delivered it. */
+function mailFacts(cfg: MailConfig, requestedBy: string): [string, string][] {
+  const security = cfg.security === "tls" ? "TLS (implicit)" : cfg.security === "starttls" ? "STARTTLS" : "none";
+  return [
+    ["SMTP server", `${cfg.host}:${cfg.port}`],
+    ["Encryption", security],
+    ["Authentication", cfg.authMethod === "none" || !cfg.user ? "none" : `${cfg.authMethod} as ${cfg.user}`],
+    ["From", `${cfg.fromName} <${cfg.fromEmail}>`],
+    ["Requested by", requestedBy],
+    ["When", new Date().toUTCString()],
+  ];
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);

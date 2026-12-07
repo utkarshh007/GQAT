@@ -6,21 +6,11 @@ import { ORG_RANK, orgCan, platformCan, PLATFORM_ROLES, type OrgRole, type Permi
 import { MODULES, migrate, type Module } from "./schema.ts";
 import type { DevProvider, PaymentProvider } from "./payments.ts";
 import { hashPassword, isRestrictedHost, newId, newToken, normalizeOrigin, originAuthorized, passwordProblem, sha256, verifyPassword, type ScopeRule } from "./security.ts";
+import { conflict, forbidden, invalid, notFound, PortalError } from "./errors.ts";
+import { type MailPatch, type MailSettingsView, Settings } from "./settings.ts";
+import type { MailConfig, MailResult } from "../mailer.ts";
 
-export class PortalError extends Error {
-  readonly status: number;
-  readonly code: string;
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
-
-const notFound = (what = "resource") => new PortalError(404, "not_found", `${what} not found`);
-const forbidden = (msg = "you do not have permission to do this") => new PortalError(403, "forbidden", msg);
-const invalid = (msg: string) => new PortalError(400, "invalid_request", msg);
-const conflict = (code: string, msg: string) => new PortalError(409, code, msg);
+export { PortalError } from "./errors.ts";
 
 export type User = { id: string; email: string; name: string; platformRole: PlatformRole | null; status: "active" | "disabled"; createdAt: string; lastLoginAt: string | null };
 export type Installation = { id: string; orgId: string; label: string; tokenPrefix: string; createdAt: string; lastSeenAt: string | null; extensionVersion: string | null; revokedAt: string | null };
@@ -58,6 +48,12 @@ export type PortalOptions = {
   /** Allow self-serve scans of loopback/private/internal hosts (local development only). */
   allowPrivateTargets?: boolean;
   payments?: PaymentProvider | null;
+  /** Outgoing email as the environment configures it: the fallback until a platform admin saves settings in the portal. */
+  envMail?: MailConfig;
+  /** Operator notice address from the environment (NOTIFY_EMAIL). */
+  envNotifyEmail?: string;
+  /** Key for secrets at rest (SETTINGS_KEY); unset: a generated key kept in the database. */
+  settingsKey?: string;
 };
 
 const DAY = 86_400_000;
@@ -69,8 +65,10 @@ export class Portal {
   readonly now: () => Date;
   /** The current request's correlation id, set by the HTTP layer just before a (synchronous) call. */
   correlationId: string | null = null;
-  private readonly opts: Required<Omit<PortalOptions, "now" | "payments">>;
+  private readonly opts: Required<Omit<PortalOptions, "now" | "payments" | "envMail" | "envNotifyEmail" | "settingsKey">>;
   readonly payments: PaymentProvider | null;
+  /** Platform settings (outgoing email and the mail log), kept in the database with the environment as the fallback. */
+  readonly settings: Settings;
 
   constructor(db: DatabaseSync, opts: PortalOptions = {}) {
     this.db = db;
@@ -87,6 +85,7 @@ export class Portal {
     };
     db.exec("PRAGMA foreign_keys = ON");
     migrate(db, this.now);
+    this.settings = new Settings(db, this.now, { key: opts.settingsKey, envMail: opts.envMail, envNotifyEmail: opts.envNotifyEmail });
   }
 
   private iso(offsetMs = 0): string {
@@ -443,6 +442,71 @@ export class Portal {
     this.run("UPDATE users SET platform_role = ? WHERE id = ?", role, userId);
     this.revokeSessions(userId);
     this.audit(actor, { action: "user.platform_role", resourceType: "user", resourceId: userId, reason, details: { from: target.platformRole, to: role } });
+  }
+
+  // ---------------------------------------------------------------- platform settings (outgoing email)
+
+  /** The SMTP configuration as the API shows it: never the password. */
+  mailSettings(): MailSettingsView & { stats: ReturnType<Settings["mailStats"]> } {
+    return { ...this.settings.view(), stats: this.settings.mailStats() };
+  }
+
+  /** The configuration the mailer uses right now, or undefined when email is off. Not exposed over HTTP. */
+  mailConfig(): MailConfig | undefined {
+    return this.settings.config();
+  }
+
+  /** Where operator notices go and which account emails are switched on. Not exposed over HTTP. */
+  mailNotifications(): { operator: string; notices: { welcome: boolean; signin: boolean; operator: boolean } } {
+    return this.settings.notifications();
+  }
+
+  /** Saves the SMTP settings. The audit entry names the fields that changed and never holds the password. */
+  updateMailSettings(actor: Actor, patch: MailPatch) {
+    const before = this.settings.view();
+    const { view, changed } = this.settings.updateMail(patch, actorRef(actor));
+    this.audit(actor, {
+      action: "settings.mail_update",
+      resourceType: "settings",
+      resourceId: "mail",
+      details: { changed, from: redactView(before), to: redactView(view) },
+    });
+    return { ...view, stats: this.settings.mailStats() };
+  }
+
+  /** Forgets the saved settings: the environment's configuration (or none) applies again. */
+  resetMailSettings(actor: Actor, reason: string) {
+    if (this.settings.source() !== "database") throw invalid("there are no saved settings to revert: email is configured by the environment");
+    const before = this.settings.view();
+    const view = this.settings.resetMail();
+    this.audit(actor, { action: "settings.mail_reset", resourceType: "settings", resourceId: "mail", reason, details: { from: redactView(before), to: redactView(view) } });
+    return { ...view, stats: this.settings.mailStats() };
+  }
+
+  /** The configuration to test with: saved settings overlaid with unsaved form values. Throws when incomplete. */
+  mailDraft(patch: MailPatch = {}): MailConfig {
+    return this.settings.draft(patch);
+  }
+
+  /** Records a delivery attempt (the mailer calls this for every message, including test sends). */
+  recordMail(r: MailResult): void {
+    this.settings.recordMail(r);
+  }
+
+  mailLog(limit = 50) {
+    return this.settings.mailLog(limit);
+  }
+
+  /** Audits a connection test or a test send; the outcome is whatever the SMTP server said. */
+  auditMailTest(actor: Actor, e: { action: "settings.mail_test" | "settings.mail_test_send"; host: string; to?: string; ok: boolean; error?: string; details?: Record<string, unknown> }): void {
+    this.audit(actor, {
+      action: e.action,
+      resourceType: "settings",
+      resourceId: "mail",
+      outcome: e.ok ? "success" : "failure",
+      reason: e.error?.slice(0, 300) ?? null,
+      details: { host: e.host, ...(e.to ? { to: e.to } : {}), ...(e.details ?? {}) },
+    });
   }
 
   // ---------------------------------------------------------------- plans, subscriptions, entitlements
@@ -1368,4 +1432,17 @@ const DUMMY_HASH = hashPassword("not-a-real-password-0");
 
 export function isTerminal(s: AssessmentStatus): boolean {
   return TERMINAL.includes(s);
+}
+
+/** Who made a settings change, for the settings row (the audit trail records the same actor separately). */
+function actorRef(actor: Actor): { id: string | null; label: string } {
+  if (actor.kind === "user") return { id: actor.user.id, label: actor.user.email };
+  if (actor.kind === "installation") return { id: null, label: `installation ${actor.installation.label}` };
+  return { id: null, label: actor.label };
+}
+
+/** The audit trail keeps what changed, never a secret: the password is one boolean. */
+function redactView(v: MailSettingsView): Record<string, unknown> {
+  const { passwordSet, ...rest } = v;
+  return { ...rest, password: passwordSet ? "set" : "not set" };
 }

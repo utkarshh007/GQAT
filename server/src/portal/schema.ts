@@ -291,6 +291,34 @@ CREATE TABLE password_resets (
 ALTER TABLE users ADD COLUMN company TEXT;
 `,
   },
+  {
+    version: 4,
+    name: "platform settings and the mail log",
+    sql: `
+-- Platform settings a super admin edits in the portal instead of the environment. One row per settings group,
+-- holding JSON; secrets inside it are encrypted (see portal/settings.ts). No row means "use the environment".
+CREATE TABLE settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT REFERENCES users(id),
+  updated_by_label TEXT
+);
+-- Every delivery attempt: what was sent, to whom, and the SMTP error when it failed. Trimmed to the newest 2000.
+CREATE TABLE mail_log (
+  id TEXT PRIMARY KEY,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  to_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  host TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('sent', 'failed')),
+  error TEXT,
+  ms INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX mail_log_at ON mail_log(at);
+`,
+  },
 ];
 
 /** Self-serve plans (prices in paise, INR). Defaults only: every value is editable in the portal. */

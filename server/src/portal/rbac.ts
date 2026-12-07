@@ -29,6 +29,8 @@ export const PERMISSIONS = [
   "platform.quota.override",
   "platform.assessments.read",
   "platform.audit.read",
+  "platform.settings.read",
+  "platform.settings.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -48,13 +50,14 @@ export const ORG_MATRIX: Record<OrgRole, Permission[]> = {
   viewer: [...VIEW],
 };
 
-const PLATFORM_READ: Permission[] = ["platform.organizations.read", "platform.users.read", "platform.usage.read", "platform.assessments.read"];
+const PLATFORM_READ: Permission[] = ["platform.organizations.read", "platform.users.read", "platform.usage.read", "platform.assessments.read", "platform.settings.read"];
 
 export const PLATFORM_MATRIX: Record<PlatformRole, Permission[]> = {
-  super_admin: [...PLATFORM_READ, "platform.organizations.manage", "platform.users.manage", "platform.admins.manage", "platform.plans.manage", "platform.subscriptions.manage", "platform.quota.override", "platform.audit.read"],
-  operations_admin: [...PLATFORM_READ, "platform.organizations.manage", "platform.users.manage", "platform.quota.override"],
+  super_admin: [...PLATFORM_READ, "platform.organizations.manage", "platform.users.manage", "platform.admins.manage", "platform.plans.manage", "platform.subscriptions.manage", "platform.quota.override", "platform.audit.read", "platform.settings.manage"],
+  // Email is an operational concern, so operations admins configure it too; the password is never readable by anyone.
+  operations_admin: [...PLATFORM_READ, "platform.organizations.manage", "platform.users.manage", "platform.quota.override", "platform.settings.manage"],
   billing_admin: ["platform.organizations.read", "platform.usage.read", "platform.subscriptions.manage"],
-  security_auditor: ["platform.organizations.read", "platform.users.read", "platform.audit.read"],
+  security_auditor: ["platform.organizations.read", "platform.users.read", "platform.audit.read", "platform.settings.read"],
 };
 
 export function orgCan(role: OrgRole | null | undefined, p: Permission): boolean {
