@@ -130,13 +130,15 @@
           <button type="button" id="add-account" class="btn btn-ghost">+ Add test account</button>
         </fieldset>
 
+        <label class="check"><input type="checkbox" id="show-spider" checked><span><b>Show the spider on the page</b><small>Watch it walk to each button, spin its web and pop up what it finds. Hidden from evidence screenshots; it never changes the results.</small></span></label>
+
         <label class="check"><input type="checkbox" id="authorized"><span><b>I own this site or have permission to test it</b><small>Required. One run is one URL scan, whatever it discovers inside the site.</small></span></label>
         <p id="run-error" class="error" role="alert" hidden></p>
         <div class="actions">
           <button type="submit" id="start" class="btn btn-primary">Start testing</button>
           <button type="button" id="stop" class="btn btn-stop" hidden>Stop</button>
         </div>
-        <p class="hint small">Chrome shows a "started debugging this browser" banner while a run is active. Closing the panel does not stop the run.</p>
+        <p id="run-footnote" class="hint small">Chrome shows a "started debugging this browser" banner while a run is active. Closing the panel does not stop the run.</p>
       </form>
     </section>
 
@@ -159,6 +161,7 @@
         <span class="sev sev-minor"><b id="c-minor">0</b> minor</span>
         <span class="sev sev-info"><b id="c-info">0</b> info</span>
       </div>
+      <p id="scan-window-note" class="hint small" hidden>Firefox runs the scan in its own SpiderNetra window, and that is where the spider walks. If you can't see it, click the Firefox icon on the taskbar.</p>
       <div class="actions live-actions">
         <button type="button" id="stop-live" class="btn btn-stop" hidden>Stop run</button>
       </div>

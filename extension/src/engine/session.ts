@@ -19,6 +19,7 @@ import { runAudit } from "./modes/audit.ts";
 import { runSecurity } from "./modes/security.ts";
 import { login } from "./login.ts";
 import { unsupportedBrowserText, USER_AGENTS } from "./siteaudit.ts";
+import { SPIDER_OVERLAY } from "./overlay.ts";
 import { buildChecks, enrichFinding } from "./knowledge.ts";
 import { compressible, lowerHeaders, type HeaderMap } from "./headers.ts";
 import { hashParamNames, Pacer, redactText } from "./probes.ts";
@@ -198,6 +199,9 @@ export class Session {
   private startMs = 0;
   private secrets: string[];
   private lastUpdate = 0;
+  /** The spider is drawn on the tested page (cfg.showSpider; on unless turned off). */
+  private spiderOn = false;
+  private lastHud = 0;
   private pacer = new Pacer(4);
   private probeOverrides = new Map<string, { origin?: string; method?: string }>();
   private watch = new Map<string, Watch>();
@@ -215,6 +219,7 @@ export class Session {
     this.brain = brain;
     this.hooks = hooks;
     this.secrets = cfg.accounts.map((a) => a.password).filter(Boolean);
+    this.spiderOn = cfg.showSpider !== false;
     this.stopSignal = new Promise<never>((_, reject) => {
       this.rejectStop = reject;
     });
@@ -394,6 +399,12 @@ export class Session {
 
   update(force = false): void {
     const now = Date.now();
+    if (this.spiderOn && now - this.lastHud > 1500) {
+      this.lastHud = now;
+      const sev: Record<string, number> = {};
+      for (const f of this.store.list) sev[f.severity] = (sev[f.severity] ?? 0) + 1;
+      this.spider(`hud(${JSON.stringify({ mode: this.currentMode ?? "starting", pages: this.seenUrls.size, actions: this.actions, sev, elapsed: Math.round((now - this.startMs) / 1000), total: this.cfg.minutes * 60 })})`);
+    }
     if (!force && now - this.lastUpdate < 300) return;
     this.lastUpdate = now;
     try {
@@ -480,6 +491,11 @@ export class Session {
     await this.send("Page.addScriptToEvaluateOnNewDocument", {
       source: "try{window.__netrasCls=0;new PerformanceObserver(function(l){for(const e of l.getEntries()){if(!e.hadRecentInput)window.__netrasCls+=e.value}}).observe({type:'layout-shift',buffered:true})}catch(e){}",
     });
+    if (this.spiderOn) {
+      const source = `(${SPIDER_OVERLAY.toString()})()`;
+      await this.send("Page.addScriptToEvaluateOnNewDocument", { source }).catch(() => (this.spiderOn = false));
+      if (this.spiderOn) await this.cdp.send("Runtime.evaluate", { expression: source }).catch(() => {});
+    }
     // XHR/Fetch are always intercepted: below "full" the safety net checks their methods, and probes are rewritten in flight.
     const patterns: Record<string, unknown>[] = [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }, { urlPattern: "*", resourceType: "XHR", requestStage: "Request" }, { urlPattern: "*", resourceType: "Fetch", requestStage: "Request" }];
     if (this.cfg.safety !== "full") patterns.push({ urlPattern: "*", resourceType: "Other", requestStage: "Request" });
@@ -906,6 +922,7 @@ export class Session {
     const res = this.store.add(finding);
     if (!res.added) return;
     this.say(`[${finding.severity}] ${finding.title}`);
+    this.spider(`toast(${JSON.stringify(finding.severity)}, ${JSON.stringify(finding.title.slice(0, 140))})`);
     this.update(true);
     // `evidence` captures a screenshot of the exploited/affected page even for info findings (security proof shots).
     // Evidence shots get a higher ceiling and are not starved by earlier modes' screenshots: the security mode runs
@@ -946,8 +963,20 @@ export class Session {
     const width = Math.max(1, Math.round(vv.clientWidth));
     const height = Math.max(1, Math.round(Math.min(vv.clientHeight, 1400)));
     const scale = Math.min(1, maxWidth / width);
-    const r = await this.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 55, clip: { x: vv.pageX, y: vv.pageY, width, height, scale } });
-    return r?.data ? "data:image/jpeg;base64," + r.data : undefined;
+    // Evidence shows the page as visitors see it: the spider steps out of the picture.
+    if (this.spiderOn) await this.cdp.send("Runtime.evaluate", { expression: "window.__netrasSpider && window.__netrasSpider.hide(true)" }).catch(() => {});
+    try {
+      const r = await this.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 55, clip: { x: vv.pageX, y: vv.pageY, width, height, scale } });
+      return r?.data ? "data:image/jpeg;base64," + r.data : undefined;
+    } finally {
+      if (this.spiderOn) this.spider("hide(false)");
+    }
+  }
+
+  /** The spider on the page (cfg.showSpider): fire-and-forget, never counted as an action, never waited for. */
+  private spider(call: string): void {
+    if (!this.spiderOn || this.stopped) return;
+    void this.cdp.send("Runtime.evaluate", { expression: `window.__netrasSpider && window.__netrasSpider.${call}` }).catch(() => {});
   }
 
   // ---------- reading ----------
@@ -1010,6 +1039,9 @@ export class Session {
   /** Called whenever a new document is shown: coverage, load time, judging. */
   async arrive(): Promise<void> {
     const url = canonicalUrl(this.currentUrl);
+    // A new document has a new spider: give its dashboard the figures at once.
+    this.lastHud = 0;
+    this.update();
     if (!inScope(url, this.cfg.scope)) return;
     if (hashParamNames(this.currentUrl).length && this.hashRoutes.size < 200 && !/data-nsp|nsp[0-9a-z]{6}/i.test(this.currentUrl)) this.hashRoutes.add(this.currentUrl);
     const isNew = !this.pages.has(url);
@@ -1184,8 +1216,8 @@ export class Session {
   }
 
   /** Scrolls a control into view and returns its centre, or why it cannot be clicked. */
-  private async locate(id: string): Promise<{ x: number; y: number } | { error: string }> {
-    const r = await this.evaluate<{ x: number; y: number; covered: string } | null>(`(() => {
+  private async locate(id: string): Promise<{ x: number; y: number; rect?: { x: number; y: number; w: number; h: number } } | { error: string }> {
+    const r = await this.evaluate<{ x: number; y: number; covered: string; rect: { x: number; y: number; w: number; h: number } } | null>(`(() => {
       const el = document.querySelector('[data-netras-id="${id}"]');
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -1194,19 +1226,21 @@ export class Session {
       const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), y = Math.min(Math.max(r.top + r.height / 2, 1), innerHeight - 1);
       const top = document.elementFromPoint(x, y);
       const ok = !top || top === el || el.contains(top) || top.contains(el) || (el.labels && Array.from(el.labels).some(l => l.contains(top)));
-      return { x, y, covered: ok ? '' : (top.tagName.toLowerCase() + (top.id ? '#' + top.id : '') + ' "' + (top.textContent || '').trim().slice(0, 40) + '"') };
+      return { x, y, rect: { x: r.left, y: r.top, w: r.width, h: r.height }, covered: ok ? '' : (top.tagName.toLowerCase() + (top.id ? '#' + top.id : '') + ' "' + (top.textContent || '').trim().slice(0, 40) + '"') };
     })()`);
     if (!r) return { error: "not found or not visible" };
     if (r.covered) return { error: `covered by ${r.covered}` };
-    return { x: r.x, y: r.y };
+    return { x: r.x, y: r.y, rect: r.rect };
   }
 
-  async mouseClick(x: number, y: number, clickCount = 1): Promise<void> {
+  async mouseClick(x: number, y: number, clickCount = 1, rect?: { x: number; y: number; w: number; h: number }): Promise<void> {
+    this.spider(`point(${Math.round(x)}, ${Math.round(y)}${rect ? `, ${JSON.stringify(rect)}` : ""})`);
     await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
     for (let i = 1; i <= clickCount; i++) {
       await this.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: i });
       await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: i });
     }
+    this.spider(`tap(${Math.round(x)}, ${Math.round(y)})`);
   }
 
   /** Clicks a control with real mouse events. Refuses risky controls. Returns false if it could not be clicked. */
@@ -1219,7 +1253,7 @@ export class Session {
     const pos = await this.locate(c.id);
     if ("error" in pos) return false;
     this.step(`${opts.double ? "Double-click" : "Click"} the ${describeControl(c)}`);
-    await this.mouseClick(pos.x, pos.y, opts.double ? 2 : 1);
+    await this.mouseClick(pos.x, pos.y, opts.double ? 2 : 1, pos.rect);
     this.noteAction({ kind: "click", target: c.id }, "ok", c.text || c.ariaLabel);
     return true;
   }

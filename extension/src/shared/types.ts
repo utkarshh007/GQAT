@@ -127,6 +127,8 @@ export type RunConfig = {
   safety: SafetyLevel;
   accounts: Account[];
   seed: number;
+  /** Draw the spider on the tested page (walks to what it presses, spins its web, pops up findings). Default on. */
+  showSpider?: boolean;
 };
 
 export type RunStatus = {

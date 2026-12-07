@@ -88,6 +88,7 @@ function readConfig(): RunConfig {
     safety,
     accounts,
     seed: seedRaw ? Number(seedRaw) : Math.floor(Math.random() * 1e6),
+    showSpider: ($("show-spider") as HTMLInputElement).checked,
   };
 }
 
@@ -182,6 +183,7 @@ async function loadLastConfig(): Promise<void> {
       if (known.has(i.value)) i.checked = lastConfig.modes.includes(i.value as Mode);
     });
     ($("minutes") as HTMLInputElement).value = String(lastConfig.minutes);
+    ($("show-spider") as HTMLInputElement).checked = lastConfig.showSpider !== false;
     const s = document.querySelector<HTMLInputElement>(`input[name="safety"][value="${lastConfig.safety === "full" ? "safe" : lastConfig.safety}"]`);
     if (s) s.checked = true;
     if (sameSite) for (const a of lastConfig.accounts) addAccount(a);
@@ -217,6 +219,8 @@ function renderStatus(): void {
   $("start").hidden = running;
   $("stop").hidden = !running;
   $("stop-live").hidden = !running;
+  $("scan-window-note").hidden = !(__FIREFOX__ && running);
+  if (__FIREFOX__) $("run-footnote").textContent = "Firefox runs the scan in its own SpiderNetra window (through the SpiderNetra Bridge). Closing the sidebar does not stop the run.";
   const lc = $("live-count");
   lc.hidden = !status.findings.length;
   lc.textContent = String(status.findings.length);
