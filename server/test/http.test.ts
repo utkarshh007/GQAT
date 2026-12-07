@@ -134,13 +134,14 @@ describe("rate limiting", () => {
     assert.equal((await call(app, "/v1/decide", { body: decideBody(), key: other })).status, 200);
   });
 
-  it("the default decide limit allows a burst of 20 and then limits", async () => {
+  it("no default route hands out more than five requests at a time", async () => {
     const fresh = await startApp();
     try {
       const results = await Promise.all(Array.from({ length: 30 }, () => call(fresh, "/v1/decide", { body: decideBody() })));
       const ok = results.filter((r) => r.status === 200).length;
       const limited = results.filter((r) => r.status === 429).length;
-      assert.ok(ok >= 20 && ok <= 23, `ok=${ok}`);
+      // Five tokens in hand, plus whatever the bucket refills while the requests are in flight.
+      assert.ok(ok >= 5 && ok <= 8, `ok=${ok}`);
       assert.equal(ok + limited, 30);
     } finally {
       await fresh.close();

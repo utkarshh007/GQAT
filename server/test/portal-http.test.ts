@@ -93,13 +93,16 @@ test("platform admins see the dashboard; every response carries a correlation id
   assert.equal(orgs.total, 1);
 });
 
-test("too many failed sign-ins are throttled", async () => {
-  let last = 0;
-  for (let i = 0; i < 11; i++) {
+test("a fourth wrong password is refused: three attempts, then the address is throttled", async () => {
+  const statuses: number[] = [];
+  for (let i = 0; i < 5; i++) {
     const r = await fetch(`${url}/api/v1/auth/login`, { method: "POST", headers: { "Content-Type": "application/json", "X-SN-CSRF": "1" }, body: JSON.stringify({ email: "victim@alpha.test", password: "wrong-password-1" }) });
-    last = r.status;
+    statuses.push(r.status);
   }
-  assert.equal(last, 429);
+  assert.deepEqual(statuses, [401, 401, 401, 429, 429], "three wrong passwords are answered, the fourth and later are throttled");
+  // The throttle is on the email and address together, so it does not lock out anyone else.
+  const other = await fetch(`${url}/api/v1/auth/login`, { method: "POST", headers: { "Content-Type": "application/json", "X-SN-CSRF": "1" }, body: JSON.stringify({ email: "owner@beta.test", password: "beta-pass-12345" }) });
+  assert.equal(other.status, 200);
 });
 
 test("the extension flow: policy, start, progress, finish; bad tokens and bad origins are refused", async () => {

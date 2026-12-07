@@ -284,9 +284,10 @@ export class RateLimiter {
 
 export type RateLimits = Record<"decide" | "judge" | "report" | "me", { rate: number; burst: number }>;
 
+// No route hands out more than five requests at a time, and none refills faster than five a second.
 export const DEFAULT_RATE_LIMITS: RateLimits = {
-  decide: { rate: 10, burst: 20 },
-  judge: { rate: 2, burst: 6 },
+  decide: { rate: 5, burst: 5 },
+  judge: { rate: 2, burst: 5 },
   report: { rate: 1, burst: 3 },
-  me: { rate: 5, burst: 10 },
+  me: { rate: 5, burst: 5 },
 };
