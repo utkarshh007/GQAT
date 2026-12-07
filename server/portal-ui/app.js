@@ -202,6 +202,7 @@ function shell(ctx, section, content) {
     ? PLATFORM_NAV.filter(([, , p]) => me.platform.permissions.includes(p)).map(([s, label]) => h("a", { href: `#/admin/${s}`, "aria-current": section === s ? "page" : null }, label))
     : ORG_NAV.filter(([, , p]) => ctx.org.permissions.includes(p)).map(([s, label]) => h("a", { href: `#/org/${ctx.org.id}/${s}`, "aria-current": section === s ? "page" : null }, label));
   return h("div", { class: "shell" },
+    h("a", { class: "skip", href: "#main" }, "Skip to main content"),
     h("aside", { class: "side" },
       h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Operations Portal"))),
       options.length > 1 ? h("div", { class: "ctx" }, h("label", { for: "ctx" }, "Workspace"), h("select", { id: "ctx", onchange: (e) => (location.hash = e.target.value) }, options)) : null,
@@ -473,8 +474,33 @@ function pager(total, offset, limit, href) {
   return h("div", { class: "pager" }, `${offset + 1}–${Math.min(total, offset + limit)} of ${fmtNum(total)}`, offset > 0 ? h("a", { class: "btn btn-sm", href: href(Math.max(0, offset - limit)) }, "Previous") : null, offset + limit < total ? h("a", { class: "btn btn-sm", href: href(offset + limit) }, "Next") : null);
 }
 
+/**
+ * A tablist with the keyboard behaviour the ARIA pattern asks for: only the selected tab is in the tab order
+ * (roving tabindex), and Left/Right/Home/End move between tabs rather than Tab stepping through every one.
+ */
 function tabs(names, active, onpick) {
-  return h("div", { class: "tabs", role: "tablist" }, names.map(([k, l]) => h("button", { role: "tab", "aria-selected": String(k === active), onclick: () => onpick(k) }, l)));
+  const move = (i) => {
+    const next = names[(i + names.length) % names.length][0];
+    onpick(next);
+    // Keep focus on the tab strip after the re-render the pick triggers.
+    queueMicrotask(() => document.querySelector(`[role="tab"][data-key="${CSS.escape(next)}"]`)?.focus());
+  };
+  const btns = names.map(([k, l], i) =>
+    h("button", {
+      role: "tab",
+      "data-key": k,
+      "aria-selected": String(k === active),
+      tabindex: k === active ? "0" : "-1",
+      onclick: () => onpick(k),
+      onkeydown: (e) => {
+        const by = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: names.length - 1 }[e.key];
+        if (by === undefined) return;
+        e.preventDefault();
+        move(by);
+      },
+    }, l),
+  );
+  return h("div", { class: "tabs", role: "tablist" }, btns);
 }
 
 /** Upgrade/downgrade and increase/decrease controls for a workspace's plan (super admin and billing admin). */
