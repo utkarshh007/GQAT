@@ -144,8 +144,10 @@ export function portalRoutes(deps: PortalHttpDeps) {
     return { ...p.orgOverview(id), members: p.listMembers(id), invitations: p.listInvitations(id), projects: p.listProjects(id), installations: p.listInstallations(id), usage: p.usage(id), audit: platformCanAudit(me(c)) ? p.listAudit({ orgId: id, limit: 50 }) : null };
   });
   add("POST", "/api/v1/admin/organizations/:id/status", "user", (c) => {
+    // Authorize before reading the body: a caller who may not do this learns nothing about the schema.
+    const a = admin(c, "platform.organizations.manage");
     const b = parse(S.status, c.body);
-    return p.setOrganizationStatus(admin(c, "platform.organizations.manage"), c.params[0]!, b.status, b.reason);
+    return p.setOrganizationStatus(a, c.params[0]!, b.status, b.reason);
   });
   add("POST", "/api/v1/admin/organizations/:id/subscription", "user", (c) => p.setSubscription(admin(c, "platform.subscriptions.manage"), c.params[0]!, parse(S.subscription, c.body)));
   add("POST", "/api/v1/admin/organizations/:id/quota-overrides", "user", (c) => p.addQuotaOverride(admin(c, "platform.quota.override"), c.params[0]!, parse(S.override, c.body)));
@@ -164,8 +166,9 @@ export function portalRoutes(deps: PortalHttpDeps) {
   });
   // Upgrade or downgrade a workspace's plan, or increase/decrease its current scan plan (super admin, billing admin).
   add("POST", "/api/v1/admin/organizations/:id/change-plan", "user", (c) => {
+    const a = admin(c, "platform.subscriptions.manage");
     const b = parse(S.assignPlan, c.body);
-    return p.assignPlan(admin(c, "platform.subscriptions.manage"), c.params[0]!, b.planId, b.reason, { carryOver: b.carryOver });
+    return p.assignPlan(a, c.params[0]!, b.planId, b.reason, { carryOver: b.carryOver });
   });
   add("POST", "/api/v1/admin/organizations/:id/adjust-plan", "user", (c) => p.adjustTerm(admin(c, "platform.subscriptions.manage"), c.params[0]!, parse(S.adjust, c.body)));
   add("POST", "/api/v1/admin/users/:id/password-reset", "user", (c) => {
@@ -174,18 +177,21 @@ export function portalRoutes(deps: PortalHttpDeps) {
   });
   add("GET", "/api/v1/admin/payments", "user", (c) => (admin(c, "platform.usage.read"), p.listPayments({ status: c.url.searchParams.get("status") ?? undefined, limit: int(c.url.searchParams.get("limit"), 25), offset: int(c.url.searchParams.get("offset"), 0) })));
   add("POST", "/api/v1/admin/plans", "user", (c) => {
+    const a = admin(c, "platform.plans.manage");
     const b = parse(S.plan, c.body);
     if (!b.name) throw new PortalError(400, "invalid_request", "name: required");
-    return p.createPlan(admin(c, "platform.plans.manage"), { ...b, name: b.name });
+    return p.createPlan(a, { ...b, name: b.name });
   });
   add("POST", "/api/v1/admin/users/:id/status", "user", (c) => {
+    const a = admin(c, "platform.users.manage") as Actor & { kind: "user" };
     const b = parse(S.userStatus, c.body);
-    p.setUserStatus(admin(c, "platform.users.manage") as Actor & { kind: "user" }, c.params[0]!, b.status, b.reason);
+    p.setUserStatus(a, c.params[0]!, b.status, b.reason);
     return { ok: true };
   });
   add("POST", "/api/v1/admin/users/:id/platform-role", "user", (c) => {
+    const a = admin(c, "platform.admins.manage") as Actor & { kind: "user" };
     const b = parse(S.platformRole, c.body);
-    p.setPlatformRole(admin(c, "platform.admins.manage") as Actor & { kind: "user" }, c.params[0]!, b.role, b.reason);
+    p.setPlatformRole(a, c.params[0]!, b.role, b.reason);
     return { ok: true };
   });
   add("GET", "/api/v1/admin/plans", "user", (c) => (admin(c, "platform.organizations.read"), p.listPlans()));

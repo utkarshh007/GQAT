@@ -130,3 +130,29 @@ test("the web app is served with a strict Content-Security-Policy; the old /v1 A
   assert.equal((await fetch(`${url}/health`)).status, 200);
   assert.equal((await fetch(`${url}/v1/me`)).status, 401, "licence API unchanged");
 });
+
+test("admin endpoints authorize before they validate: an unauthorized caller cannot probe the schema", async () => {
+  // A customer with no platform role. Whatever the body looks like, the answer must be the same 403: a caller who
+  // may not do this learns nothing about which fields or enum values the endpoint expects.
+  const cookie = await signIn("owner@beta.test", "beta-pass-12345");
+  const target = portal.createUser({ email: "probe@sn.test", name: "Probe", password: "probe-pass-12345" });
+  const cases: [string, unknown][] = [
+    [`/api/v1/admin/users/${target.id}/platform-role`, { role: "super_admin", reason: "valid body" }],
+    [`/api/v1/admin/users/${target.id}/platform-role`, { role: "not-a-role" }],
+    [`/api/v1/admin/users/${target.id}/platform-role`, {}],
+    [`/api/v1/admin/users/${target.id}/status`, { status: "disabled", reason: "valid body" }],
+    [`/api/v1/admin/users/${target.id}/status`, { status: "banana" }],
+    [`/api/v1/admin/organizations/${orgA}/status`, { status: "suspended", reason: "valid body" }],
+    [`/api/v1/admin/organizations/${orgA}/status`, { status: 42 }],
+    [`/api/v1/admin/organizations/${orgA}/change-plan`, { planId: "plan_starter" }],
+    [`/api/v1/admin/organizations/${orgA}/change-plan`, { nope: true }],
+    ["/api/v1/admin/plans", { name: "Probe plan" }],
+    ["/api/v1/admin/plans", { name: 123 }],
+  ];
+  for (const [path, body] of cases) {
+    const r = await api(cookie, path, { method: "POST", body: JSON.stringify(body) });
+    assert.equal(r.status, 403, `${path} with ${JSON.stringify(body)} answered ${r.status}, leaking whether the body was valid`);
+  }
+  // The organization was not suspended by any of the attempts above.
+  assert.equal(portal.organization(orgA).status, "active");
+});
