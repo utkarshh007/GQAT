@@ -1,5 +1,5 @@
-// The signed-in SpiderNetra account: the extension session (a bearer token kept in the extension's private storage,
-// never visible to web pages) and calls to the SpiderNetra server's account API. The server is the authority for the
+// The signed-in GQAT account: the extension session (a bearer token kept in the extension's private storage,
+// never visible to web pages) and calls to the GQAT server's account API. The server is the authority for the
 // plan, the remaining scans and whether a scan may start; the extension only displays what it says.
 
 export type StoredAccount = { token: string; serverUrl: string; email: string; name: string };
@@ -57,7 +57,7 @@ export async function accountApi<T>(serverUrl: string, path: string, o: { method
     if (!r.ok) return { ok: false, status: r.status, code: data.error?.code ?? "error", message: data.error?.message ?? `the server answered ${r.status}` };
     return { ok: true, status: r.status, data: data as T };
   } catch (e) {
-    return { ok: false, status: 0, code: "network", message: `Could not reach the SpiderNetra server (${(e as Error).message}).` };
+    return { ok: false, status: 0, code: "network", message: `Could not reach the GQAT server (${(e as Error).message}).` };
   }
 }
 

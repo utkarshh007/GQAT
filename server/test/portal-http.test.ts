@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { RuleBrain } from "../src/brain.ts";
 import { loadConfig } from "../src/config.ts";
-import { LicenceStore } from "../src/licences.ts";
+import { Store } from "../src/store.ts";
 import { type Actor, Portal } from "../src/portal/portal.ts";
 import { createApp } from "../src/server.ts";
 
@@ -19,7 +19,7 @@ let instToken = "";
 
 before(async () => {
   const config = { ...loadConfig({}), databasePath: ":memory:" };
-  const store = new LicenceStore(":memory:");
+  const store = new Store(":memory:");
   portal = new Portal(store.db);
   const server = createApp({ config, store, brain: new RuleBrain(), log: () => {}, portal });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -131,7 +131,7 @@ test("the web app is served with a strict Content-Security-Policy; the old /v1 A
   assert.match(r.headers.get("content-security-policy") ?? "", /script-src 'self'/);
   assert.equal(r.headers.get("x-frame-options"), "DENY");
   assert.equal((await fetch(`${url}/health`)).status, 200);
-  assert.equal((await fetch(`${url}/v1/me`)).status, 401, "licence API unchanged");
+  assert.equal((await fetch(`${url}/v1/decide`, { method: "POST" })).status, 401, "the AI brain needs a signed-in account");
 });
 
 test("admin endpoints authorize before they validate: an unauthorized caller cannot probe the schema", async () => {

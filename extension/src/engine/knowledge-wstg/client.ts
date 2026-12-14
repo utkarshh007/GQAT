@@ -64,7 +64,7 @@ export const clientKnowledge: Record<string, Knowledge> = {
     "client-side",
     "Sensitive or personal data (such as an email address, full name, postal address, card-like number or a long opaque identifier) is kept in the browser's `localStorage` or `sessionStorage`, where any script running on the page can read it. This is data other than login tokens, which are flagged separately.",
     "If any script is injected (cross-site scripting) or a third-party library is compromised, it can read this data straight out of storage. Web storage is also unencrypted on disk and never expires on its own.",
-    "Do not store personal or sensitive data in web storage. Keep it on the server and fetch only what a screen needs; hold session identifiers in `HttpOnly` cookies. If something must live client-side, minimise it, avoid PII, and clear it when it is no longer needed (`sessionStorage.removeItem(key)`).",
+    "Do not store personal or sensitive data in web storage. Keep it on the server and fetch only what a screen needs. Hold session identifiers in `HttpOnly` cookies. If something must live client-side, minimise it, avoid PII, and clear it when it is no longer needed (`sessionStorage.removeItem(key)`).",
     [WSTG("11-Client-side_Testing/12-Testing_Browser_Storage"), CHEAT("HTML5_Security_Cheat_Sheet"), CWE(922)],
   ),
 };

@@ -12,7 +12,7 @@
 //   PASSWORD=...          set the password instead of generating one (at least 12 characters)
 import { randomBytes } from "node:crypto";
 import { loadConfig } from "../src/config.ts";
-import { LicenceStore } from "../src/licences.ts";
+import { Store } from "../src/store.ts";
 import { Portal } from "../src/portal/portal.ts";
 
 const [emailArg, nameArg] = process.argv.slice(2);
@@ -39,7 +39,7 @@ if (password.length < 12) {
 }
 
 const config = loadConfig();
-const store = new LicenceStore(config.databasePath);
+const store = new Store(config.databasePath);
 try {
   const portal = new Portal(store.db);
   const db = store.db;

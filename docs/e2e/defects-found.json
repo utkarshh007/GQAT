@@ -111,7 +111,7 @@
     {
       "id": 22,
       "name": "Broken icon image (home, /icons/truck.svg)",
-      "finding": "Broken icon on /: image http://localhost:4557/icons/truck.svg failed to load"
+      "finding": "Broken icon on /: image http://localhost:4517/icons/truck.svg failed to load"
     },
     {
       "id": 23,
@@ -181,7 +181,7 @@
     {
       "id": 36,
       "name": "Broken external link (partner site /discontinued)",
-      "finding": "Broken external link: http://localhost:4558/discontinued returns 404"
+      "finding": "Broken external link: http://localhost:4518/discontinued returns 404"
     },
     {
       "id": 37,

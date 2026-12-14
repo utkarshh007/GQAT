@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>SpiderNetra — Deployment Kit</title>
+<title>GQAT — Deployment Kit</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   @page :first { margin: 0; }
@@ -70,15 +70,15 @@
 <div class="cover">
   <div class="band"></div>
   <div class="inner">
-    <div class="brand">Netras by Assurex</div>
-    <h1>SpiderNetra<br><span>Deployment Kit</span></h1>
+    <div class="brand">GQAT by trever.si</div>
+    <h1>GQAT<br><span>Deployment Kit</span></h1>
     <div class="sub"><b style="color:#fff">https://spider.netras.ai</b> — from a Hostinger server to the Chrome Web Store, and on to a user who simply installs, signs in and scans. Step by step, in plain English.</div>
     <div class="toc">
       <div><b>0</b>The kit and who does what</div>
       <div><b>1</b>The three parts</div>
       <div><b>2</b>The whole journey</div>
       <div><b>3</b>Hostinger server and DNS</div>
-      <div><b>4</b>Run SpiderNetra on the server</div>
+      <div><b>4</b>Run GQAT on the server</div>
       <div><b>5</b>Email, payments, AI (optional)</div>
       <div><b>6</b>Admin portal: user management</div>
       <div><b>7</b>Publish the extension</div>
@@ -90,8 +90,8 @@
       <div><b>13</b>Launch checklist</div>
     </div>
   </div>
-  <div class="spider" style="color:#e4344a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="SpiderNetra"><g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><path d="M840 862 Q752 785 706 662 L768 446"/><path d="M1092 862 Q1180 785 1226 662 L1164 446"/><path d="M856 944 Q735 912 632 850 L547 646"/><path d="M1076 944 Q1197 912 1300 850 L1385 646"/><path d="M862 966 Q735 988 614 1052 L526 1268"/><path d="M1070 966 Q1197 988 1318 1052 L1406 1268"/><path d="M843 1028 Q745 1100 684 1208 Q700 1350 746 1482"/><path d="M1089 1028 Q1187 1100 1248 1208 Q1232 1350 1186 1482"/><path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/><ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/><path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg></div>
-  <div class="meta"><b>Version:</b> December 2026 &nbsp;·&nbsp; <b>For:</b> the SpiderNetra project team</div>
+  <div class="spider" style="color:#e4344a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="GQAT"><g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><path d="M840 862 Q752 785 706 662 L768 446"/><path d="M1092 862 Q1180 785 1226 662 L1164 446"/><path d="M856 944 Q735 912 632 850 L547 646"/><path d="M1076 944 Q1197 912 1300 850 L1385 646"/><path d="M862 966 Q735 988 614 1052 L526 1268"/><path d="M1070 966 Q1197 988 1318 1052 L1406 1268"/><path d="M843 1028 Q745 1100 684 1208 Q700 1350 746 1482"/><path d="M1089 1028 Q1187 1100 1248 1208 Q1232 1350 1186 1482"/><path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/><ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/><path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg></div>
+  <div class="meta"><b>Version:</b> December 2026 &nbsp;·&nbsp; <b>For:</b> the GQAT project team</div>
 </div>
 
 <!-- ============ 0 ============ -->
@@ -100,10 +100,10 @@
   <table>
     <tr><th style="width:38%">File</th><th>What it is</th></tr>
     <tr><td><code>README.txt</code></td><td>Where to start — a one-minute note</td></tr>
-    <tr><td><code>SpiderNetra-Deployment-Guide.pdf</code></td><td>This guide — the whole journey, step by step</td></tr>
+    <tr><td><code>GQAT-Deployment-Guide.pdf</code></td><td>This guide — the whole journey, step by step</td></tr>
     <tr><td><code>env.production.template</code></td><td>The server's settings file, with <code>spider.netras.ai</code> already filled in. It holds <b>no</b> secrets — those are added on the server</td></tr>
     <tr><td><code>server-commands.txt</code></td><td>Every server command in the right order, ready to copy and paste</td></tr>
-    <tr><td><code>SpiderNetra-User-Guide.pdf</code></td><td>One page to send to end users (install → sign in → scan)</td></tr>
+    <tr><td><code>GQAT-User-Guide.pdf</code></td><td>One page to send to end users (install → sign in → scan)</td></tr>
     <tr><td><code>extension-packages/</code></td><td>Store-ready builds for <code>spider.netras.ai</code>: <code>netras-spider-1.0.0.zip</code> (Chrome, Edge, Opera) and <code>netras-spider-firefox-1.0.2.zip</code> (Firefox)</td></tr>
     <tr><td><code>source/netras-spider/</code></td><td>The complete source code, including the latest changes. No secrets, no database, no <code>node_modules</code></td></tr>
   </table>
@@ -120,7 +120,7 @@
   <table>
     <tr><th style="width:38%">Item</th><th>Who needs it</th></tr>
     <tr><td>Hostinger login and the VPS root password</td><td>Server owner only</td></tr>
-    <tr><td>GitHub access to <code>MaRk-Evil/netras-spider</code></td><td>Server owner, developer, publisher</td></tr>
+    <tr><td>GitHub access to <code>utkarshh007/GQAT</code></td><td>Server owner, developer, publisher</td></tr>
     <tr><td>Gmail app password, Anthropic key, Razorpay keys</td><td>Server owner or portal admin — entered directly on the server or in the portal</td></tr>
     <tr><td>Chrome Web Store, Edge and Firefox developer accounts</td><td>Extension publisher</td></tr>
   </table>
@@ -129,8 +129,8 @@
 
 <!-- ============ 1 ============ -->
 <section>
-  <div class="sec-head"><div class="sec-num">1</div><div><div class="kicker">Basics</div><h2>The three parts of SpiderNetra</h2></div></div>
-  <p class="lead">SpiderNetra is a <b>browser extension</b> that tests a website on its own: it presses buttons, fills in forms, runs security checks and produces a PDF report. Getting it to people takes three parts:</p>
+  <div class="sec-head"><div class="sec-num">1</div><div><div class="kicker">Basics</div><h2>The three parts of GQAT</h2></div></div>
+  <p class="lead">GQAT is a <b>browser extension</b> that tests a website on its own: it presses buttons, fills in forms, runs security checks and produces a PDF report. Getting it to people takes three parts:</p>
 
   <figure class="fig">
   <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="13">
@@ -145,7 +145,7 @@
     <text x="110" y="208" text-anchor="middle" fill="#5d6170" font-size="11.5">a small helper,</text>
     <text x="110" y="226" text-anchor="middle" fill="#5d6170" font-size="11.5">Firefox users only</text>
     <rect x="280" y="60" width="200" height="180" rx="14" fill="#16171d"/>
-    <text x="380" y="92" text-anchor="middle" font-weight="700" fill="#fff" font-size="14">① Netras server</text>
+    <text x="380" y="92" text-anchor="middle" font-weight="700" fill="#fff" font-size="14">① GQAT server</text>
     <text x="380" y="116" text-anchor="middle" fill="#c9ccd6" font-size="11.5">spider.netras.ai</text>
     <rect x="300" y="132" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="154" text-anchor="middle" fill="#fff" font-size="12">Sign-in · Plans · Limits</text>
     <rect x="300" y="174" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="196" text-anchor="middle" fill="#fff" font-size="12">Admin portal (/portal)</text>
@@ -162,7 +162,7 @@
 
   <table>
     <tr><th style="width:22%">Part</th><th>What it does</th><th style="width:24%">Who installs it</th></tr>
-    <tr><td><b>① Netras server</b></td><td>User sign-in, accounts, plans, "scans left", and the admin portal. One small server and one database file.</td><td>You — <b>once</b></td></tr>
+    <tr><td><b>① GQAT server</b></td><td>User sign-in, accounts, plans, "scans left", and the admin portal. One small server and one database file.</td><td>You — <b>once</b></td></tr>
     <tr><td><b>② Extension</b></td><td>The real work: opens the website, tests it, writes the report. The test runs inside the user's own browser.</td><td>Each user — one click in a store</td></tr>
     <tr><td><b>③ Bridge</b></td><td>Firefox does not let an extension drive the browser, so this small program does that job instead.</td><td>Firefox users only</td></tr>
   </table>
@@ -207,7 +207,7 @@
   <table>
     <tr><th>Item</th><th>Why</th><th>Rough cost</th><th></th></tr>
     <tr><td><b>Domain</b> — <code>netras.ai</code></td><td>The extension must know where the server is. A release cannot be built without an https address.</td><td>Already owned ✓</td><td><span class="pill req">Required</span></td></tr>
-    <tr><td><b>Server (VPS)</b> — Linux, 1 CPU, 1 GB RAM</td><td>Runs the Netras server around the clock. Hostinger VPS (Section 3).</td><td>₹400–1,000 / month</td><td><span class="pill req">Required</span></td></tr>
+    <tr><td><b>Server (VPS)</b> — Linux, 1 CPU, 1 GB RAM</td><td>Runs the GQAT server around the clock. Hostinger VPS (Section 3).</td><td>₹400–1,000 / month</td><td><span class="pill req">Required</span></td></tr>
     <tr><td><b>Chrome Web Store developer account</b></td><td>To reach Chrome users.</td><td>$5, one time</td><td><span class="pill req">Required</span></td></tr>
     <tr><td><b>Microsoft Partner Center</b> (Edge Add-ons)</td><td>To reach Edge users.</td><td>Free</td><td><span class="pill opt">Recommended</span></td></tr>
     <tr><td><b>Firefox Add-ons (AMO) account</b></td><td>To reach Firefox users.</td><td>Free</td><td><span class="pill opt">Optional</span></td></tr>
@@ -245,19 +245,19 @@
 <pre>Resolve-DnsName spider.netras.ai      <span class="c"># the answer must show the VPS IP</span></pre></li>
   </ol>
 
-  <div class="box warn"><b class="t">Watch out</b>Do not start the server <b>before</b> DNS resolves, or the https certificate request fails · run SpiderNetra on <b>one server only</b> · keep the <b>root password</b> with the one or two people who run the server — never in chat, email or WhatsApp.</div>
+  <div class="box warn"><b class="t">Watch out</b>Do not start the server <b>before</b> DNS resolves, or the https certificate request fails · run GQAT on <b>one server only</b> · keep the <b>root password</b> with the one or two people who run the server — never in chat, email or WhatsApp.</div>
 </section>
 
 <!-- ============ 4 ============ -->
 <section class="tight">
-  <div class="sec-head"><div class="sec-num">4</div><div><div class="kicker">Phase 2</div><h2>Run SpiderNetra on the server</h2></div></div>
+  <div class="sec-head"><div class="sec-num">4</div><div><div class="kicker">Phase 2</div><h2>Run GQAT on the server</h2></div></div>
   <p class="lead">Sign in to the server (from PowerShell on Windows: <code>ssh root@82.25.xx.xx</code>) and run these commands one at a time. Each one says what it does.</p>
 
   <h3>Step 1 — Install Docker (once)</h3>
 <pre>curl -fsSL https://get.docker.com | sh       <span class="c"># Docker is the container the app runs in</span></pre>
 
   <h3>Step 2 — Get the code</h3>
-<pre>git clone -b feat/operations-portal https://github.com/MaRk-Evil/netras-spider.git spidernetra
+<pre>git clone -b feat/operations-portal https://github.com/utkarshh007/GQAT.git spidernetra
 cd spidernetra</pre>
   <p style="font-size:9.6pt">The repository is private, so Git asks for a GitHub username and a <b>personal access token</b> (not the password). Once the branch is merged into <code>main</code>, drop the <code>-b ...</code> part. <b>No GitHub access?</b> Upload the kit's source instead, from PowerShell on your laptop inside the kit folder: <code>scp -r source\netras-spider root@82.25.xx.xx:/root/spidernetra</code>, then <code>cd /root/spidernetra</code> on the server. (Updates then come as a new kit, not <code>git pull</code>.)</p>
 
@@ -300,7 +300,7 @@ nano deploy/.env.production                   <span class="c"># fill ACME_EMAIL 
 <!-- ============ 5 ============ -->
 <section>
   <div class="sec-head"><div class="sec-num">5</div><div><div class="kicker">Phase 3 · Optional</div><h2>Add email, payments and AI</h2></div></div>
-  <p class="lead">All three are optional — SpiderNetra runs without them. For ordinary users, though, <b>email</b> matters a lot: it is how a forgotten password gets reset.</p>
+  <p class="lead">All three are optional — GQAT runs without them. For ordinary users, though, <b>email</b> matters a lot: it is how a forgotten password gets reset.</p>
 
   <div class="grid3">
     <div class="card"><h4>📧 Email</h4><p style="font-size:9.6pt">Welcome mail, sign-in alerts, password resets.</p><span class="pill opt">Recommended</span></div>
@@ -335,7 +335,7 @@ Events: payment.captured, order.paid, payment.failed, refund.processed</pre>
   <figure class="fig">
   <svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12" style="max-width:86%;margin:0 auto">
     <rect x="200" y="8" width="320" height="58" rx="12" fill="#16171d"/>
-    <text x="360" y="32" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">Netras team (platform admins)</text>
+    <text x="360" y="32" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">GQAT team (platform admins)</text>
     <text x="360" y="52" text-anchor="middle" fill="#ff8a9a" font-size="11">super_admin · operations · billing · auditor</text>
     <line x1="360" y1="66" x2="360" y2="86" stroke="#5d6170" stroke-width="2"/>
     <line x1="120" y1="86" x2="600" y2="86" stroke="#5d6170" stroke-width="2"/>
@@ -477,10 +477,9 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
   </svg>
   </figure>
 
-  <div class="box stop">
-    <b class="t">Fix 2 — Signing in alone does not turn on the AI</b>
-    <p>Today, signing in to the extension is enough to <b>run a scan</b> (the server checks the plan and limits). But the Claude AI brain runs only if the user enters a <b>licence key</b> (<code>ns_live_…</code>) or their own <b>Anthropic key</b> in Settings. Signed in only → the built-in rules brain. Ordinary users will not understand these keys.</p>
-    <p><b>Fix:</b> let the extension use the server's AI with the sign-in token alone, so nothing else is needed after signing in — also a code change.</p>
+  <div class="box tip">
+    <b class="t">Fix 2 — Done: signing in turns on the AI</b>
+    <p>Licence keys are gone. Signing in to the extension is all a user needs: scans use the server's Claude AI with the sign-in session alone. An Anthropic key in Settings is optional, for testers who want to use their own.</p>
   </div>
 </section>
 
@@ -496,7 +495,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
       <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
       <rect width="165" height="26" rx="12" fill="#f1f2f5"/><circle cx="14" cy="13" r="4" fill="#e4344a"/><circle cx="26" cy="13" r="4" fill="#f5b400"/><circle cx="38" cy="13" r="4" fill="#15803d"/>
       <rect x="18" y="45" width="50" height="50" rx="10" fill="#fde7ea"/><text x="43" y="78" text-anchor="middle" font-size="24">🕷</text>
-      <text x="78" y="64" font-weight="700" font-size="12">SpiderNetra</text><text x="78" y="82" fill="#5d6170" font-size="10">Netras by Assurex</text>
+      <text x="78" y="64" font-weight="700" font-size="12">GQAT</text><text x="78" y="82" fill="#5d6170" font-size="10">GQAT by trever.si</text>
       <text x="18" y="118" fill="#5d6170" font-size="10">QA &amp; Security testing</text>
       <rect x="18" y="140" width="129" height="34" rx="17" fill="#1d4ed8"/><text x="82" y="162" text-anchor="middle" fill="#fff" font-weight="700">Add to Chrome</text>
       <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">1. Add from store</text>
@@ -509,7 +508,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
       <rect x="124" y="7" width="28" height="26" rx="6" fill="#fde7ea" stroke="#e4344a" stroke-width="2"/><text x="138" y="25" text-anchor="middle" font-size="14">🕷</text>
       <text x="20" y="80" fill="#5d6170" font-size="11">Click the puzzle 🧩</text>
       <text x="20" y="100" fill="#5d6170" font-size="11">icon, then the 📌 pin</text>
-      <text x="20" y="120" fill="#5d6170" font-size="11">next to SpiderNetra.</text>
+      <text x="20" y="120" fill="#5d6170" font-size="11">next to GQAT.</text>
       <text x="20" y="150" fill="#5d6170" font-size="11">The red spider icon</text>
       <text x="20" y="170" fill="#5d6170" font-size="11">now stays visible.</text>
       <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">2. Pin the icon</text>
@@ -541,21 +540,21 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
   <h3>Instructions for users (copy and send)</h3>
   <div class="box">
     <ol class="steps" style="margin:0">
-      <li><b>Install:</b> open "SpiderNetra" in the Chrome Web Store (or Edge Add-ons) → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
-      <li><b>Pin it:</b> click the puzzle 🧩 icon at the top of the browser → the 📌 next to SpiderNetra. The red spider icon now stays in the toolbar.</li>
+      <li><b>Install:</b> open "GQAT" in the Chrome Web Store (or Edge Add-ons) → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
+      <li><b>Pin it:</b> click the puzzle 🧩 icon at the top of the browser → the 📌 next to GQAT. The red spider icon now stays in the toolbar.</li>
       <li><b>Account:</b> click the spider icon → the side panel opens → <b>Create account</b> (name, email, a password of 12+ characters) or <b>Sign in</b>.</li>
       <li><b>Scan:</b> enter the address of the website to test, tick what to test, choose a time (15 minutes to 3 hours) and press <b>Start</b>.</li>
       <li><b>Report:</b> when the scan finishes, press <b>Download PDF</b> — each problem is shown inside a red box.</li>
     </ol>
   </div>
   <div class="box warn"><b class="t">Only test websites you are allowed to test</b>Scan only websites you have <b>permission</b> to test, such as your own company's. Running a security scan on someone else's site can be wrong and illegal. The extension asks you to confirm this before each scan.</div>
-  <div class="box tip"><b class="t">Forgot your password?</b>On the sign-in screen press <b>Forgot password?</b> → a reset link arrives by email. Any other problem? Contact your SpiderNetra admin.</div>
+  <div class="box tip"><b class="t">Forgot your password?</b>On the sign-in screen press <b>Forgot password?</b> → a reset link arrives by email. Any other problem? Contact your GQAT admin.</div>
 </section>
 
 <!-- ============ 10 ============ -->
 <section>
   <div class="sec-head"><div class="sec-num">10</div><div><div class="kicker">Firefox</div><h2>Firefox users</h2></div></div>
-  <p class="lead">Firefox needs one extra step, because Firefox does not let an extension drive the browser itself. The user must install the <b>SpiderNetra Bridge</b>.</p>
+  <p class="lead">Firefox needs one extra step, because Firefox does not let an extension drive the browser itself. The user must install the <b>GQAT Bridge</b>.</p>
 
   <figure class="fig">
   <svg viewBox="0 0 720 120" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12.5">
@@ -630,7 +629,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
     <tr><td>Email does not arrive</td><td>SMTP not set, or Gmail refused it</td><td>Portal → Settings → Email → Test connection; read the delivery log</td></tr>
     <tr><td>Extension: <b>402</b> / "no scans left"</td><td>The user's plan is out of scans</td><td>Raise the plan in the portal</td></tr>
     <tr><td>"Another scan is still running"</td><td>An earlier scan broke off midway</td><td>Clears itself, or cancel it in the portal</td></tr>
-    <tr><td>Firefox: "needs the SpiderNetra Bridge"</td><td>Bridge not installed, or Firefox not restarted</td><td>Run <code>install.ps1</code>, close Firefox completely and reopen</td></tr>
+    <tr><td>Firefox: "needs the GQAT Bridge"</td><td>Bridge not installed, or Firefox not restarted</td><td>Run <code>install.ps1</code>, close Firefox completely and reopen</td></tr>
     <tr><td>Store rejected the extension</td><td>Usually a missing permission reason or privacy policy</td><td>Read the rejection email, write reasons as in the Section 7 table, resubmit</td></tr>
   </table>
   <div class="box tip"><b class="t">Reading the logs</b><code>docker compose -f deploy/docker-compose.prod.yml logs -f --tail=100 spider</code> — the first line lists every setting (brain, email, payments). If a setting did not land, you will see it here.</div>

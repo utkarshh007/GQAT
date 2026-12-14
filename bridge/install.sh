@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the SpiderNetra Bridge for Firefox on macOS and Linux, for the current user.
+# Installs the GQAT Bridge for Firefox on macOS and Linux, for the current user.
 #   Run:        sh install.sh
 #   Uninstall:  sh install.sh --uninstall
 set -e
@@ -10,7 +10,7 @@ TARGET="$HOME/.spidernetra/bridge"
 if [ "$(uname)" = "Darwin" ]; then HOSTS="$HOME/Library/Application Support/Mozilla/NativeMessagingHosts"; else HOSTS="$HOME/.mozilla/native-messaging-hosts"; fi
 
 if [ "$1" = "--uninstall" ]; then
-  rm -f "$HOSTS/$NAME.json"; rm -rf "$TARGET"; echo "SpiderNetra Bridge removed."; exit 0
+  rm -f "$HOSTS/$NAME.json"; rm -rf "$TARGET"; echo "GQAT Bridge removed."; exit 0
 fi
 
 NODE=$(command -v node || true)
@@ -27,6 +27,6 @@ exec "$NODE" --no-warnings "$TARGET/src/main.ts" "\$@"
 EOF
 chmod +x "$TARGET/spidernetra-bridge"
 cat > "$HOSTS/$NAME.json" <<EOF
-{ "name": "$NAME", "description": "SpiderNetra Bridge: runs SpiderNetra scans in Firefox", "path": "$TARGET/spidernetra-bridge", "type": "stdio", "allowed_extensions": ["$EXT_ID"] }
+{ "name": "$NAME", "description": "GQAT Bridge: runs GQAT scans in Firefox", "path": "$TARGET/spidernetra-bridge", "type": "stdio", "allowed_extensions": ["$EXT_ID"] }
 EOF
-echo "SpiderNetra Bridge installed in $TARGET (registered for $EXT_ID). Restart Firefox if it is open."
+echo "GQAT Bridge installed in $TARGET (registered for $EXT_ID). Restart Firefox if it is open."

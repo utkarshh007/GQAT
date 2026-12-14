@@ -43,7 +43,7 @@ export const injectionKnowledge: Record<string, Knowledge> = {
     "injection",
     "The server accepts XML and expands \"entities\" (shortcuts defined inside the document). We sent a harmless internal entity and it was expanded in the reply, which shows the XML parser follows instructions embedded in the data (XML External Entity, XXE).",
     "With a real external entity an attacker could read server files, make the server perform requests, or exhaust its memory, depending on configuration.",
-    "Turn off DTDs and external entities in the XML parser. For example in Java `factory.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)`; in libxml2-based parsers do not enable `NOENT`. Prefer JSON when you do not need XML.",
+    "Turn off DTDs and external entities in the XML parser. For example in Java `factory.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)`. In libxml2-based parsers do not enable `NOENT`. Prefer JSON when you do not need XML.",
     [WSTG("07-Input_Validation_Testing/07-Testing_for_XML_Injection"), CHEAT("XML_External_Entity_Prevention_Cheat_Sheet"), CWE(611)],
   ),
   "xml-injection": k(
@@ -64,7 +64,7 @@ export const injectionKnowledge: Record<string, Knowledge> = {
     "injection",
     "The site uses an ORM (a library that writes database queries for you), but user input still reaches the raw query underneath. A quote or brace produced an ORM-specific database error (for example from Sequelize, Hibernate or Django), a sign the query is built from input.",
     "This is SQL injection wearing a seatbelt that is unbuckled: attackers may still read or change database data through the ORM.",
-    "Use the ORM's safe query builders and bound parameters, never string concatenation or raw-query helpers with user input (avoid `sequelize.query('... ' + v)`; pass `{ replacements }` instead). Validate input types and show a generic error page.",
+    "Use the ORM's safe query builders and bound parameters, never string concatenation or raw-query helpers with user input (avoid `sequelize.query('... ' + v)`, pass `{ replacements }` instead). Validate input types and show a generic error page.",
     [WSTG("07-Input_Validation_Testing/05-Testing_for_SQL_Injection"), CHEAT("SQL_Injection_Prevention_Cheat_Sheet"), CWE(89)],
   ),
   "ssi-injection": k(
@@ -91,7 +91,7 @@ export const injectionKnowledge: Record<string, Knowledge> = {
   "http-smuggling": k(
     "injection",
     "When a front-end server and a back-end server disagree about where one request ends and the next begins, an attacker can smuggle a hidden request through (HTTP request smuggling). This is a heuristic warning: we saw ambiguous length/encoding signals in the responses, not a confirmed exploit.",
-    "If confirmed, attackers can poison caches, bypass security controls and hijack other users' requests. Confirming it safely needs a raw-socket tool; a browser cannot send the malformed requests involved.",
+    "If confirmed, attackers can poison caches, bypass security controls and hijack other users' requests. Confirming it safely needs a raw-socket tool. A browser cannot send the malformed requests involved.",
     "Make the front-end and back-end agree on request parsing: reject requests that contain both `Content-Length` and `Transfer-Encoding`, use HTTP/2 end to end where possible, and keep proxies and servers patched. Verify with a dedicated tool such as a request-smuggling scanner.",
     [WSTG("07-Input_Validation_Testing/15-Testing_for_HTTP_Splitting_Smuggling"), TOP10("A05_2021-Security_Misconfiguration/"), CWE(444)],
   ),

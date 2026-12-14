@@ -6,7 +6,7 @@ import { k, CWE, WSTG, CHEAT, MDN } from "./kb.ts";
 export const cryptoKnowledge: Record<string, Knowledge> = {
   "weak-cipher": k(
     "crypto",
-    "The secure (HTTPS) connection was negotiated with an outdated protocol version (older than TLS 1.2). A browser can only see the protocol, not the full cipher list, so this is a protocol-strength check; confirming the exact weak ciphers needs a dedicated TLS scanner.",
+    "The secure (HTTPS) connection was negotiated with an outdated protocol version (older than TLS 1.2). A browser can only see the protocol, not the full cipher list, so this is a protocol-strength check. Confirming the exact weak ciphers needs a dedicated TLS scanner.",
     "Old protocols and ciphers can be weakened or broken by attackers on the network, exposing passwords and session cookies, and they fail modern compliance standards such as PCI DSS.",
     "Allow only TLS 1.2 and TLS 1.3 with modern cipher suites, and disable SSLv3, TLS 1.0 and TLS 1.1. nginx: `ssl_protocols TLSv1.2 TLSv1.3;`. Use the Mozilla SSL Configuration Generator, and scan with a tool such as `testssl.sh` to check the cipher list.",
     [WSTG("09-Testing_for_Weak_Cryptography/01-Testing_for_Weak_Transport_Layer_Security"), CHEAT("Transport_Layer_Security_Cheat_Sheet"), CWE(326)],

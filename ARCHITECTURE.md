@@ -1,36 +1,48 @@
-# SpiderNetra — architecture (v1)
+# GQAT — architecture (v1)
 
 An AI QA tester for any web application, shipped as a **Chrome extension** with a toolbar toggle (like Gemini's).
-A QA engineer opens their app, clicks the spider, picks what to test, and watches it work in a side panel. The
-"brain" runs on the **Netras service** (hosted by Netras), which holds the AI key, authenticates each client by
-licence key and meters usage.
+A QA engineer opens their app, clicks the GQAT icon, signs in, picks what to test, and watches it work in a side
+panel. The "brain" runs on the **GQAT server**, which holds the AI key, signs in each user with their GQAT account
+and meters usage per account.
 
 ```
-netras-spider/
+GQAT/
   extension/          Chrome extension, Manifest V3, plain TypeScript built with esbuild (no framework)
     manifest.json
     src/background.ts   service worker: toggle, runs, chrome.debugger (CDP) control of the tested tab
     src/engine/         the tester: explore, functional, ui, monkey, api (component + API checks)
     src/panel/          side panel UI (start/stop, live findings, settings, reports)
     src/shared/         types and messages shared by the parts above (the contract in this file)
-  server/             Netras service: Node + TypeScript, HTTP API, SQLite for licences and usage
+  server/             GQAT server: Node + TypeScript, HTTP API, SQLite for accounts, the portal and usage
     src/index.ts        HTTP server (node:http, no framework)
     src/brain.ts        calls Claude (Anthropic Messages API); a rule-based fallback when no key is set
-    src/licences.ts     licence keys (hashed), usage metering, rate limits
-    scripts/issue-licence.ts
+    src/store.ts        the database, per-account AI usage metering, rate limits
+    src/portal/         accounts, sessions, plans, the operations portal
   docs/               user guide, privacy and safety notes
 ```
 
 ## How a run works
 
-1. The tester opens their app and clicks the spider icon. The side panel opens.
-2. They set the **scope**: the origin(s) the spider may visit (pre-filled with the current tab's origin; it never
+1. The tester opens their app and clicks GQAT icon. The side panel opens.
+2. They set the **scope**: the origin(s) GQAT may visit (pre-filled with the current tab's origin; it never
    leaves them), the **test modes** to run, a time budget, optional **test accounts** (role name, username, password,
    login URL), and the **safety level**.
 3. Start: the background worker attaches `chrome.debugger` to that tab (Chrome shows its standard "is debugging this
    browser" banner) and runs the engine. Every action is a real CDP input event; the engine reads the page through
    CDP (`Runtime`, `DOM`, `Page`, `Network`, `Log`).
-4. Findings stream to the side panel. Stop (or the time budget) ends the run; the report is kept in
+4. **Recon** (always first, up to 20% of the budget, between 20 s and 2 min): the engine maps the whole application
+   with read-only GET requests, never a click or a submit. It reads the start page as rendered, follows links through
+   the raw HTML of every page it finds, reads robots.txt and the sitemaps, pulls routes and API endpoints out of the
+   application's own JavaScript, looks for an OpenAPI / Swagger description and checks a short list of common hidden
+   paths. Every candidate gets one GET, classified as live, behind sign-in, forbidden, not found (soft 404s
+   included, measured against the answer for a path that cannot exist), broken or redirecting. A live page that
+   nothing links to is **hidden**. With a test account, live pages are also checked signed out. The result is the
+   application map (`SurfaceMap` in `shared/types.ts`, built by `engine/recon.ts`).
+5. **Review**: unless the tester turned it off, the run pauses with the map in the Live tab until they press Start
+   testing (5 minutes at most; the pause is not counted against the time budget).
+6. The test modes run from the map: hidden pages are queued first, then the other live pages, and GET endpoints recon
+   found answering are added to the ones API mode replays.
+7. Findings stream to the side panel. Stop (or the time budget) ends the run; the report is kept in
    `chrome.storage.local` and can be downloaded as HTML and JSON.
 
 ## Test modes
@@ -53,13 +65,14 @@ netras-spider/
   - `standard`: may submit forms and replay POST/PUT/PATCH, never DELETE or anything payment-like.
   - `full`: everything, for a dedicated test environment. Requires typing the origin to confirm.
 - The panel warns when the scope looks like production (no "test", "staging", "dev", "qa", "uat", "localhost").
-- Passwords are only typed into the login form of a configured test account; they are never sent to the Netras
+- Passwords are only typed into the login form of a configured test account; they are never sent to the GQAT
   service. Page text sent to the brain is truncated and has values of password/credit-card-like fields removed.
 
-## The Netras service API (the brain)
+## The GQAT server API (the brain)
 
-All requests: `POST`, JSON, header `Authorization: Bearer <licence key>`. Responses JSON. Errors:
-`{ "error": string }` with 401 (bad licence), 402 (plan limit), 429 (rate limit), 400 (bad input).
+All requests: `POST`, JSON, header `Authorization: Bearer <account session token>` (the `sne_…` token the extension
+gets when the user signs in, see server/PORTAL.md). There are no licence keys. Responses JSON. Errors:
+`{ "error": string }` with 401 (not signed in), 402 (monthly AI ceiling reached), 429 (rate limit), 400 (bad input).
 
 - `POST /v1/decide` — choose the next action.
   Request: `{ runId, mode, goal, page: PageDigest, history: ActionSummary[] (last 20), budget: { secondsLeft }, safety: SafetyLevel, scope: string[] }`
@@ -69,8 +82,7 @@ All requests: `POST`, JSON, header `Authorization: Bearer <licence key>`. Respon
   1280px wide), expectation?: string }` Response: `{ issues: { severity, title, detail }[] }`
 - `POST /v1/report` — write the executive summary. Request: `{ runId, findings: Finding[] (max 200, **without**
   `screenshot`), stats: Record<string, number | string | boolean> (max 100 entries) }` Response: `{ summary: string }`
-- `GET /v1/me` — licence status: `{ client, plan, month, usage: { runsThisMonth, actionsThisMonth }, limits }`
-- `GET /health` — `{ ok, version, brain: "claude" | "rules" }` (no licence needed).
+- `GET /health` — `{ ok, version, brain: "claude" | "rules" }` (no sign-in needed).
 
 Unknown fields are rejected with 400 naming the field, so the extension sends exactly these shapes. Other statuses:
 403 (origin not an allowed extension), 413 (body over 2 MB), 415 (not JSON). A screenshot may be raw base64 or a
@@ -132,7 +144,7 @@ panel, stored reports, JSON export and `/v1/report` all carry them. `Category = 
 `impact`, `remediation` up to 4,000 chars each; `references` up to 10 URLs).
 
 `RunRecord` gains `checks: CheckResult[]` (all 16, in `CHECKS` order: `passed` | `issues` | `not-run`, with a count
-and an optional note) and `coverage.buttons: ButtonResult[]` (every button the spider pressed or skipped, and what
+and an optional note) and `coverage.buttons: ButtonResult[]` (every button GQAT pressed or skipped, and what
 happened).
 
 ### Finding kinds (the fixed catalogue; every kind has a knowledge-base entry, enforced by a unit test)

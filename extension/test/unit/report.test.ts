@@ -15,7 +15,7 @@ const record = (fs: Finding[] = findings, extra: Partial<RunRecord> = {}): RunRe
   const stats = buildStats(fs, { actions: 10, pages: 3, endpoints: 2, durationSeconds: 125.4 });
   return {
     id: "run-1",
-    tool: "SpiderNetra",
+    tool: "GQAT",
     version: "1.0.0",
     startedAt: "2026-01-01T00:00:00.000Z",
     endedAt: "2026-01-01T00:02:05.000Z",
@@ -112,12 +112,12 @@ test("HTML report is self-contained, escaped and complete", () => {
   assert.ok(!/<link|<script|src="http/.test(html), "no external resources");
 });
 
-test("the report follows the Netras template: cover, document control, sections 01-10, appendices", () => {
+test("the report follows the GQAT template: cover, document control, sections 01-10, appendices", () => {
   const html = buildHtmlReport(newRecord());
   assertAnchors(html);
-  assert.match(html, /<p class="word">NETRAS<\/p>/);
+  assert.match(html, /<p class="word">GQAT<\/p>/);
   assert.ok(html.includes("Autonomous Quality Assurance, Resilience &amp; Security Intelligence"));
-  for (const s of ["Prepared For", "Prepared By", "Report Reference ID", "Assessment Window", "Delivery Date", "Document Version", "STRICTLY CONFIDENTIAL — CLIENT &amp; ASSUREX EYES ONLY"]) assert.ok(html.includes(s), s);
+  for (const s of ["Prepared For", "Prepared By", "Report Reference ID", "Assessment Window", "Delivery Date", "Document Version", "STRICTLY CONFIDENTIAL — CLIENT &amp; TREVER.SI EYES ONLY"]) assert.ok(html.includes(s), s);
   assert.ok(html.includes('<span class="chip">NTR-2026-0101-AT</span>'), "reference ID from the date and the client's initials");
   const titles = ["Executive Summary", "Exploratory QA", "Functional Testing", "UI/UX &amp; Cross-Viewport Audit", "Monkey Testing (Seeded Chaos)", "Component + API Fuzzing", "Site Audit", "Security Assessment", "Prioritized Remediation Roadmap", "Formal Attestation &amp; Sign-Off"];
   const pos = titles.map((t, i) => html.indexOf(`<h2><span class="n">${String(i + 1).padStart(2, "0")}</span> ${t}</h2>`));
@@ -240,7 +240,7 @@ test("the report is prepared for the name given at the start, else the site", ()
 test("per-mode activity appears in the executive table and the section's scope", () => {
   const html = buildHtmlReport({ ...newRecord(), modeActivity: { explore: { actions: 42, pages: 7, seconds: 125 } } });
   assert.match(html, /42 actions · 7 pages/);
-  assert.match(html, /Netras spent 2 minutes in this mode, took 42 actions and visited 7 pages\./);
+  assert.match(html, /GQAT spent 2 minutes in this mode, took 42 actions and visited 7 pages\./);
 });
 
 test("old records without checks or explanations still render fully", () => {
@@ -314,5 +314,5 @@ test("downloads are named after the tested site and the run's date", () => {
   assert.equal(at(["http://localhost:3000"]), "localhost-3000-2026-11-16");
   assert.equal(at(["127.0.0.1:4517"]), "127.0.0.1-4517-2026-11-16");
   assert.equal(at([], ["https://docs.example.org/start"]), "docs.example.org-2026-11-16", "falls back to the first page visited");
-  assert.equal(at(["not a url at all"]), "spidernetra-report-2026-11-16");
+  assert.equal(at(["not a url at all"]), "gqat-report-2026-11-16");
 });

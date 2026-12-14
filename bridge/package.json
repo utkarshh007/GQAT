@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "SpiderNetra Bridge: the companion program that runs SpiderNetra scans in Firefox (native messaging + WebDriver BiDi).",
+  "description": "GQAT Bridge: the companion program that runs GQAT scans in Firefox (native messaging + WebDriver BiDi).",
   "engines": {
     "node": ">=24"
   },

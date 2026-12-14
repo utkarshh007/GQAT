@@ -1,11 +1,11 @@
-# SpiderNetra Operations Portal
+# GQAT Operations Portal
 
-The control plane for SpiderNetra: organizations, users and roles, plans and subscriptions, usage and quotas,
+The control plane for GQAT: organizations, users and roles, plans and subscriptions, usage and quotas,
 projects and authorized origins, extension installations, assessments and an append-only audit log. It is part of
-the Netras service (`server/`): same process, same SQLite file, no extra dependencies.
+the GQAT server (`server/`): same process, same SQLite file, no extra dependencies.
 
 - Web app: `GET /portal` (plain HTML/CSS/JS in `portal-ui/`, no build step).
-- API: `/api/v1/*` (JSON). The older licence API `/v1/*` is unchanged.
+- API: `/api/v1/*` (JSON). The AI brain API `/v1/*` takes the same extension session token (there are no licence keys).
 - Self-serve accounts (sign-up in the extension, free scan, paid scan plans): see
   [Self-serve accounts, plans and payments](#self-serve-accounts-plans-and-payments) below.
 
@@ -64,7 +64,7 @@ internal-only hostnames are refused unless `ALLOW_PRIVATE_TARGETS=1` (developmen
   declined payment", signed and verified through the same path. No money moves.
 - unset — purchases answer `503 payments_unavailable`; the extension and portal say payment is not available yet.
 
-Card or bank details never reach SpiderNetra. Payment records keep amounts, status, provider ids and a copy of the plan.
+Card or bank details never reach GQAT. Payment records keep amounts, status, provider ids and a copy of the plan.
 
 **Forgot password**: no email service is configured. "Forgot password" records the request for admins; an admin
 creates a one-time, 24-hour reset link from the user's page in the portal (`#/reset/<token>`). Resetting signs the
@@ -139,7 +139,7 @@ instead of only being shown on screen.
 | Layer | Where | Responsibility |
 |---|---|---|
 | Control plane | `/portal` + `/api/v1/admin/*`, `/api/v1/orgs/*` | Administration, configuration, access control, quotas, reporting |
-| Execution plane | SpiderNetra Chrome extension | Runs the deterministic test engines in the user's browser |
+| Execution plane | GQAT Chrome extension | Runs the deterministic test engines in the user's browser |
 | Shared services | `src/portal/portal.ts` | Authorization, tenant isolation, quota reservation, assessment lifecycle, usage ledger, audit |
 
 ```
@@ -328,7 +328,8 @@ matching records. The web app was also driven end to end in headless Chrome.
 
 ## Remaining work (not built yet)
 
-- **Extension integration**: the extension still uses the `/v1` licence API. It needs an installation-token setting,
+- **Extension integration**: the extension signs in with a user account (no licence keys). For organization
+  installations it still needs an installation-token setting,
   and calls to `policy`, `assessments`, `events` and `finish` (the contract above is implemented and tested).
 - Findings and evidence storage in the portal (today only severity counts are stored), finding lifecycle, report
   export from the portal, retention enforcement.

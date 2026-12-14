@@ -1,5 +1,5 @@
 // Store build: SERVICE_URL=https://api.yourdomain.com npm run release
-// Builds dist/ with that service address baked in, checks it, and packs netras-spider-<version>.zip for the Chrome
+// Builds dist/ with that service address baked in, checks it, and packs gqat-<version>.zip for the Chrome
 // Web Store, Microsoft Edge Add-ons and Opera Add-ons (the same zip for all three).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -35,6 +35,6 @@ if (bundle.includes("api.netras.example")) fail("The build still contains the pl
 
 execFileSync(node, [join(root, "scripts/zip.mjs")], { stdio: "inherit" });
 const { version } = JSON.parse(readFileSync(join(root, "dist/manifest.json"), "utf8"));
-const zip = join(root, `netras-spider-${version}.zip`);
+const zip = join(root, `gqat-${version}.zip`);
 const sha = createHash("sha256").update(readFileSync(zip)).digest("hex");
 console.log(`\n✔ Release ${version} for ${url.origin}\n  ${zip}\n  sha256 ${sha}\n  Upload this zip to each store. Bump "version" in manifest.json before the next upload.`);

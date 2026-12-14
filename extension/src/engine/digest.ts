@@ -37,7 +37,7 @@ export type RawField = {
   pattern: string;
   autocomplete: string;
   options: string[];
-  /** False for a disabled or read-only field (the user cannot change it, so neither does the spider). */
+  /** False for a disabled or read-only field (the user cannot change it, so neither does GQAT). */
   editable?: boolean;
 };
 
@@ -102,7 +102,7 @@ export function buildDigest(raw: RawPage, level: SafetyLevel): PageInfo {
 const CARD = /\b(?:\d[ -]?){13,19}\b/g;
 
 /**
- * Removes secrets before a digest leaves the browser for the Netras service: the configured passwords, anything shaped
+ * Removes secrets before a digest leaves the browser for the GQAT server: the configured passwords, anything shaped
  * like a card number, and the values of password/card-like fields (labels are kept). Text is truncated.
  */
 export function sanitizeDigest(d: PageDigest, secrets: string[]): PageDigest {

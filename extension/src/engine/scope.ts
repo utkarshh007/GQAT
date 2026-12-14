@@ -1,4 +1,4 @@
-// Scope rules: which URLs the spider may visit or replay. Pure functions, unit tested.
+// Scope rules: which URLs GQAT may visit or replay. Pure functions, unit tested.
 
 export type ScopeEntry = { protocol: string; host: string; wildcard: boolean; port: string; path: string };
 

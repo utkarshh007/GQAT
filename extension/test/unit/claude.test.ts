@@ -172,13 +172,17 @@ test("the summary is written by Claude, with findings sent without screenshots",
   assert.ok(!JSON.stringify(calls[0]!.body).includes("BBBB"));
 });
 
-test("Haiku is not sent an effort setting it would reject", async () => {
-  const { b, calls } = brain([text(JSON.stringify({ action: { kind: "done" }, reason: "x" }))], "claude-haiku-5-5");
-  await b.decide(req());
-  const oc = calls[0]!.body.output_config as Record<string, unknown>;
+test("Haiku 4.5 is not sent an effort setting it would reject, Haiku 5.5 is", async () => {
+  const old = brain([text(JSON.stringify({ action: { kind: "done" }, reason: "x" }))], "claude-haiku-4-5");
+  await old.b.decide(req());
+  const oc = old.calls[0]!.body.output_config as Record<string, unknown>;
   assert.equal(oc.effort, undefined);
   assert.ok(oc.format);
-  assert.equal(calls[0]!.body.fallbacks, undefined);
+  assert.equal(old.calls[0]!.body.fallbacks, undefined);
+  const cur = brain([text(JSON.stringify({ action: { kind: "done" }, reason: "x" }))], "claude-haiku-5-5");
+  await cur.b.decide(req());
+  assert.equal((cur.calls[0]!.body.output_config as Record<string, unknown>).effort, "low");
+  assert.equal(cur.calls[0]!.body.fallbacks, undefined);
 });
 
 test("Test key looks the model up, spending no tokens", async () => {
@@ -192,13 +196,14 @@ test("Test key looks the model up, spending no tokens", async () => {
   assert.match(explainAnthropicError(new AnthropicError(404, "not_found_error", "model: x")), /cannot use that model/);
 });
 
-test("an Anthropic key saved in the licence field is moved to its own field", () => {
+test("an old licence key field is dropped, and an Anthropic key saved in it is moved to its own field", () => {
   const s = normalizeSettings({ serviceUrl: "http://127.0.0.1:8787", licenceKey: ` ${KEY} `, offline: false });
   assert.equal(s.anthropicKey, KEY);
-  assert.equal(s.licenceKey, "");
+  assert.equal("licenceKey" in s, false);
   assert.equal(s.anthropicModel, "claude-opus-5-5");
-  // A real licence key stays where it is, and a key already in its own field is not overwritten.
-  assert.equal(normalizeSettings({ licenceKey: "ns_live_abc12345" }).licenceKey, "ns_live_abc12345");
+  // A real licence key is simply dropped, and a key already in its own field is not overwritten.
+  assert.equal("licenceKey" in normalizeSettings({ licenceKey: "ns_live_abc12345" }), false);
+  assert.equal(normalizeSettings({ licenceKey: "ns_live_abc12345" }).anthropicKey, "");
   assert.equal(normalizeSettings({ licenceKey: KEY, anthropicKey: "sk-ant-api03-other" + "y".repeat(30) }).anthropicKey, "sk-ant-api03-other" + "y".repeat(30));
   assert.equal(looksLikeAnthropicKey(KEY), true);
   assert.equal(looksLikeAnthropicKey("ns_live_EXAMPLEexampleEXAMPLEexample0000"), false);
@@ -206,7 +211,7 @@ test("an Anthropic key saved in the licence field is moved to its own field", ()
 
 test("the report names the brain and model", () => {
   assert.equal(brainLabel("claude", "claude-sonnet-5-5"), "Claude (claude-sonnet-5-5), with your Anthropic key");
-  assert.equal(brainLabel("netras"), "Netras service");
+  assert.equal(brainLabel("netras"), "GQAT server");
   assert.equal(brainLabel("local"), "built-in rules (offline)");
 });
 
@@ -271,7 +276,7 @@ test("the report shows the AI verdict on the finding, and keeps the scanner's se
   const f = secFinding({ aiReview: { verdict: "doubtful", note: "Echoed inside a JSON string <only>.", model: "claude-opus-5-5" } });
   const stats = buildStats([f], { actions: 1, pages: 1, endpoints: 0, durationSeconds: 60 });
   const rec: RunRecord = {
-    id: "run-1", tool: "SpiderNetra", version: "1.0.0", startedAt: "2026-12-09T00:00:00Z", endedAt: "2026-12-09T00:01:00Z",
+    id: "run-1", tool: "GQAT", version: "1.0.0", startedAt: "2026-12-09T00:00:00Z", endedAt: "2026-12-09T00:01:00Z",
     config: { scope: ["https://shop.test"], modes: ["security"], minutes: 1, safety: "safe", seed: 1, accounts: [] },
     brain: "claude", brainModel: "claude-opus-5-5", summary: "s", stats, coverage: { pages: [], endpoints: [], externalLinks: [], skippedRisky: [] }, findings: [f], stoppedBy: "time",
   };
@@ -300,6 +305,6 @@ test("the run log says where the tokens went, from Anthropic's own usage figures
   // Opus 5.5 at $4 / $20 per million: page reviews 12000*4 + 3000*20 = $0.108; decisions 4000*4 + 400*20 = $0.024.
   assert.equal(b.cost(b.usage.judge)!.toFixed(3), "0.108");
   const line = b.usageReport()!;
-  assert.match(line, /^Claude usage \(claude-opus-5-5\): page reviews: 2 calls, 12\.0k in \/ 3\.0k out ≈ \$0\.11; action decisions: 1 call, 4\.0k in \/ 400 out ≈ \$0\.02\. Total 16\.0k in \/ 3\.4k out ≈ \$0\.13/);
+  assert.match(line, /^Claude usage \(claude-opus-5-5\): page reviews: 2 calls, 12\.0k in \/ 3\.0k out ≈ \$0\.11 · action decisions: 1 call, 4\.0k in \/ 400 out ≈ \$0\.02\. Total 16\.0k in \/ 3\.4k out ≈ \$0\.13/);
   assert.equal(brain([]).b.usageReport(), null, "nothing to report before any call");
 });

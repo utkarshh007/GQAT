@@ -323,7 +323,7 @@ CREATE INDEX mail_log_at ON mail_log(at);
 
 /** Self-serve plans (prices in paise, INR). Defaults only: every value is editable in the portal. */
 const SEED_TERM_PLANS = [
-  { id: "plan_free", name: "Free", description: "Try SpiderNetra: one URL scan.", price: 0, interval: "one_time", days: 3650, scans: 1, free: 1, sort: 0 },
+  { id: "plan_free", name: "Free", description: "Try GQAT: one URL scan.", price: 0, interval: "one_time", days: 3650, scans: 1, free: 1, sort: 0 },
   { id: "plan_weekly", name: "Weekly", description: "25 URL scans for 7 days.", price: 59900, interval: "week", days: 7, scans: 25, free: 0, sort: 10 },
   { id: "plan_monthly", name: "Monthly", description: "100 URL scans for 30 days.", price: 159900, interval: "month", days: 30, scans: 100, free: 0, sort: 20 },
   { id: "plan_yearly", name: "Yearly", description: "1,000 URL scans for 365 days.", price: 999900, interval: "year", days: 365, scans: 1000, free: 0, sort: 30 },

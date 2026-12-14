@@ -1,6 +1,6 @@
-/* SpiderNetra Operations Portal.
-   Themed to match the Netras Tabletop platform: the tokens below are the same values as Tabletop's
-   app/globals.css (@theme block), which in turn come from netras.ai / assurex.co. Keep the two in step.
+/* GQAT Operations Portal.
+   Themed from the GQAT logo: GQAT green for actions (a deeper green where text sits on it, the bright logo green
+   for accent lines) and deep goat teal for the app chrome. Keep in step with the extension's panel.css.
    Fonts are the Tabletop stack with local fallbacks: the portal's Content-Security-Policy is `default-src 'self'`
    and is deliberately NOT relaxed to reach Google Fonts, so Open Sans / Kumbh Sans apply when present and the
    system stack carries the rest. Self-host woff2 in this folder if exact type matters. */
@@ -25,16 +25,18 @@
   --muted: #617086;
   --faint: #94a3b8;
 
-  /* Brand — Assurex red, and the Netras navy used for the app chrome. */
-  --brand: #e10600;
-  --brand-hover: #b80500;
+  /* Brand — GQAT green, and the deep goat teal used for the app chrome. */
+  --brand: #0b7d4e;
+  --brand-hover: #086640;
+  --brand-bright: #1ece80;
+  --mint: #8cd9c4;
   --brand-ink: #ffffff;
-  --brand-soft: #fff2f1;
-  --brand-line: rgb(225 6 0 / 0.2);
-  --navy: #0c1c3b;
-  --navy-deep: #010a26;
-  --navy-light: #1d3a63;
-  --focus: #e10600;
+  --brand-soft: #eafaf2;
+  --brand-line: rgb(30 206 128 / 0.35);
+  --navy: #12313a;
+  --navy-deep: #0b1f25;
+  --navy-light: #2f6b73;
+  --focus: #0b7d4e;
 
   /* Status — tint + line + strong text */
   --ok: #047857;

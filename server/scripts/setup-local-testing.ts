@@ -7,7 +7,7 @@
 // test session) and reports what the service needs for local targets. It changes nothing else, and it refuses to
 // run against a production server.
 import { loadConfig } from "../src/config.ts";
-import { LicenceStore } from "../src/licences.ts";
+import { Store } from "../src/store.ts";
 
 const SCANS = Number(process.env.LOCAL_SCAN_QUOTA ?? 500);
 
@@ -21,7 +21,7 @@ if (!Number.isFinite(SCANS) || SCANS < 1 || SCANS > 100_000) {
   process.exit(1);
 }
 
-const store = new LicenceStore(config.databasePath);
+const store = new Store(config.databasePath);
 try {
   const row = store.db.prepare("SELECT id, name, scan_quota FROM plans WHERE id = 'plan_free'").get() as
     | { id: string; name: string; scan_quota: number }

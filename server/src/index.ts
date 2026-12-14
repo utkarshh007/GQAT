@@ -1,7 +1,7 @@
 // Entry point: `npm start`. Reads config from the environment and starts the HTTP server.
 import { createBrain } from "./brain.ts";
 import { loadConfig } from "./config.ts";
-import { LicenceStore } from "./licences.ts";
+import { Store } from "./store.ts";
 import { createPaymentProvider } from "./portal/payments.ts";
 import { Portal } from "./portal/portal.ts";
 import { createApp } from "./server.ts";
@@ -10,7 +10,7 @@ import { createNotifier } from "./portal/notify.ts";
 
 const config = loadConfig();
 const log = (e: Record<string, unknown>) => console.log(JSON.stringify({ t: new Date().toISOString(), ...e }));
-const store = new LicenceStore(config.databasePath);
+const store = new Store(config.databasePath);
 const brain = createBrain(config, { log });
 const payments = createPaymentProvider({ provider: config.paymentProvider, razorpayKeyId: config.razorpayKeyId, razorpayKeySecret: config.razorpayKeySecret, razorpayWebhookSecret: config.razorpayWebhookSecret, production: config.production });
 const portal = new Portal(store.db, {

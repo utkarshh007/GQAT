@@ -1,5 +1,5 @@
-// SpiderNetra Bridge: the companion program the Firefox extension starts through native messaging. The extension runs
-// the SpiderNetra engine; the Bridge gives it a page to test: a dedicated Firefox window it drives over WebDriver BiDi,
+// GQAT Bridge: the companion program the Firefox extension starts through native messaging. The extension runs
+// the GQAT engine; the Bridge gives it a page to test: a dedicated Firefox window it drives over WebDriver BiDi,
 // translating the engine's DevTools commands (see shim.ts).
 //
 // Messages (native messaging: a 4-byte little-endian length, then JSON):

@@ -93,7 +93,7 @@ const businessLogicValidation: SecTest = {
         severity: "major",
         kind: "business-logic-validation",
         title: `Business-logic validation missing on ${path}: a negative quantity is accepted`,
-        detail: `${path} accepted a logically-invalid but well-formed value (quantity -5), which the response confirmed. Only client-side or type validation is enforced; the business rule (quantity must be positive, within stock) is not checked server-side, enabling price/refund abuse. Validate values against the business rules on the server, not just their format.`,
+        detail: `${path} accepted a logically-invalid but well-formed value (quantity -5), which the response confirmed. Only client-side or type validation is enforced. The business rule (quantity must be positive, within stock) is not checked server-side, enabling price/refund abuse. Validate values against the business rules on the server, not just their format.`,
         url: f.url,
         steps: [`Open ${path}`, "Submit the action with a negative quantity (-5)", "Observe it is accepted instead of rejected"],
       });
@@ -122,7 +122,7 @@ const requestForgeryLogic: SecTest = {
         severity: "major",
         kind: "request-forgery-logic",
         title: `Client-enforced value tampered on ${path}: the browser sets the price`,
-        detail: `A value the UI treats as fixed (a hidden price field) was changed to a benign 0.01 and the server at ${path} accepted and used it. The price is enforced only in the client, so a buyer can set their own total. Recompute prices, totals, discounts and roles on the server from trusted data; never trust client-supplied amounts.`,
+        detail: `A value the UI treats as fixed (a hidden price field) was changed to a benign 0.01 and the server at ${path} accepted and used it. The price is enforced only in the client, so a buyer can set their own total. Recompute prices, totals, discounts and roles on the server from trusted data. Never trust client-supplied amounts.`,
         url: f.submit,
         steps: [`Open ${f.form ?? path} and note the hidden price field`, `Submit the form with the price changed to 0.01`, "Observe the server accepts the client-supplied price"],
       });
@@ -155,11 +155,11 @@ const integrityCheckMissing: SecTest = {
         severity: "minor",
         kind: "integrity-check-missing",
         title: `Missing integrity checks on ${path}`,
-        detail: `${path} relies on values the browser can change without protecting their integrity: ${problems.join("; ")}. Without a server-side signature/recomputation a user can tamper with prices or roles, and without Subresource Integrity a compromised CDN can alter the page's scripts. Sign or recompute security-relevant values server-side and add \`integrity\` + \`crossorigin\` to third-party scripts.`,
+        detail: `${path} relies on values the browser can change without protecting their integrity: ${problems.join(" · ")}. Without a server-side signature/recomputation a user can tamper with prices or roles, and without Subresource Integrity a compromised CDN can alter the page's scripts. Sign or recompute security-relevant values server-side and add \`integrity\` + \`crossorigin\` to third-party scripts.`,
         url: f.url,
-        steps: [`Open ${path}`, "Inspect the hidden fields and third-party <script> tags (DevTools → Elements)", `Observe: ${problems.join("; ")}`],
+        steps: [`Open ${path}`, "Inspect the hidden fields and third-party <script> tags (DevTools → Elements)", `Observe: ${problems.join(" · ")}`],
       });
-      ctx.note("Integrity-check-missing is observational: it reads the page's hidden fields and script tags; server-side validation of those values must be confirmed separately.");
+      ctx.note("Integrity-check-missing is observational: it reads the page's hidden fields and script tags. Server-side validation of those values must be confirmed separately.");
       return;
     }
   },
@@ -202,7 +202,7 @@ const timingLeak: SecTest = {
         url: validUrl,
         steps: [`Time ${invalidUrl} (unknown account)`, `Time ${validUrl} (valid account)`, "Observe the valid account is consistently slower"],
       });
-      ctx.note("Timing-leak is a conservative heuristic from a small bounded sample; confirm with a larger statistical test if needed.");
+      ctx.note("Timing-leak is a conservative heuristic from a small bounded sample. Confirm with a larger statistical test if needed.");
       return;
     }
   },
@@ -373,7 +373,7 @@ const maliciousFileUpload: SecTest = {
         url: f.url,
         steps: [`Open ${path}`, "Upload a benign file named invoice.php (a dangerous extension, inert content)", "Observe it is accepted, showing executable types are not blocked"],
       });
-      ctx.note("Malicious-file-upload uploaded only an inert marker named like a dangerous file; no actual webshell or executable content was sent.");
+      ctx.note("Malicious-file-upload uploaded only an inert marker named like a dangerous file. No actual webshell or executable content was sent.");
       return;
     }
   },
@@ -422,7 +422,7 @@ const raceCondition: SecTest = {
         url: f.url,
         steps: [`Send 5 identical requests to ${path} in parallel`, `Observe ${successes} of them succeed, though the action should succeed only once`],
       });
-      ctx.note("Race-condition is gated to the \"full\" level and a configured TEST account; it sends at most 5 parallel requests and is non-destructive against the demo's one-time action.");
+      ctx.note("Race-condition is gated to the \"full\" level and a configured TEST account. It sends at most 5 parallel requests and is non-destructive against the demo's one-time action.");
       return;
     }
   },

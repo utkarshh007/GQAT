@@ -56,7 +56,7 @@ const idor: SecTest = {
     const flows = (await labManifest(ctx))["idor"] ?? [];
     if (!flows.length) return;
     if (!ctx.accounts.length) {
-      ctx.note("IDOR was not run: it needs a configured TEST account to act as a low-privileged user and compare object references; none configured. Confirm manually that an object id you do not own is refused.");
+      ctx.note("IDOR was not run: it needs a configured TEST account to act as a low-privileged user and compare object references. None configured. Confirm manually that an object id you do not own is refused.");
       return;
     }
     for (const f of flows) {
@@ -97,7 +97,7 @@ const privilegeEscalation: SecTest = {
     const flows = (await labManifest(ctx))["privesc"] ?? [];
     if (!flows.length) return;
     if (!ctx.accounts.length) {
-      ctx.note("Privilege-escalation was not run: it needs a configured non-admin TEST account to attempt reaching an admin-only area; none configured. Confirm manually that a non-admin cannot open the admin pages.");
+      ctx.note("Privilege-escalation was not run: it needs a configured non-admin TEST account to attempt reaching an admin-only area. None configured. Confirm manually that a non-admin cannot open the admin pages.");
       return;
     }
     for (const f of flows) {
@@ -112,7 +112,7 @@ const privilegeEscalation: SecTest = {
         severity: "critical",
         kind: "privilege-escalation",
         title: `Privilege escalation: a non-admin reaches ${path}`,
-        detail: `Signed in as a non-admin test account, opening ${path} returned HTTP 200 with the admin dashboard. The admin area is gated only in the UI; the server does not check the caller's role, so any signed-in user can perform admin actions by browsing straight to the page. Benign read only — no admin action was taken.`,
+        detail: `Signed in as a non-admin test account, opening ${path} returned HTTP 200 with the admin dashboard. The admin area is gated only in the UI. The server does not check the caller's role, so any signed-in user can perform admin actions by browsing straight to the page. Benign read only — no admin action was taken.`,
         url: f.url,
         steps: [`Sign in as a non-admin test account`, `Open ${path} directly`, "Observe the admin-only page loads instead of returning 403"],
       });
@@ -210,11 +210,11 @@ const oauthMisconfig: SecTest = {
         severity: "major",
         kind: "oauth-misconfig",
         title: `OAuth/OIDC misconfiguration linked from ${path}`,
-        detail: `An OAuth/OIDC authorize URL on ${path} has weak configuration visible in the browser: ${weaknesses.join("; ")}. These let an attacker steal tokens or forge the callback. This is observational — only the authorize URL in the page was inspected; confirm the provider's server-side behaviour too.`,
+        detail: `An OAuth/OIDC authorize URL on ${path} has weak configuration visible in the browser: ${weaknesses.join(" · ")}. These let an attacker steal tokens or forge the callback. This is observational — only the authorize URL in the page was inspected; confirm the provider's server-side behaviour too.`,
         url: f.url,
-        steps: [`Open ${path}`, "Inspect the authorize URL of the sign-in link", `Observe: ${weaknesses.join("; ")}`],
+        steps: [`Open ${path}`, "Inspect the authorize URL of the sign-in link", `Observe: ${weaknesses.join(" · ")}`],
       });
-      ctx.note("OAuth-misconfig is observational: it inspects the authorize URL seen in the page (state/redirect_uri/response_type/scope); server-side enforcement must be confirmed separately.");
+      ctx.note("OAuth-misconfig is observational: it inspects the authorize URL seen in the page (state/redirect_uri/response_type/scope). Server-side enforcement must be confirmed separately.");
       return;
     }
   },

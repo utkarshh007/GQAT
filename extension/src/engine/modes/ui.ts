@@ -228,7 +228,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
 }
 
 export async function runUi(s: Session, deadline: number): Promise<void> {
-  // One page per path: "/dashboard?tour=1" lays out like "/dashboard", and the URLs the spider built with test input
+  // One page per path: "/dashboard?tour=1" lays out like "/dashboard", and the URLs GQAT built with test input
   // are not pages of the site.
   const paths = new Set<string>();
   const pages = (await knownPages(s, 10, deadline))
@@ -256,7 +256,7 @@ export async function runUi(s: Session, deadline: number): Promise<void> {
           severity: i.severity,
           kind: i.kind,
           title: `${i.title}: ${shortUrl(page)}`,
-          detail: `${i.detail}${i.examples.length ? " Examples: " + i.examples.join("; ") + "." : ""}`,
+          detail: `${i.detail}${i.examples.length ? " Examples: " + i.examples.join(" · ") + "." : ""}`,
           url: page,
           steps: [`Open ${page}`, ...(size === "desktop" && i.kind !== "horizontal-overflow" ? [] : [`Resize the browser window to ${d.width}×${d.height} (${size})`]), `Observe: ${i.detail}${i.examples[0] ? ` For example ${i.examples[0]}.` : ""}`],
           screenshot: i.severity !== "minor" || i.kind === "horizontal-overflow" || !!i.mark,

@@ -1,12 +1,11 @@
 // Side panel UI: configure and start a run, watch it live, download past reports, settings.
-import { SpiderStage } from "./spiderstage.ts";
+import { GoatStage } from "./goatstage.ts";
 import { initAccount, refreshAccount, showUpgrade, signOut } from "./accountview.ts";
-import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
-import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, explainAnthropicError, looksLikeAnthropicKey, testAnthropicKey } from "../engine/claude.ts";
+import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, explainAnthropicError, testAnthropicKey } from "../engine/claude.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
 import { buildHtmlReport, modeName, reportFileName, richText } from "../engine/report.ts";
 import { isProductionLike, normalizeScope, parseScopeEntry, permissionPatterns } from "../engine/scope.ts";
-import type { Account, ActiveRun, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
+import type { Account, ActiveRun, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply, SurfacePage, SurfaceSource, SurfaceStatus } from "../shared/types.ts";
 import { ALL_MODES, DEFAULT_SETTINGS, normalizeSettings, SEVERITIES } from "../shared/types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -63,7 +62,7 @@ function addAccount(a?: Partial<Account>): void {
   const tpl = $("account-tpl") as HTMLTemplateElement;
   const node = tpl.content.firstElementChild!.cloneNode(true) as HTMLElement;
   (node.querySelector(".a-role") as HTMLInputElement).value = a?.role ?? "";
-  // The site itself by default: the spider finds the sign-in page from there (sites use /login, /sign-in, /auth/…).
+  // The site itself by default: GQAT finds the sign-in page from there (sites use /login, /sign-in, /auth/…).
   (node.querySelector(".a-login") as HTMLInputElement).value = a?.loginUrl ?? tabOrigin ?? "";
   (node.querySelector(".a-user") as HTMLInputElement).value = a?.username ?? "";
   (node.querySelector(".a-pass") as HTMLInputElement).value = a?.password ?? "";
@@ -94,6 +93,7 @@ function readConfig(): RunConfig {
     accounts,
     seed: seedRaw ? Number(seedRaw) : Math.floor(Math.random() * 1e6),
     showSpider: ($("show-spider") as HTMLInputElement).checked,
+    reviewMap: ($("review-map") as HTMLInputElement).checked,
     ...(preparedFor ? { preparedFor } : {}),
   };
 }
@@ -125,14 +125,14 @@ $("run-form").addEventListener("submit", async (e) => {
     return runError(`Type ${cfg.scope[0]} exactly to confirm the full safety level.`);
   }
   for (const a of cfg.accounts) if (!parseScopeEntry(a.loginUrl)) return runError(`The login URL for "${a.role}" is not a valid URL.`);
-  // Passwords are forgotten when the browser closes; without one the spider would sign in with an empty password.
+  // Passwords are forgotten when the browser closes; without one GQAT would sign in with an empty password.
   for (const a of cfg.accounts) if (!a.password) return runError(`Enter the password for the "${a.role}" test account (${a.username}). Passwords are not kept after the browser closes.`);
   if (!($("authorized") as HTMLInputElement).checked) return runError("Confirm that you own this site or have permission to test it.");
   cfg.authorized = true;
   // Host access for the scope only, asked at the moment of use (this handler runs in the click's user gesture).
   try {
     const granted = await chrome.permissions.request({ origins: permissionPatterns(cfg.scope) });
-    if (!granted) return runError("SpiderNetra needs permission for the scope's sites to test them.");
+    if (!granted) return runError("GQAT needs permission for the scope's sites to test them.");
   } catch (err) {
     return runError(`Permission request failed: ${(err as Error).message}`);
   }
@@ -192,6 +192,7 @@ async function loadLastConfig(): Promise<void> {
     // A budget saved before the 15-minute minimum came in is brought into range.
     ($("minutes") as HTMLInputElement).value = String(Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Math.round(lastConfig.minutes) || MIN_MINUTES)));
     ($("show-spider") as HTMLInputElement).checked = lastConfig.showSpider !== false;
+    ($("review-map") as HTMLInputElement).checked = lastConfig.reviewMap !== false;
     const s = document.querySelector<HTMLInputElement>(`input[name="safety"][value="${lastConfig.safety === "full" ? "safe" : lastConfig.safety}"]`);
     if (s) s.checked = true;
     if (sameSite) for (const a of lastConfig.accounts) addAccount(a);
@@ -208,27 +209,29 @@ function fmtElapsed(): string {
 }
 let lastElapsed = "";
 
-const spider = new SpiderStage($("spider-stage"), $("spider-canvas") as HTMLCanvasElement, $("spider-caption"));
+const spider = new GoatStage($("spider-stage"), $("spider-canvas") as HTMLCanvasElement, $("spider-caption"));
 
 function renderStatus(): void {
   const st = status.state;
   spider.update(status);
   const pill = $("state-pill");
-  pill.textContent = st === "running" ? "Running" : st === "stopping" ? "Stopping" : st === "done" ? "Finished" : "Idle";
+  pill.textContent =
+    st === "running" && status.recon === "mapping" ? "Mapping" : st === "running" && status.recon === "review" ? "Review map" : st === "running" ? "Running" : st === "stopping" ? "Stopping" : st === "done" ? "Finished" : "Idle";
   pill.className = `pill pill-${st}`;
   $("s-state").textContent = pill.textContent;
   if (st === "running" || st === "stopping") lastElapsed = fmtElapsed();
   $("s-elapsed").textContent = st === "idle" ? "0:00" : lastElapsed || "–";
   $("s-actions").textContent = String(status.actions);
   $("s-pages").textContent = String(status.pages);
-  $("s-mode").textContent = status.currentMode ? modeName(status.currentMode) : "–";
+  $("s-mode").textContent = status.currentMode ? modeName(status.currentMode) : status.recon === "mapping" ? "Recon" : status.recon === "review" ? "Map review" : "–";
+  renderMap();
   for (const s of SEVERITIES) $(`c-${s}`).textContent = String(status.findings.filter((f) => f.severity === s).length);
   const running = st === "running" || st === "stopping";
   $("start").hidden = running;
   $("stop").hidden = !running;
   $("stop-live").hidden = !running;
   $("scan-window-note").hidden = !(__FIREFOX__ && running);
-  if (__FIREFOX__) $("run-footnote").textContent = "Firefox runs the scan in its own SpiderNetra window (through the SpiderNetra Bridge). Closing the sidebar does not stop the run.";
+  if (__FIREFOX__) $("run-footnote").textContent = "Firefox runs the scan in its own GQAT window (through the GQAT Bridge). Closing the sidebar does not stop the run.";
   const lc = $("live-count");
   lc.hidden = !status.findings.length;
   lc.textContent = String(status.findings.length);
@@ -450,7 +453,7 @@ $("reports").addEventListener("click", async (e) => {
   // An older background still running after an update doesn't know this request (an unpacked extension keeps its
   // old background until it is reloaded).
   if (!r || (!r.ok && r.error === "unknown message")) {
-    return alert("SpiderNetra was updated but its background is still the old version. Reload SpiderNetra on your browser's extensions page, then try again.");
+    return alert("GQAT was updated but its background is still the old version. Reload GQAT on your browser's extensions page, then try again.");
   }
   if (!r.ok) return alert(r.error);
   // Firefox saved the PDF itself, through its own Save dialog (or the tester cancelled it).
@@ -468,15 +471,90 @@ $("delete-all-reports").addEventListener("click", async () => {
   await renderReports();
 });
 
+// ---------- the application map ----------
+
+const STATUS_WORDS: Record<SurfaceStatus, string> = {
+  live: "live",
+  "needs-sign-in": "behind sign-in",
+  forbidden: "forbidden",
+  "not-found": "not found",
+  error: "broken",
+  redirect: "redirects",
+  unchecked: "unchecked",
+  skipped: "skipped (risky)",
+};
+const SOURCE_WORDS: Record<SurfaceSource, string> = { link: "linked", sitemap: "sitemap", robots: "robots.txt", script: "JavaScript", "common-path": "common path", openapi: "API description", network: "seen in use", form: "form" };
+let mapShown = "";
+/** "https://shop.example/a/b?x=1" → "/a/b?x=1" (the host is the scope's). */
+const shortUrl = (u: string) => {
+  try {
+    const x = new URL(u);
+    return (x.pathname + x.search || "/").slice(0, 90);
+  } catch {
+    return u.slice(0, 90);
+  }
+};
+
+/** The application map recon built: counts, technology, notes and the full lists, folded. */
+function renderMap(): void {
+  const map = status.map;
+  const card = $("map-card");
+  card.hidden = !map && status.recon !== "mapping";
+  const reviewing = status.state === "running" && status.recon === "review";
+  $("map-review").hidden = !reviewing;
+  $("map-state").textContent = status.recon === "mapping" ? "Mapping…" : reviewing ? "Waiting for your review" : map ? `Built in ${map.seconds} s` : "";
+  if (!map) {
+    if (status.recon === "mapping") setHtml($("map-counts"), '<p class="hint small">Reading links, sitemaps, robots.txt, the app\'s JavaScript and common paths…</p>');
+    return;
+  }
+  // Rebuild the lists only when the map changes (the status arrives many times a second).
+  if (mapShown === map.builtAt) return;
+  mapShown = map.builtAt;
+  const c = map.counts;
+  const count = (n: number, label: string, cls = "") => `<div class="mc ${cls}"><b>${n}</b><span>${esc(label)}</span></div>`;
+  setHtml(
+    $("map-counts"),
+    count(c.live, "live pages") + count(c.hidden, "hidden (not linked)", c.hidden ? "warn" : "") + count(c.needsSignIn, "behind sign-in") + count(c.forbidden, "forbidden") + count(c.broken, "broken", c.broken ? "bad" : "") + count(c.endpoints, "API endpoints") + count(c.forms, "forms"),
+  );
+  const tech = $("map-tech");
+  tech.hidden = !map.tech.length;
+  tech.textContent = map.tech.length ? `Technology: ${map.tech.join(" · ")}` : "";
+  const notes = $("map-notes");
+  notes.hidden = !map.notes.length;
+  setHtml(notes, map.notes.map((n) => `<li>${esc(n)}</li>`).join(""));
+  const pageRow = (p: SurfacePage) =>
+    `<li><span class="ms ms-${p.status}">${esc(STATUS_WORDS[p.status])}</span>${!p.linked && p.status === "live" ? '<span class="ms ms-hidden">hidden</span>' : ""}${p.anonymous && p.anonymous !== p.status ? `<span class="ms">signed out: ${esc(STATUS_WORDS[p.anonymous])}</span>` : ""} <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(shortUrl(p.url))}</a> <span class="hint">${esc(p.sources.map((x) => SOURCE_WORDS[x]).join(", "))}</span></li>`;
+  const group = (title: string, items: string[]) => (items.length ? `<details class="map-list"><summary>${esc(title)} (${items.length})</summary><ul>${items.join("")}</ul></details>` : "");
+  const byStatus = (st: SurfaceStatus[]) => map.pages.filter((p) => st.includes(p.status));
+  setHtml(
+    $("map-lists"),
+    group("Hidden pages: live, but nothing links to them", map.pages.filter((p) => p.status === "live" && !p.linked).map(pageRow)) +
+      group("Live pages", byStatus(["live"]).filter((p) => p.linked).map(pageRow)) +
+      group("Behind sign-in or forbidden", byStatus(["needs-sign-in", "forbidden"]).map(pageRow)) +
+      group("Broken, redirecting, unchecked or skipped", byStatus(["error", "redirect", "unchecked", "skipped"]).map(pageRow)) +
+      group(
+        "API endpoints",
+        map.endpoints.map((e) => `<li><span class="ms">${esc(e.method)}</span>${e.status ? `<span class="ms ms-${e.status}">${esc(STATUS_WORDS[e.status])}</span>` : ""} ${esc(shortUrl(e.url))} <span class="hint">${esc(e.sources.map((x) => SOURCE_WORDS[x]).join(", "))}</span></li>`),
+      ) +
+      group("Routes with parameters (listed, not requested)", map.templates.map((t) => `<li>${esc(t)}</li>`)) +
+      group("Forms", map.forms.map((f) => `<li><span class="ms">${esc(f.method)}</span> ${esc(shortUrl(f.action))} <span class="hint">on ${esc(shortUrl(f.page))} · ${esc(f.fields.join(", ") || "no named fields")}</span></li>`)),
+  );
+}
+
+$("map-continue").addEventListener("click", async () => {
+  ($("map-continue") as HTMLButtonElement).disabled = true;
+  await chrome.runtime.sendMessage({ type: "continue", tabId } satisfies PanelMessage).catch(() => {});
+  ($("map-continue") as HTMLButtonElement).disabled = false;
+});
+
 // ---------- settings ----------
 
 async function loadSettings(): Promise<Settings> {
   const v = await chrome.storage.local.get("settings");
   const s = normalizeSettings(v.settings);
-  // An Anthropic key that had been saved as the licence: store it where it now belongs.
-  if (v.settings && s.licenceKey !== (v.settings as Settings).licenceKey) await chrome.storage.local.set({ settings: s });
-  ($("service-url") as HTMLInputElement).value = s.serviceUrl;
-  ($("licence") as HTMLInputElement).value = s.licenceKey;
+  // Settings saved by an older build (with a licence key field): store them in the current shape.
+  if (v.settings && "licenceKey" in (v.settings as object)) await chrome.storage.local.set({ settings: s });
+  savedServiceUrl = s.serviceUrl;
   ($("offline") as HTMLInputElement).checked = s.offline;
   ($("anthropic-key") as HTMLInputElement).value = s.anthropicKey;
   const model = $("anthropic-model") as HTMLSelectElement;
@@ -489,10 +567,11 @@ async function loadSettings(): Promise<Settings> {
   return s;
 }
 
+let savedServiceUrl = DEFAULT_SETTINGS.serviceUrl;
+
 function readSettings(): Settings {
   return {
-    serviceUrl: ($("service-url") as HTMLInputElement).value.trim() || DEFAULT_SETTINGS.serviceUrl,
-    licenceKey: ($("licence") as HTMLInputElement).value.trim(),
+    serviceUrl: savedServiceUrl,
     offline: ($("offline") as HTMLInputElement).checked,
     anthropicKey: ($("anthropic-key") as HTMLInputElement).value.trim(),
     anthropicModel: ($("anthropic-model") as HTMLSelectElement).value || DEFAULT_CLAUDE_MODEL,
@@ -502,15 +581,12 @@ function readSettings(): Settings {
 /** Which brain the next scan will use, in words. */
 function brainInWords(s: Settings): string {
   if (s.offline) return "the built-in rule brain (offline mode is on)";
-  if (s.anthropicKey) return `Claude (${CLAUDE_MODELS.find((m) => m.id === s.anthropicModel)?.label.split(" — ")[0] ?? s.anthropicModel}) with your Anthropic key`;
-  if (s.licenceKey) return "the Netras service";
-  return "the built-in rule brain";
+  if (s.anthropicKey) return `Claude (${CLAUDE_MODELS.find((m) => m.id === s.anthropicModel)?.label.split(" (")[0] ?? s.anthropicModel}) with your Anthropic key`;
+  return "the GQAT server's AI for your signed-in account (or the built-in rules when it cannot be reached)";
 }
 
-/** A key pasted into the wrong box: an Anthropic key as the licence, or a licence as the Anthropic key. */
+/** Something that is not an Anthropic key pasted into the Anthropic key box. */
 function misplacedKey(s: Settings): string | null {
-  if (s.licenceKey && looksLikeAnthropicKey(s.licenceKey)) return "That is an Anthropic key, not a SpiderNetra licence key. Put it in the Anthropic API key field at the top, and leave the licence key empty.";
-  if (s.anthropicKey && /^ns_(live|test)_/.test(s.anthropicKey)) return "That is a SpiderNetra licence key, not an Anthropic key. Put it in the Licence key field.";
   if (s.anthropicKey && !s.anthropicKey.startsWith("sk-ant-")) return "That does not look like an Anthropic API key: they start with sk-ant-. Copy it again from console.anthropic.com → API Keys.";
   return null;
 }
@@ -524,11 +600,6 @@ function settingsMsg(text: string, kind: "ok" | "bad" | "" = ""): void {
 $("settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const s = readSettings();
-  try {
-    new URL(s.serviceUrl);
-  } catch {
-    return settingsMsg("The service URL is not a valid URL.", "bad");
-  }
   const wrong = misplacedKey(s);
   if (wrong) return settingsMsg(wrong, "bad");
   await chrome.storage.local.set({ settings: s });
@@ -542,12 +613,10 @@ function toggleShow(inputId: string, buttonId: string): void {
   $(buttonId).textContent = show ? "Hide" : "Show";
   $(buttonId).setAttribute("aria-pressed", String(show));
 }
-$("show-licence").addEventListener("click", () => toggleShow("licence", "show-licence"));
 $("show-anthropic-key").addEventListener("click", () => toggleShow("anthropic-key", "show-anthropic-key"));
 
 $("test-anthropic").addEventListener("click", async () => {
   const s = readSettings();
-  $("me").hidden = true;
   if (!s.anthropicKey) return settingsMsg("Paste your Anthropic API key first.", "bad");
   const wrong = misplacedKey(s);
   if (wrong) return settingsMsg(wrong, "bad");
@@ -570,35 +639,6 @@ $("clear-anthropic").addEventListener("click", async () => {
   const s: Settings = { ...normalizeSettings(v.settings), anthropicKey: "" };
   await chrome.storage.local.set({ settings: s });
   settingsMsg(`Anthropic key removed from this browser. Scans use ${brainInWords(s)}.`, "ok");
-});
-
-$("test-connection").addEventListener("click", async () => {
-  const s = readSettings();
-  const me = $("me");
-  me.hidden = true;
-  if (!s.licenceKey) return settingsMsg(s.anthropicKey ? "No licence key is needed: scans use your Anthropic key. Use Test key to check it." : "Enter a licence key first. Without one the spider runs offline.", "bad");
-  if (looksLikeAnthropicKey(s.licenceKey)) return settingsMsg(misplacedKey(s)!, "bad");
-  let origin: string;
-  try {
-    origin = new URL(s.serviceUrl).origin;
-  } catch {
-    return settingsMsg("The service URL is not a valid URL.", "bad");
-  }
-  // Host access for the service is optional (it answers with CORS headers), so do not wait on the prompt.
-  chrome.permissions.request({ origins: [origin + "/*"] }).catch(() => {});
-  settingsMsg("Connecting…");
-  try {
-    const health = await serviceRequest<{ ok: boolean; version?: string; brain?: string }>(s.serviceUrl, "", "/health", "GET").catch(() => null);
-    const r = await getMe(s.serviceUrl, s.licenceKey);
-    settingsMsg("Connected.", "ok");
-    const limits = Object.entries(r.limits ?? {})
-      .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
-      .join(", ");
-    setHtml(me, `<dl><dt>Client</dt><dd>${esc(r.client)}</dd><dt>Plan</dt><dd>${esc(r.plan)}</dd>${r.month ? `<dt>Month</dt><dd>${esc(r.month)}</dd>` : ""}<dt>Runs this month</dt><dd>${r.usage.runsThisMonth}</dd><dt>Actions this month</dt><dd>${r.usage.actionsThisMonth}</dd><dt>Limits</dt><dd>${esc(limits || "–")}</dd>${health ? `<dt>Service</dt><dd>${esc(`${health.version ?? ""} (${health.brain === "claude" ? "AI brain" : "rule brain"})`)}</dd>` : ""}</dl>`);
-    me.hidden = false;
-  } catch (err) {
-    settingsMsg(explainServiceError(err), "bad");
-  }
 });
 
 // ---------- init ----------

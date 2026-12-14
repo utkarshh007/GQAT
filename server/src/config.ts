@@ -94,7 +94,7 @@ function mailFrom(env: NodeJS.ProcessEnv): MailConfig | undefined {
     user,
     pass,
     authMethod,
-    fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "SpiderNetra",
+    fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "GQAT",
     fromEmail,
     replyTo: nonEmpty(env.MAIL_REPLY_TO) ?? "",
     rejectUnauthorized: env.SMTP_TLS_REJECT_UNAUTHORIZED !== "0",

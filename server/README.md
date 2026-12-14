@@ -1,11 +1,12 @@
-# Netras service
+# GQAT server
 
-> The **SpiderNetra Operations Portal** (organizations, users, plans, usage, projects, assessments, audit) is served by
+> The **GQAT Operations Portal** (organizations, users, plans, usage, projects, assessments, audit) is served by
 > this service at `/portal` and `/api/v1/*`. See [PORTAL.md](PORTAL.md).
 
-The brain behind the SpiderNetra Chrome extension. It authenticates each client by licence key, meters
-usage per month, rate-limits per licence, and answers four calls: `decide` (next action), `judge` (is this
-page broken?), `report` (executive summary) and `me` (licence status). The API contract is in
+The brain behind the GQAT browser extension. It signs in each user with their GQAT account (the extension sends
+its account session token), meters AI use per account per month, rate-limits per account, and answers three
+calls: `decide` (next action), `judge` (is this page broken?) and `report` (executive summary). There are no
+licence keys. The API contract is in
 [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 - Node 24 runs the TypeScript directly (built-in type stripping); there is no build step.
@@ -18,7 +19,6 @@ page broken?), `report` (executive summary) and `me` (licence status). The API c
 ```sh
 cd server
 npm install
-npm run issue-licence -- "Acme QA" trial   # prints a key once
 npm start                                  # http://127.0.0.1:8787
 npm run dev                                # restarts on file changes
 npm test                                   # node:test suite, offline
@@ -27,7 +27,7 @@ npm run typecheck
 
 ```sh
 curl http://127.0.0.1:8787/health
-curl -H "Authorization: Bearer ns_live_..." http://127.0.0.1:8787/v1/me
+# The /v1 brain calls need a signed-in account's extension session token (sne_…), as the extension sends it.
 ```
 
 ## Environment variables
@@ -39,7 +39,7 @@ curl -H "Authorization: Bearer ns_live_..." http://127.0.0.1:8787/v1/me
 | `ANTHROPIC_API_KEY` | unset | Turns on the Claude brain. Unset: the rule-based brain. Never logged. |
 | `NETRAS_MODEL` | `claude-opus-5-5` | Model for `judge` and `report` (and `decide` unless overridden). |
 | `NETRAS_DECIDE_MODEL` | `NETRAS_MODEL` | Model for `decide`, which is called on every step. Set a cheaper model here, e.g. `claude-sonnet-5-5`. |
-| `DATABASE_PATH` | `data/netras.db` | SQLite file for licences and usage. The directory is created if needed. |
+| `DATABASE_PATH` | `data/netras.db` | SQLite file for accounts, the portal and usage. The directory is created if needed. |
 | `ALLOWED_EXTENSION_IDS` | unset | Comma-separated Chrome extension ids allowed by CORS. Unset: any `chrome-extension://` origin. Set this in production to your published extension id (and your unpacked dev id if needed). |
 | `BODY_LIMIT_BYTES` | `2097152` | Maximum request body (2 MB, enough for a 1280px JPEG screenshot). |
 | `NETRAS_MODEL_TIMEOUT_MS` | `25000` | Timeout for each model call. Each call is retried once on timeout, network error, 408/409/429 or 5xx. |
@@ -55,7 +55,7 @@ curl -H "Authorization: Bearer ns_live_..." http://127.0.0.1:8787/v1/me
 | `SMTP_PASS` | unset | SMTP password (a Gmail app password; its spaces are ignored). Never logged. |
 | `SMTP_AUTH` | `auto` | `auto` (PLAIN or LOGIN, whichever the server offers), `login`, `plain`, or `none` for a relay that authorises by address. |
 | `MAIL_FROM` | `SMTP_USER` | The From address and the envelope sender. |
-| `MAIL_FROM_NAME` | `SpiderNetra` | The display name in the From header. |
+| `MAIL_FROM_NAME` | `GQAT` | The display name in the From header. |
 | `MAIL_REPLY_TO` | unset | Default Reply-To. |
 | `SMTP_TLS_REJECT_UNAUTHORIZED` | `1` | `0` accepts a self-signed certificate (an internal relay only). |
 | `SMTP_TIMEOUT_MS` | `20000` | Timeout for each SMTP conversation. |
@@ -77,37 +77,32 @@ Settings saved in the portal win over the environment, and apply to the next mes
 environment" on that page deletes them, including the stored password. The password is encrypted at rest (see
 `SETTINGS_KEY`) and is never returned by the API: the portal only shows whether one is set.
 
-## Licences
+## Accounts and AI metering
 
-```sh
-npm run issue-licence -- "<client name>" [trial|team|enterprise]
-npm run revoke-licence                      # list licences with this month's usage
-npm run revoke-licence -- lic_0123456789abcdef   # revoke by id (or pass the key itself)
-```
+The `/v1` brain endpoints accept only a signed-in GQAT account: the extension signs in through
+`POST /api/v1/auth/extension/login` (or signs up through `/api/v1/auth/register`) and sends the session token it
+gets back as `Authorization: Bearer sne_…`. A missing, unknown, expired or signed-out token, a portal (cookie)
+session, or a disabled user gets `401`. Accounts are created by sign-up, in the portal, or with
+`npm run create-admin` / `npm run create-test-account` on the server host.
 
-- Keys look like `ns_live_` + 32 random base62 characters. The key is printed once; only its SHA-256 hash is
-  stored, plus its first 12 characters (`ns_live_AbCd`) so support can identify it.
-- A revoked, unknown or missing key gets `401`.
-- The scripts use the same `DATABASE_PATH` as the server; run them on the server host (or against the same
-  volume). SQLite runs in WAL mode, so issuing a licence while the server runs is fine.
+How many scans an account may run is decided by its plan, when the scan is reserved (see [PORTAL.md](PORTAL.md)).
+On top of that, the AI brain has a safety ceiling per account per month (UTC calendar months), so a runaway client
+cannot drain the Anthropic key:
 
-| Plan | Runs / month | Actions / month |
-|---|---|---|
-| trial | 20 | 5,000 |
-| team | 500 | 200,000 |
-| enterprise | 5,000 | 2,000,000 |
-
-Metering (UTC calendar months):
+| Limit | Per account per month |
+|---|---|
+| AI-assisted runs | 1,000 |
+| AI actions (`decide` + `judge`) | 200,000 |
 
 - A **run** is counted the first time a `runId` is seen in a month (only a hash of the runId is stored). A new
-  run over the limit gets `402`; runs already started may continue.
-- An **action** is one `decide` or one `judge` call. Over the limit: `402`. `report` calls are counted but not
-  limited beyond the run limit.
-- Invalid requests (400) are not metered. `GET /v1/me` shows this month's usage and the plan limits.
+  run over the ceiling gets `402`. Runs already started may continue.
+- An **action** is one `decide` or one `judge` call. Over the ceiling: `402`. `report` calls are counted but not
+  limited beyond the run ceiling.
+- Invalid requests (400) are not metered.
 
-Rate limits per licence (token bucket, in memory, per process). No route hands out more than five requests at a
+Rate limits per account (token bucket, in memory, per process). No route hands out more than five requests at a
 time, and none refills faster than five a second: `decide` 5/s with bursts of 5, `judge` 2/s (burst 5), `report`
-1/s (burst 3), `me` 5/s (burst 5). Over the limit: `429` with `Retry-After`.
+1/s (burst 3). Over the limit: `429` with `Retry-After`.
 
 ## API notes
 
@@ -124,17 +119,16 @@ Endpoints, request and response shapes are as in `ARCHITECTURE.md`. Details the 
   form submits at `safe`, typing into password fields, navigating out of scope, unknown control ids.
 - `history` entries may be strings or `{ action?, url?, outcome?, result?, at? }` objects.
 - `judge.screenshot` may be raw base64 or a `data:image/jpeg;base64,` URL; it must be a JPEG at most 1280px wide.
-- `/v1/me` also returns `month` (`"YYYY-MM"`).
 
 ## Privacy
 
-- Page content is never stored or logged. The database holds licences (hashed keys), monthly counters and
+- Page content is never stored or logged. For the AI brain the database holds per-account monthly counters and
   hashed run ids with timestamps.
 - Before anything is sent to the model, password/secret/token values, card numbers (Luhn-checked), JWTs,
   bearer tokens, well-known API key formats and long opaque tokens are replaced with `[redacted]` markers;
   sensitive URL query parameters and URL credentials are removed; text typed in earlier steps is replaced by
   its length; finding screenshots are never sent with `report`.
-- Logs are one JSON line per request: method, path, status, duration, licence id. Model calls log only model,
+- Logs are one JSON line per request: method, path, status, duration, user id. Model calls log only model,
   status and duration.
 
 ## Model behaviour

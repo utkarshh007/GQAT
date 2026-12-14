@@ -7,7 +7,7 @@ import { portalRoutes } from "./portal/http.ts";
 import type { Portal } from "./portal/portal.ts";
 import type { Notifier } from "./portal/notify.ts";
 import type { Mailer } from "./mailer.ts";
-import { DEFAULT_RATE_LIMITS, LicenceStore, PLANS, RateLimiter, type Licence, type MeterKind, type RateLimits } from "./licences.ts";
+import { DEFAULT_RATE_LIMITS, RateLimiter, Store, type MeterKind, type RateLimits } from "./store.ts";
 import {
   DecideRequestSchema,
   formatZodError,
@@ -20,7 +20,7 @@ export const VERSION = "0.1.0";
 
 export type AppDeps = {
   config: Config;
-  store: LicenceStore;
+  store: Store;
   brain: Brain;
   rateLimits?: RateLimits;
   log?: Logger;
@@ -53,7 +53,9 @@ export function isAllowedOrigin(origin: string, allowedIds: string[]): boolean {
 }
 
 type Route = { method: "GET" | "POST"; limiter: keyof RateLimits; handler: (ctx: Ctx) => Promise<unknown> };
-type Ctx = { req: IncomingMessage; licence: Licence; body: unknown };
+/** The signed-in account calling the AI brain. */
+type Caller = { userId: string };
+type Ctx = { req: IncomingMessage; caller: Caller; body: unknown };
 
 export function createApp(deps: AppDeps): Server {
   const { config, store, brain } = deps;
@@ -63,8 +65,8 @@ export function createApp(deps: AppDeps): Server {
     Object.entries(limits).map(([k, v]) => [k, new RateLimiter(v.rate, v.burst)]),
   ) as Record<keyof RateLimits, RateLimiter>;
 
-  const meter = (licence: Licence, kind: MeterKind, runId: string) => {
-    const r = store.meter(licence, kind, runId);
+  const meter = (caller: Caller, kind: MeterKind, runId: string) => {
+    const r = store.meter(caller.userId, kind, runId);
     if (!r.ok) throw new HttpError(402, r.error);
   };
 
@@ -78,16 +80,16 @@ export function createApp(deps: AppDeps): Server {
     "/v1/decide": {
       method: "POST",
       limiter: "decide",
-      handler: async ({ licence, body }) => {
+      handler: async ({ caller, body }) => {
         const input = validate(DecideRequestSchema, body);
-        meter(licence, "decide", input.runId);
+        meter(caller, "decide", input.runId);
         return brain.decide(input);
       },
     },
     "/v1/judge": {
       method: "POST",
       limiter: "judge",
-      handler: async ({ licence, body }) => {
+      handler: async ({ caller, body }) => {
         const input = validate(JudgeRequestSchema, body);
         let screenshotBase64: string | undefined;
         if (input.screenshot !== undefined) {
@@ -95,43 +97,28 @@ export function createApp(deps: AppDeps): Server {
           if (!shot.ok) throw new HttpError(400, `invalid request: ${shot.error}`);
           screenshotBase64 = shot.base64;
         }
-        meter(licence, "judge", input.runId);
+        meter(caller, "judge", input.runId);
         return brain.judge({ ...input, screenshotBase64 });
       },
     },
     "/v1/report": {
       method: "POST",
       limiter: "report",
-      handler: async ({ licence, body }) => {
+      handler: async ({ caller, body }) => {
         const input = validate(ReportRequestSchema, body);
-        meter(licence, "report", input.runId);
+        meter(caller, "report", input.runId);
         return brain.report(input);
-      },
-    },
-    "/v1/me": {
-      method: "GET",
-      limiter: "me",
-      handler: async ({ licence }) => {
-        const u = store.usage(licence.id);
-        return {
-          client: licence.client,
-          plan: licence.plan,
-          usage: { runsThisMonth: u.runsThisMonth, actionsThisMonth: u.actionsThisMonth },
-          limits: { ...PLANS[licence.plan] },
-          month: new Date().toISOString().slice(0, 7),
-        };
       },
     },
   };
 
-  const authenticate = (req: IncomingMessage): Licence => {
-    const header = req.headers.authorization ?? "";
-    const m = /^Bearer\s+(\S+)$/i.exec(header);
-    if (!m) throw new HttpError(401, "missing licence key: send 'Authorization: Bearer <licence key>'", { "WWW-Authenticate": "Bearer" });
-    const licence = store.findByKey(m[1]!);
-    if (!licence) throw new HttpError(401, "invalid licence key", { "WWW-Authenticate": "Bearer" });
-    if (licence.revokedAt) throw new HttpError(401, "licence revoked", { "WWW-Authenticate": "Bearer" });
-    return licence;
+  /** The brain is for signed-in GQAT accounts: the extension sends its account session token (sne_…). */
+  const authenticate = (req: IncomingMessage): Caller => {
+    const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "");
+    if (!m) throw new HttpError(401, "sign in required: send 'Authorization: Bearer <account session token>'", { "WWW-Authenticate": "Bearer" });
+    const user = deps.portal?.sessionUser(m[1], "extension") ?? null;
+    if (!user) throw new HttpError(401, "not signed in, or the session has expired", { "WWW-Authenticate": "Bearer" });
+    return { userId: user.id };
   };
 
   const readJson = async (req: IncomingMessage): Promise<unknown> => {
@@ -171,7 +158,7 @@ export function createApp(deps: AppDeps): Server {
     ? portalRoutes({ portal: deps.portal, readJson, isAllowedExtensionOrigin: (o) => isAllowedOrigin(o, config.allowedExtensionIds), publicOrigin: config.portalOrigin, secureCookies: config.secureCookies, notifier: deps.notifier, mailer: deps.mailer })
     : null;
 
-  const handle = async (req: IncomingMessage, res: ServerResponse, state: { licenceId?: string }) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse, state: { userId?: string }) => {
     if (portalHandler) {
       const status = await portalHandler(req, res);
       if (status !== null) return status;
@@ -203,20 +190,20 @@ export function createApp(deps: AppDeps): Server {
     const route = routes[path];
     if (!route) throw new HttpError(404, "not found");
     if (req.method !== route.method) throw new HttpError(405, "method not allowed", { Allow: route.method });
-    const licence = authenticate(req);
-    state.licenceId = licence.id;
-    const rl = limiters[route.limiter].take(licence.id);
+    const caller = authenticate(req);
+    state.userId = caller.userId;
+    const rl = limiters[route.limiter].take(caller.userId);
     if (!rl.ok) {
       throw new HttpError(429, "rate limit exceeded, slow down", { "Retry-After": String(Math.max(1, Math.ceil(rl.retryAfterMs / 1000))) });
     }
     const body = route.method === "POST" ? await readJson(req) : undefined;
-    const result = await route.handler({ req, licence, body });
+    const result = await route.handler({ req, caller, body });
     return send(res, 200, result);
   };
 
   return createHttpServer((req, res) => {
     const started = Date.now();
-    const state: { licenceId?: string } = {};
+    const state: { userId?: string } = {};
     const path = (req.url ?? "/").split("?")[0];
     handle(req, res, state)
       .catch((err: unknown) => {
@@ -229,7 +216,7 @@ export function createApp(deps: AppDeps): Server {
       })
       .then((status) => {
         if (path !== "/health") {
-          log({ event: "request", method: req.method, path, status, ms: Date.now() - started, licence: state.licenceId });
+          log({ event: "request", method: req.method, path, status, ms: Date.now() - started, user: state.userId });
         }
         // Discard the rest of an unread or oversized upload so the client can read the response,
         // but cut the connection if it keeps sending far beyond the limit.

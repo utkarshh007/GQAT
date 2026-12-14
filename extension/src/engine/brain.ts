@@ -1,8 +1,8 @@
 // The brain: decides the next action, judges whether a page looks broken and writes the executive summary.
-// RemoteBrain calls the Netras service (licence key); ClaudeBrain (claude.ts) calls Claude directly with the
+// RemoteBrain calls the GQAT server (signed-in account); ClaudeBrain (claude.ts) calls Claude directly with the
 // tester's own Anthropic key; LocalBrain is the built-in rule brain used offline and as the fallback whenever either
 // is unreachable or refuses.
-import type { Action, ActionSummary, DecideRequest, DecideResponse, Finding, FindingReview, JudgeRequest, JudgeResponse, MeResponse, ReportRequest, ReportResponse, RunStats } from "../shared/types.ts";
+import type { Action, ActionSummary, DecideRequest, DecideResponse, Finding, FindingReview, JudgeRequest, JudgeResponse, ReportRequest, ReportResponse, RunStats } from "../shared/types.ts";
 import { localSummary } from "./report.ts";
 import { errorScreen } from "./outcome.ts";
 import { canonicalUrl, inScope } from "./scope.ts";
@@ -100,8 +100,8 @@ const TOGGLE_WORDS = /\b(collapse|expand|show|hide|open|close|more|less|maximi[s
 
 /**
  * What identifies a control across reads. Element ids (n4…) are handed out afresh every time the page is read or
- * reloaded, so a control the spider already pressed would look new; its label does not change. Both states of a
- * toggle share one key, so the spider does not flip a sidebar open and shut for the whole run.
+ * reloaded, so a control GQAT already pressed would look new; its label does not change. Both states of a
+ * toggle share one key, so GQAT does not flip a sidebar open and shut for the whole run.
  */
 export function controlKey(label: string): string {
   const k = label.toLowerCase().replace(TOGGLE_WORDS, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -141,7 +141,10 @@ export class ServiceError extends Error {
   }
 }
 
-/** Calls the Netras service API. Any failure falls back to the local brain for that call and is reported. */
+/**
+ * Calls the GQAT server's AI with the signed-in account's session token. Any failure falls back to the local brain
+ * for that call and is reported.
+ */
 export class RemoteBrain implements Brain {
   readonly name = "netras" as const;
   /** Calls answered by the service (not the fallback), for the run log and tests. */
@@ -150,21 +153,21 @@ export class RemoteBrain implements Brain {
   private pausedUntil = 0;
   private historyAsStrings = false;
   private baseUrl: string;
-  private licenceKey: string;
+  private token: string;
   private fallback: LocalBrain;
   private onWarn: (msg: string) => void;
-  constructor(baseUrl: string, licenceKey: string, fallback: LocalBrain, onWarn: (msg: string) => void = () => {}) {
+  constructor(baseUrl: string, token: string, fallback: LocalBrain, onWarn: (msg: string) => void = () => {}) {
     this.baseUrl = baseUrl;
-    this.licenceKey = licenceKey;
+    this.token = token;
     this.fallback = fallback;
     this.onWarn = onWarn;
   }
 
   private async call<T>(path: string, body: unknown): Promise<T> {
-    return serviceRequest<T>(this.baseUrl, this.licenceKey, path, "POST", body);
+    return serviceRequest<T>(this.baseUrl, this.token, path, "POST", body);
   }
 
-  /** After a licence/plan/origin refusal or repeated failures the run stays on the local brain. */
+  /** After a sign-in/plan/origin refusal or repeated failures the run stays on the local brain. */
   get degraded(): boolean {
     return this.failures >= 3;
   }
@@ -178,13 +181,13 @@ export class RemoteBrain implements Brain {
     const msg = se ? `${se.status}: ${se.message}` : (e as Error).message;
     if (se && se.status === 429) {
       this.pausedUntil = Date.now() + Math.max(1, se.retryAfter || 5) * 1000;
-      this.onWarn(`Netras service rate limit (${what}); using the built-in rules for ${Math.round((this.pausedUntil - Date.now()) / 1000)} s.`);
+      this.onWarn(`GQAT server rate limit (${what}). Using the built-in rules for ${Math.round((this.pausedUntil - Date.now()) / 1000)} s.`);
       return;
     }
     this.failures++;
     if (se && [401, 402, 403].includes(se.status)) this.failures = 3;
-    const why = se?.status === 401 ? "licence invalid or revoked" : se?.status === 402 ? "plan limit reached" : se?.status === 403 ? "this extension is not allowed by the service" : msg;
-    this.onWarn(`Netras service ${what} failed (${why}); using the built-in rules${this.degraded ? " for the rest of this run" : ""}.`);
+    const why = se?.status === 401 ? "signed out, sign in again" : se?.status === 402 ? "plan limit reached" : se?.status === 403 ? "this extension is not allowed by the service" : msg;
+    this.onWarn(`GQAT server ${what} failed (${why}). Using the built-in rules${this.degraded ? " for the rest of this run" : ""}.`);
   }
 
   async decide(req: DecideRequest): Promise<DecideResponse> {
@@ -264,25 +267,6 @@ export async function serviceRequest<T>(baseUrl: string, key: string, path: stri
   } finally {
     clearTimeout(t);
   }
-}
-
-export function getMe(baseUrl: string, key: string): Promise<MeResponse> {
-  return serviceRequest<MeResponse>(baseUrl, key, "/v1/me", "GET");
-}
-
-/** Human explanation of a service error for the panel. */
-export function explainServiceError(e: unknown): string {
-  if (e instanceof ServiceError) {
-    const map: Record<number, string> = {
-      401: "The licence key is invalid or has been revoked.",
-      402: "Your plan's monthly limit is reached. Runs continue with the built-in rules.",
-      403: "The service does not allow this extension (origin not allowed).",
-      413: "The request was too large for the service.",
-      429: `Rate limited by the service${e.retryAfter ? `; retry after ${e.retryAfter} s` : ""}. Runs continue with the built-in rules meanwhile.`,
-    };
-    return `${map[e.status] ?? `The service answered ${e.status}.`} (${e.message})`;
-  }
-  return `Could not reach the service: ${(e as Error).message}`;
 }
 
 /** Validates an action proposed by any brain against the page and scope before the engine performs it. */

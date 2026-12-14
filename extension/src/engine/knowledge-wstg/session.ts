@@ -13,14 +13,14 @@ export const sessionKnowledge: Record<string, Knowledge> = {
   ),
   "session-not-rotated": k(
     "session",
-    "The same session identifier was kept after authentication instead of being replaced with a new one. Rotating the id whenever your privileges change (such as logging in) is what stops a planted id from being reused; here the pre-login id was still valid post-login.",
+    "The same session identifier was kept after authentication instead of being replaced with a new one. Rotating the id whenever your privileges change (such as logging in) is what stops a planted id from being reused. Here the pre-login id was still valid post-login.",
     "Reusing the identifier across the login boundary enables session fixation: an id known to an attacker before login keeps working afterwards, so they share the authenticated session.",
     "Issue a brand-new session identifier on every authentication and privilege change and invalidate the previous one (`req.session.regenerate()`, `session_regenerate_id(true)`, `reset_session`). Bind the session to the user only after the id has been rotated.",
     [WSTG("06-Session_Management_Testing/03-Testing_for_Session_Fixation"), CHEAT("Session_Management_Cheat_Sheet"), CWE(384)],
   ),
   "session-not-invalidated-logout": k(
     "session",
-    "After logging out, the old session identifier was still accepted by an authenticated endpoint. Signing out only cleared the cookie in the browser; the server kept the session alive, so a copy of the id keeps working.",
+    "After logging out, the old session identifier was still accepted by an authenticated endpoint. Signing out only cleared the cookie in the browser. The server kept the session alive, so a copy of the id keeps working.",
     "Anyone who captured the session id (on a shared computer, from logs, or over the network) can keep using the account after the user believes they have safely signed out.",
     "On logout, destroy the session on the SERVER, not just the cookie: `req.session.destroy()`, `session_destroy()`, `reset_session`, and remove it from any server-side/Redis store. Then clear the cookie (`Set-Cookie: sid=; Max-Age=0`). Also expire sessions after inactivity and an absolute maximum age.",
     [WSTG("06-Session_Management_Testing/06-Testing_for_Logout_Functionality"), CHEAT("Session_Management_Cheat_Sheet"), CWE(613)],
@@ -41,7 +41,7 @@ export const sessionKnowledge: Record<string, Knowledge> = {
   ),
   "weak-session-id": k(
     "session",
-    "The session identifier's value looks weak — too short, purely numeric, sequential, or otherwise low in randomness. We judge only the shape (length, character set, rough entropy) of our own session cookie; the value is never reported.",
+    "The session identifier's value looks weak — too short, purely numeric, sequential, or otherwise low in randomness. We judge only the shape (length, character set, rough entropy) of our own session cookie. The value is never reported.",
     "A predictable or low-entropy session id can be guessed or counted up to, letting an attacker forge another user's session and take over their account without a password.",
     "Generate session ids from a cryptographically secure random source with at least 128 bits of entropy (`crypto.randomBytes(16).toString('hex')`), and let your framework's session manager create them rather than rolling your own. Never derive an id from a counter, timestamp or user data.",
     [WSTG("06-Session_Management_Testing/01-Testing_for_Session_Management_Schema"), CHEAT("Session_Management_Cheat_Sheet"), CWE(330)],

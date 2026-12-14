@@ -77,7 +77,7 @@ const sessionFixation: SecTest = {
         severity: "major",
         kind: "session-fixation",
         title: `Session fixation: the session id survives login on ${path}`,
-        detail: `A session cookie ("${f.cookie}") set BEFORE authentication was still valid, unchanged, after logging in — the id was not regenerated at the privilege change. An attacker who plants a known session id in a victim's browser keeps access once the victim logs in. Only the cookie's presence and equality were checked; the value is not reported.`,
+        detail: `A session cookie ("${f.cookie}") set BEFORE authentication was still valid, unchanged, after logging in — the id was not regenerated at the privilege change. An attacker who plants a known session id in a victim's browser keeps access once the victim logs in. Only the cookie's presence and equality were checked. The value is not reported.`,
         url: f.login,
         steps: [`Open ${f.pre} to receive a pre-auth session cookie`, `Open ${f.login} to log in`, `Observe the "${f.cookie}" cookie is unchanged across login (DevTools → Application → Cookies)`],
       });
@@ -86,7 +86,7 @@ const sessionFixation: SecTest = {
           severity: "major",
           kind: "session-not-rotated",
           title: `Session identifier not rotated at login on ${path}`,
-          detail: `The same session identifier ("${f.cookie}") was reused after authentication instead of being regenerated. Rotating the id at every privilege change is what prevents fixation; here the pre-login id was accepted post-login. This is the same evidence as the fixation finding, reported as the distinct "not rotated" signal.`,
+          detail: `The same session identifier ("${f.cookie}") was reused after authentication instead of being regenerated. Rotating the id at every privilege change is what prevents fixation. Here the pre-login id was accepted post-login. This is the same evidence as the fixation finding, reported as the distinct "not rotated" signal.`,
           url: f.login,
           steps: [`Open ${f.login} while holding a pre-login "${f.cookie}" cookie`, "Observe the identifier is the same before and after login"],
         });
@@ -105,7 +105,7 @@ const sessionNotInvalidated: SecTest = {
   async run(ctx, until) {
     const flows = (await labManifest(ctx))["logout"] ?? [];
     if (!flows.length) {
-      ctx.note("Logout-invalidation was not run: it needs a login/logout flow and an authenticated endpoint to replay the old session against; none was configured. Confirm manually that the server rejects the old session after logout.");
+      ctx.note("Logout-invalidation was not run: it needs a login/logout flow and an authenticated endpoint to replay the old session against. None was configured. Confirm manually that the server rejects the old session after logout.");
       return;
     }
     for (const f of flows) {
@@ -128,11 +128,11 @@ const sessionNotInvalidated: SecTest = {
         severity: "major",
         kind: "session-not-invalidated-logout",
         title: `Session not invalidated at logout: ${path} still accepts the old session`,
-        detail: `After logging out, the previous session identifier was still accepted by an authenticated endpoint (HTTP 200). Logout only cleared the browser cookie; the server never invalidated the session, so a copied id keeps working. The captured id was replayed only against an in-scope endpoint and is not reported.`,
+        detail: `After logging out, the previous session identifier was still accepted by an authenticated endpoint (HTTP 200). Logout only cleared the browser cookie. The server never invalidated the session, so a copied id keeps working. The captured id was replayed only against an in-scope endpoint and is not reported.`,
         url: f.account,
         steps: [`Open ${f.login} to sign in`, `Confirm ${f.account} returns 200 while signed in`, `Open ${f.logout} to sign out`, `Replay the old session id to ${path} and observe it is still accepted (HTTP 200)`],
       });
-      ctx.note("Logout-invalidation is confirmed by replaying the captured session id to an authenticated endpoint after logout; a browser cannot resend a cleared cookie, so the replay path is demo/endpoint-specific. On a real site, verify with an intercepting proxy.");
+      ctx.note("Logout-invalidation is confirmed by replaying the captured session id to an authenticated endpoint after logout. A browser cannot resend a cleared cookie, so the replay path is demo/endpoint-specific. On a real site, verify with an intercepting proxy.");
       return;
     }
   },
@@ -160,7 +160,7 @@ const noSessionTimeout: SecTest = {
           severity: "minor",
           kind: "no-session-timeout",
           title: `No session timeout: "${c.name}" is long-lived`,
-          detail: `${reason}. A session/authentication cookie should expire after a short idle period; a very long Max-Age/Expires means a stolen cookie stays valid for a long time, and a browser cannot see any server-side idle timeout. Only the cookie name and lifetime are reported.`,
+          detail: `${reason}. A session/authentication cookie should expire after a short idle period. A very long Max-Age/Expires means a stolen cookie stays valid for a long time, and a browser cannot see any server-side idle timeout. Only the cookie name and lifetime are reported.`,
           url: f.url,
           steps: [`Open ${f.url}`, `Inspect the "${c.name}" cookie's Expires/Max-Age (DevTools → Application → Cookies)`, "Confirm the session cookie lives far longer than a safe idle timeout"],
         });
@@ -178,7 +178,7 @@ const noSessionTimeout: SecTest = {
           severity: "minor",
           kind: "no-session-timeout",
           title: `No session timeout: "${c.name}" is long-lived`,
-          detail: `${reason}. A session/authentication cookie should expire after a short idle period; a very long lifetime means a stolen cookie stays valid for a long time. Only the cookie name and lifetime are reported.`,
+          detail: `${reason}. A session/authentication cookie should expire after a short idle period. A very long lifetime means a stolen cookie stays valid for a long time. Only the cookie name and lifetime are reported.`,
           url: ctx.s.currentUrl || ctx.root,
           steps: [`Inspect the "${c.name}" cookie's Expires/Max-Age (DevTools → Application → Cookies)`, "Confirm the session cookie lives far longer than a safe idle timeout"],
         });
@@ -234,7 +234,7 @@ const weakSessionId: SecTest = {
         severity: "major",
         kind: "weak-session-id",
         title: `Weak session id: "${name}" is predictable`,
-        detail: `The session cookie "${name}" has a value whose shape is weak — ${w.reason}. A predictable or low-entropy identifier can be guessed or enumerated, letting an attacker take over sessions. This is a heuristic judged from the value's shape (length/charset/entropy); the value itself is not reported.`,
+        detail: `The session cookie "${name}" has a value whose shape is weak — ${w.reason}. A predictable or low-entropy identifier can be guessed or enumerated, letting an attacker take over sessions. This is a heuristic judged from the value's shape (length/charset/entropy). The value itself is not reported.`,
         url: where,
         steps: [`Inspect the "${name}" cookie (DevTools → Application → Cookies)`, "Observe its value is short / numeric / low-entropy", "Confirm session ids are long, random and unpredictable (>= 128 bits from a CSPRNG)"],
       });
@@ -254,7 +254,7 @@ const weakSessionId: SecTest = {
         if (ctx.out(until)) return;
         if (judge(c.name, c.value, ctx.s.currentUrl || ctx.root)) return;
       }
-      ctx.note("Weak-session-id is a shape heuristic (length/charset/entropy of the session cookie value); no weak session cookie was observed.");
+      ctx.note("Weak-session-id is a shape heuristic (length/charset/entropy of the session cookie value). No weak session cookie was observed.");
     }
   },
 };
@@ -269,7 +269,7 @@ const sessionPuzzling: SecTest = {
   async run(ctx, until) {
     const flows = (await labManifest(ctx))["puzzling"] ?? [];
     if (!flows.length) {
-      ctx.note("Session-puzzling was not run: it needs to observe one session/token variable being set by one entry point and trusted by another; no such flow was configured. This heuristic is conservative and rarely fires.");
+      ctx.note("Session-puzzling was not run: it needs to observe one session/token variable being set by one entry point and trusted by another. No such flow was configured. This heuristic is conservative and rarely fires.");
       return;
     }
     for (const f of flows) {

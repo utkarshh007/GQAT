@@ -130,13 +130,13 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "https-headers",
     "The site does not send the HSTS header (HTTP Strict Transport Security), an instruction that tells browsers \"always use the secure HTTPS version of this site, never the insecure one\".",
     "The first visit, or a visit from a typed address, can be silently downgraded to insecure HTTP on a hostile network (for example fake public Wi-Fi), exposing logins and cookies.",
-    "Send this header on every HTTPS response:\n`Strict-Transport-Security: max-age=31536000; includeSubDomains`\nnginx: `add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;`\nExpress: use `helmet()`; Next.js: add it under `headers()` in next.config.js.\nStart with a short max-age while testing; only add `preload` when every subdomain supports HTTPS.",
+    "Send this header on every HTTPS response:\n`Strict-Transport-Security: max-age=31536000; includeSubDomains`\nnginx: `add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;`\nExpress: use `helmet()`. Next.js: add it under `headers()` in next.config.js.\nStart with a short max-age while testing. Only add `preload` when every subdomain supports HTTPS.",
     [OWASP.hstsCs, mdnHeader("Strict-Transport-Security"), "https://hstspreload.org/"],
   ),
   "weak-hsts": k(
     "https-headers",
     "The site sends the HSTS header (which forces browsers to use HTTPS), but its time limit is too short or it leaves out subdomains, so the protection runs out quickly or has gaps.",
-    "Once the short period expires, visitors are again exposed to downgrade attacks; subdomains not covered can be used to steal cookies.",
+    "Once the short period expires, visitors are again exposed to downgrade attacks. Subdomains not covered can be used to steal cookies.",
     "Use a max-age of at least one year and cover subdomains:\n`Strict-Transport-Security: max-age=31536000; includeSubDomains`\nCheck that every subdomain works over HTTPS before adding `includeSubDomains` or `preload`.",
     [OWASP.hstsCs, mdnHeader("Strict-Transport-Security")],
   ),
@@ -144,7 +144,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "https-headers",
     "The site has no Content Security Policy (CSP): a list that tells the browser which sources of scripts, styles and images are allowed. Think of it as a guest list for the code that may run on the page.",
     "If an attacker manages to slip a script into a page (cross-site scripting), nothing stops the browser from running it, so they could steal sessions or change what users see.",
-    "Add a Content-Security-Policy header. A good starting point:\n`Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`\nRoll it out first as `Content-Security-Policy-Report-Only` to see what would break, then enforce it. Express: `helmet.contentSecurityPolicy()`; Next.js: `headers()` in next.config.js.",
+    "Add a Content-Security-Policy header. A good starting point:\n`Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`\nRoll it out first as `Content-Security-Policy-Report-Only` to see what would break, then enforce it. Express: `helmet.contentSecurityPolicy()`. Next.js: `headers()` in next.config.js.",
     [OWASP.cspCs, mdnHeader("Content-Security-Policy"), "https://csp-evaluator.withgoogle.com/"],
   ),
   "weak-csp": k(
@@ -158,7 +158,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "https-headers",
     "The site does not tell browsers whether other websites may show its pages inside a frame (an embedded window). Without this, any site can embed it.",
     "A malicious site could show your page invisibly on top of its own and trick users into clicking buttons they cannot see (\"clickjacking\"), for example to change settings or confirm a payment.",
-    "Send one of:\n`Content-Security-Policy: frame-ancestors 'self'` (modern)\n`X-Frame-Options: DENY` or `SAMEORIGIN` (older browsers)\nExpress: `helmet()` sets both; nginx: `add_header X-Frame-Options SAMEORIGIN always;`",
+    "Send one of:\n`Content-Security-Policy: frame-ancestors 'self'` (modern)\n`X-Frame-Options: DENY` or `SAMEORIGIN` (older browsers)\nExpress: `helmet()` sets both. Nginx: `add_header X-Frame-Options SAMEORIGIN always;`",
     [OWASP.clickCs, mdnHeader("X-Frame-Options"), cwe(1021)],
   ),
   "missing-nosniff": k(
@@ -192,21 +192,21 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "insecure-cookie": k(
     "https-headers",
     "A cookie (a small note the site stores in the browser, often the login session) is missing protective flags: `Secure` (only sent over HTTPS), `HttpOnly` (hidden from page scripts) or `SameSite` (not sent with requests started by other sites).",
-    "A session cookie without these flags can be stolen over insecure connections or by injected scripts, letting an attacker log in as the user; without SameSite, other sites can make requests on the user's behalf.",
+    "A session cookie without these flags can be stolen over insecure connections or by injected scripts, letting an attacker log in as the user. Without SameSite, other sites can make requests on the user's behalf.",
     "Set session and authentication cookies like this:\n`Set-Cookie: session=…; Secure; HttpOnly; SameSite=Lax; Path=/`\nExpress: `cookie: { secure: true, httpOnly: true, sameSite: 'lax' }`. Use `SameSite=Strict` for highly sensitive apps.",
     [OWASP.sessionCs, mdnHeader("Set-Cookie"), cwe(614)],
   ),
   "mixed-content": k(
     "https-headers",
     "A secure (HTTPS) page loads some of its pieces, such as images, scripts or styles, over insecure HTTP. It is like locking the front door but leaving a window open.",
-    "Insecure scripts and styles are blocked by browsers, which breaks the page; insecure images show a warning and can be swapped by an attacker on the network.",
+    "Insecure scripts and styles are blocked by browsers, which breaks the page. Insecure images show a warning and can be swapped by an attacker on the network.",
     "Change every `http://` resource URL to `https://` (or a relative URL). Add `Content-Security-Policy: upgrade-insecure-requests` as a safety net. Search templates and the database (CMS content) for hard-coded `http://` links.",
     [mdn("Web/Security/Mixed_content"), OWASP.crypto, cwe(319)],
   ),
   "weak-tls": k(
     "https-headers",
     "The secure connection uses an outdated version of the encryption protocol (TLS 1.0/1.1) or weak settings. It is like a lock that still works but is known to be pickable.",
-    "Attackers on the network may be able to weaken or break the encryption; modern browsers and compliance standards (such as PCI DSS) reject old TLS versions.",
+    "Attackers on the network may be able to weaken or break the encryption. Modern browsers and compliance standards (such as PCI DSS) reject old TLS versions.",
     "Allow only TLS 1.2 and TLS 1.3 with modern cipher suites.\nnginx: `ssl_protocols TLSv1.2 TLSv1.3;`\nUse the Mozilla SSL Configuration Generator for your server, or the TLS settings of your CDN/load balancer.",
     [OWASP.tlsCs, "https://ssl-config.mozilla.org/", cwe(326)],
   ),
@@ -230,7 +230,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "general-headers",
     "The site announces the technology it is built with in a header such as `X-Powered-By: Express` or `X-AspNet-Version`.",
     "This tells attackers which known weaknesses to try. On its own it is not a hole, but it makes finding one easier.",
-    "Remove the header: Express `app.disable('x-powered-by')` (or `helmet()`); PHP `expose_php = Off`; ASP.NET `<httpRuntime enableVersionHeader=\"false\" />` and remove `X-Powered-By` in web.config; Next.js `poweredByHeader: false`.",
+    "Remove the header: Express `app.disable('x-powered-by')` (or `helmet()`). PHP `expose_php = Off`. ASP.NET `<httpRuntime enableVersionHeader=\"false\" />` and remove `X-Powered-By` in web.config. Next.js `poweredByHeader: false`.",
     [OWASP.misconfig, OWASP.headersCs, cwe(497)],
   ),
   "missing-content-type": k(
@@ -257,7 +257,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "sensitive-page-cached": k(
     "general-headers",
     "A page that shows private information (for example an account page) can be stored by the browser or by shared caches between the user and the site.",
-    "On a shared or public computer the next person can press Back or open the cache and see the previous user's data; a shared proxy might serve one user's page to another.",
+    "On a shared or public computer the next person can press Back or open the cache and see the previous user's data. A shared proxy might serve one user's page to another.",
     "Send `Cache-Control: no-store` on pages and API responses that contain personal or sensitive data (and after login). Keep normal caching for public pages and static files.",
     [mdnHeader("Cache-Control"), OWASP.sessionCs, cwe(525)],
   ),
@@ -283,7 +283,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "page-titles",
     "The page has no title. The title is the text shown in the browser tab, in bookmarks and as the blue link in search results.",
     "Visitors cannot tell tabs apart, screen-reader users do not know which page they are on, and search engines show a made-up or empty title, so fewer people click.",
-    "Give every page a unique, descriptive `<title>` in `<head>`, for example `<title>Order history – Acme Shop</title>`. In Next.js use the `metadata` export; in single-page apps set `document.title` on each route.",
+    "Give every page a unique, descriptive `<title>` in `<head>`, for example `<title>Order history – Acme Shop</title>`. In Next.js use the `metadata` export. In single-page apps set `document.title` on each route.",
     [wcag("page-titled"), google("appearance/title-link"), mdn("Web/HTML/Element/title")],
   ),
   "duplicate-title": k(
@@ -296,7 +296,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "title-length": k(
     "page-titles",
     "The page title is very short (not descriptive) or very long (it gets cut off in tabs and search results).",
-    "Search results show a truncated or unhelpful title, so fewer people click; long titles also make tabs hard to read.",
+    "Search results show a truncated or unhelpful title, so fewer people click. Long titles also make tabs hard to read.",
     "Aim for a title of roughly 10–60 characters that names the page first and the site last, for example `Reset your password – Acme`.",
     [google("appearance/title-link"), wcag("page-titled")],
   ),
@@ -336,7 +336,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "buttons",
     "A button or link was pressed and nothing visible happened: no new page, no message, no change.",
     "Users think the site is broken, click repeatedly, or give up on what they were trying to do.",
-    "Check the control's click handler or link target and look for errors in the browser console. If the action takes time, show progress (a spinner or \"Saving…\"); if it is not available, disable it and say why.",
+    "Check the control's click handler or link target and look for errors in the browser console. If the action takes time, show progress (a spinner or \"Saving…\"). If it is not available, disable it and say why.",
     [wcag("name-role-value"), mdn("Web/HTML/Element/button")],
   ),
   "button-error": k(
@@ -352,7 +352,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "robots",
     "The site has no robots.txt file. This small text file at the site root tells search engines which parts of the site they may visit.",
     "Search engines crawl everything, including pages you may not want indexed (search results, admin areas), and requests for the missing file show up as errors in logs.",
-    "Create `/robots.txt`, for example:\n`User-agent: *`\n`Disallow: /admin/`\n`Sitemap: https://www.example.com/sitemap.xml`\nNote: robots.txt is public and is not a security control; protect private areas with a login.",
+    "Create `/robots.txt`, for example:\n`User-agent: *`\n`Disallow: /admin/`\n`Sitemap: https://www.example.com/sitemap.xml`\nNote: robots.txt is public and is not a security control. Protect private areas with a login.",
     [google("crawling-indexing/robots/intro"), "https://www.rfc-editor.org/rfc/rfc9309"],
   ),
   "robots-blocks-all": k(
@@ -373,7 +373,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "robots",
     "The site has no sitemap.xml, a list of the pages you want search engines to know about.",
     "New or deep pages may be found slowly or not at all by search engines.",
-    "Generate `/sitemap.xml` listing your public pages (most CMSs and frameworks have a plugin or built-in option; Next.js has `app/sitemap.ts`), reference it in robots.txt with `Sitemap: https://…/sitemap.xml`, and submit it in Google Search Console.",
+    "Generate `/sitemap.xml` listing your public pages (most CMSs and frameworks have a plugin or built-in option, Next.js has `app/sitemap.ts`), reference it in robots.txt with `Sitemap: https://…/sitemap.xml`, and submit it in Google Search Console.",
     [google("crawling-indexing/sitemaps/overview"), google("crawling-indexing/sitemaps/build-sitemap")],
   ),
   "missing-security-txt": k(
@@ -395,7 +395,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "unnamed-control": k(
     "icons",
     "A button or link has no name that assistive technology can read, typically an icon-only button (like a menu or search icon) with no text label.",
-    "Screen-reader users hear only \"button\" and cannot tell what it does; voice-control users cannot say its name to press it.",
+    "Screen-reader users hear only \"button\" and cannot tell what it does. Voice-control users cannot say its name to press it.",
     "Give the control an accessible name: visible text, or `aria-label`, for example `<button aria-label=\"Search\"><svg aria-hidden=\"true\">…</svg></button>`. For image links, set the image's `alt` to the link's purpose.",
     [wcag("name-role-value"), wcag("non-text-content")],
   ),
@@ -427,7 +427,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "missing-privacy-policy": k(
     "policies",
     "No link to a privacy policy was found. A privacy policy tells visitors what personal data the site collects, why, and what their rights are.",
-    "Most privacy laws (GDPR, UK GDPR, CCPA and others) require one when personal data is collected, so its absence is a legal and trust risk; app stores and ad platforms also require it.",
+    "Most privacy laws (GDPR, UK GDPR, CCPA and others) require one when personal data is collected, so its absence is a legal and trust risk. App stores and ad platforms also require it.",
     "Publish a privacy policy written for your actual data use (ideally reviewed by legal) and link to it from the footer of every page and from forms that collect personal data.",
     ["https://gdpr-info.eu/art-13-gdpr/", "https://gdpr-info.eu/art-12-gdpr/"],
   ),
@@ -441,7 +441,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "missing-cookie-policy": k(
     "policies",
     "No cookie policy was found. A cookie policy lists the cookies and similar trackers the site uses and what each is for.",
-    "Where cookie consent laws apply (EU ePrivacy rules, GDPR), visitors must be told clearly about cookies; missing information is a compliance risk.",
+    "Where cookie consent laws apply (EU ePrivacy rules, GDPR), visitors must be told clearly about cookies. Missing information is a compliance risk.",
     "Publish a cookie policy (or a cookie section in the privacy policy) listing each cookie, its purpose and duration, and link it from the footer and the cookie banner.",
     [GDPR_COOKIES, GDPR_CONSENT],
   ),
@@ -464,7 +464,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "no-reject-option": k(
     "cookie-banner",
     "The cookie banner makes it easy to accept but offers no equally easy way to say no (for example only \"Accept\" and \"Settings\").",
-    "Regulators treat consent obtained this way as invalid, so tracking is unlawful in the EU/UK; it also annoys visitors.",
+    "Regulators treat consent obtained this way as invalid, so tracking is unlawful in the EU/UK. It also annoys visitors.",
     "Show a \"Reject all\" button next to \"Accept all\", with the same size and prominence, on the first layer of the banner. Remember the choice and let users change it later.",
     [GDPR_CONSENT, GDPR_COOKIES],
   ),
@@ -494,7 +494,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "header-inconsistent": k(
     "header-footer",
     "The header differs between pages: menu items, order or logo change from page to page.",
-    "Visitors have to re-learn the navigation on each page and may not find things; it also suggests pages built from different, outdated templates.",
+    "Visitors have to re-learn the navigation on each page and may not find things. It also suggests pages built from different, outdated templates.",
     "Render the header from one shared layout component and keep menu items in the same order everywhere (WCAG 3.2.3 Consistent Navigation).",
     [wcag("consistent-navigation"), wcag("consistent-identification")],
   ),
@@ -508,7 +508,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "header-footer-misaligned": k(
     "header-footer",
     "The header or footer is not lined up with the rest of the page: it is narrower, wider or shifted to one side compared with the main content.",
-    "The page looks unpolished and less trustworthy; on small screens a misaligned header can push content off screen.",
+    "The page looks unpolished and less trustworthy. On small screens a misaligned header can push content off screen.",
     "Use the same container width and side padding for header, main content and footer (for example a shared `.container { max-width: 1200px; margin: 0 auto; padding: 0 16px; }`), and check at phone, tablet and desktop sizes.",
     [wcag("reflow"), mdn("Web/CSS/CSS_box_alignment")],
   ),
@@ -517,21 +517,21 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "horizontal-overflow": k(
     "responsive",
     "At a phone or tablet screen size, the page is wider than the screen, so visitors have to scroll sideways to see everything.",
-    "On phones, content is cut off or the whole page wobbles sideways; buttons and text can end up out of reach. Mobile visitors often leave.",
+    "On phones, content is cut off or the whole page wobbles sideways. Buttons and text can end up out of reach. Mobile visitors often leave.",
     "Find the element that is too wide (in DevTools, look for fixed widths, wide tables or images) and make it flexible: `max-width: 100%` on images, `overflow-x: auto` on tables, and avoid fixed pixel widths. Test at 320–390 px wide.",
     [wcag("reflow"), google("crawling-indexing/mobile/mobile-sites-mobile-first-indexing")],
   ),
   "no-viewport-meta": k(
     "responsive",
     "The page lacks the viewport setting that tells phones to show it at device width. Without it, phones show a tiny zoomed-out desktop page.",
-    "On phones the text is unreadably small and users have to pinch and zoom; search engines treat the page as not mobile-friendly.",
+    "On phones the text is unreadably small and users have to pinch and zoom. Search engines treat the page as not mobile-friendly.",
     "Add to every page's `<head>`:\n`<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">`\nDo not disable zoom (avoid `user-scalable=no` and `maximum-scale=1`).",
     [mdn("Web/HTML/Viewport_meta_tag"), google("crawling-indexing/mobile/mobile-sites-mobile-first-indexing")],
   ),
   "small-tap-target": k(
     "responsive",
     "Some buttons or links are too small (or too close together) to tap reliably with a finger.",
-    "Mobile users tap the wrong thing or have to try several times; people with shaky hands or limited dexterity may not be able to use them at all.",
+    "Mobile users tap the wrong thing or have to try several times. People with shaky hands or limited dexterity may not be able to use them at all.",
     "Make touch targets at least 24×24 CSS pixels (44×44 is better) with space between them, for example by adding padding: `.icon-btn { min-width: 44px; min-height: 44px; }`.",
     ["https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html", wcag("target-size")],
   ),
@@ -562,7 +562,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "browsers",
     "The site refused or showed an \"unsupported browser\" message when visited as a different browser (judged by its user-agent name tag).",
     "Real visitors on that browser are turned away even though modern browsers can usually run the site fine.",
-    "Remove browser blocks based on the user-agent string; support all current major browsers, and if a feature is truly missing, detect the feature and show a specific message instead of blocking the whole site.",
+    "Remove browser blocks based on the user-agent string. Support all current major browsers, and if a feature is truly missing, detect the feature and show a specific message instead of blocking the whole site.",
     [mdn("Web/HTTP/Browser_detection_using_the_user_agent"), mdn("Learn/Tools_and_testing/Cross_browser_testing")],
   ),
 
@@ -584,14 +584,14 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "form-validation-missing": k(
     "input-validation",
     "When wrong or missing information was entered, the form gave no clear message saying what was wrong and how to fix it.",
-    "Users get stuck, do not know why the form will not submit, and abandon it; screen-reader users get no feedback at all.",
+    "Users get stuck, do not know why the form will not submit, and abandon it. Screen-reader users get no feedback at all.",
     "Show a clear message next to each problem field (\"Enter an email like name@example.com\"), link it with `aria-describedby`, mark the field `aria-invalid=\"true\"`, and move focus to the first error.",
     [wcag("error-identification"), wcag("error-suggestion"), OWASP.inputCs],
   ),
   "form-crash": k(
     "input-validation",
     "Submitting the form with unusual input made the page or the server crash (an error page, a frozen page or a script error).",
-    "Users lose what they typed; a crash on unexpected input also often points to missing checks that attackers can use.",
+    "Users lose what they typed. A crash on unexpected input also often points to missing checks that attackers can use.",
     "Find the error in the server log or browser console for the steps below, add validation for that input, and handle failures gracefully with a friendly message while keeping the user's input.",
     [OWASP.errorCs, OWASP.inputCs, cwe(20)],
   ),
@@ -605,7 +605,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "input-server-error": k(
     "input-validation",
     "Sending unusual input (such as a quote mark, very long text or unexpected characters) made the server answer with an error (status 500).",
-    "The server is not checking input before using it; users see an error, and such errors often reveal weaknesses that attackers look for.",
+    "The server is not checking input before using it. Users see an error, and such errors often reveal weaknesses that attackers look for.",
     "Validate input on the server before using it, use parameterised database queries, and answer bad input with a clear 400 response instead of crashing. Check the server log for the exact failure.",
     [OWASP.inputCs, OWASP.errorCs, cwe(20)],
   ),
@@ -634,7 +634,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   ),
   "reflected-xss": k(
     "vapt",
-    "Text placed in the page address was inserted into the page as live code (cross-site scripting, XSS). The spider proved it with a harmless marker; an attacker would use a script instead.",
+    "Text placed in the page address was inserted into the page as live code (cross-site scripting, XSS). GQAT proved it with a harmless marker. An attacker would use a script instead.",
     "An attacker can send victims a link that runs their script on your site, steal session cookies, show fake login forms or act as the user.",
     "Encode all untrusted input when outputting it (HTML-encode in HTML, JavaScript-encode in scripts, URL-encode in links). Use auto-escaping templates, never build HTML from strings with user input, and add a strict Content Security Policy as a backup.",
     [OWASP.xssCs, OWASP.injection, cwe(79)],
@@ -648,7 +648,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   ),
   "exposed-sensitive-file": k(
     "vapt",
-    "A file that should never be public (for example `.env`, `.git/config` or a backup archive) can be downloaded by anyone. The spider only confirmed it exists; it did not keep its contents.",
+    "A file that should never be public (for example `.env`, `.git/config` or a backup archive) can be downloaded by anyone. GQAT only confirmed it exists. It did not keep its contents.",
     "Such files often contain passwords, API keys, database details or source code, which can lead to a full compromise of the site and its data.",
     "Remove the file from the web root now and block such paths in the server (nginx: `location ~ /\\.(?!well-known) { deny all; }`). Then assume any secrets in it are leaked: rotate passwords and keys. Fix the deployment so these files are never copied to the server.",
     [OWASP.misconfig, cwe(538), cwe(200)],
@@ -663,8 +663,8 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "trace-enabled": k(
     "vapt",
     "The server answers HTTP TRACE requests, a debugging feature that echoes the request back, including its headers.",
-    "It has little legitimate use in production and, combined with other flaws, can help attackers read sensitive headers; security audits flag it.",
-    "Disable TRACE (and TRACK): Apache `TraceEnable off`; nginx: `if ($request_method = TRACE) { return 405; }`; IIS: deny the verb in request filtering. Allow only the methods your app uses.",
+    "It has little legitimate use in production and, combined with other flaws, can help attackers read sensitive headers. Security audits flag it.",
+    "Disable TRACE (and TRACK): Apache `TraceEnable off`. Nginx: `if ($request_method = TRACE) { return 405; }`. IIS: deny the verb in request filtering. Allow only the methods your app uses.",
     [OWASP.misconfig, cwe(693)],
   ),
   "sql-error-disclosure": k(
@@ -692,7 +692,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "vapt",
     "A form that changes something (for example a profile or settings form) has no anti-forgery token (CSRF token), a secret value that proves the request came from your own page.",
     "Another website could make a logged-in user's browser submit this form without them knowing, for example changing their email address.",
-    "Add a CSRF token to every state-changing form and check it on the server (built into Django, Rails, Laravel and ASP.NET; use CSRF middleware in Express). Also set session cookies to `SameSite=Lax` or `Strict`.",
+    "Add a CSRF token to every state-changing form and check it on the server (built into Django, Rails, Laravel and ASP.NET, or use CSRF middleware in Express). Also set session cookies to `SameSite=Lax` or `Strict`.",
     [OWASP.csrfCs, cwe(352)],
   ),
   "sensitive-data-in-url": k(
@@ -705,7 +705,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "password-autocomplete": k(
     "vapt",
     "A password or other sensitive field has an unsuitable `autocomplete` setting: either no hint for password managers, or browser autofill allowed on something that should not be remembered (such as a card security code).",
-    "Without the right hint, password managers work poorly and users fall back to weak, reused passwords; a remembered sensitive value can be seen by the next person on a shared computer.",
+    "Without the right hint, password managers work poorly and users fall back to weak, reused passwords. A remembered sensitive value can be seen by the next person on a shared computer.",
     "Use `autocomplete=\"current-password\"` on login password fields and `autocomplete=\"new-password\"` on sign-up and change-password fields, so password managers work properly. Use `autocomplete=\"one-time-code\"` for one-time codes and `autocomplete=\"off\"` for values such as card security codes.",
     [mdn("Web/HTML/Attributes/autocomplete"), OWASP.authCs],
   ),
@@ -728,14 +728,14 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "console-error": k(
     "stability",
     "The page logged an error in the browser's developer console. Visitors do not see these, but they point to something that went wrong behind the scenes.",
-    "Often a feature quietly fails (a widget that does not load, a request that fails); the noise also hides new, serious errors.",
+    "Often a feature quietly fails (a widget that does not load, a request that fails). The noise also hides new, serious errors.",
     "Read the message in the browser console, fix the cause, and keep the console clean so new errors stand out.",
     ["https://developer.chrome.com/docs/devtools/console", mdn("Web/API/console/error_static")],
   ),
   "server-error": k(
     "stability",
     "A request to the server failed with a server error (a 5xx status such as 500 Internal Server Error). Something broke on the server side.",
-    "The page or feature does not work for users; repeated server errors usually mean a bug or an overloaded system.",
+    "The page or feature does not work for users. Repeated server errors usually mean a bug or an overloaded system.",
     "Look up the request in the server logs at the time shown, fix the underlying bug, and return friendly error messages. Add monitoring and alerts on 5xx rates.",
     [mdn("Web/HTTP/Status/500"), OWASP.errorCs],
   ),
@@ -756,7 +756,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "page-hung": k(
     "stability",
     "The page stopped responding: it did not react to input or finish loading for a long time (it \"froze\").",
-    "Users cannot do anything and usually close the tab; the browser may offer to stop the page.",
+    "Users cannot do anything and usually close the tab. The browser may offer to stop the page.",
     "Profile the page in the browser's Performance panel to find long-running scripts (endless loops, very large lists, heavy work on the main thread). Break the work into smaller pieces, paginate or virtualise long lists, or move work to a Web Worker.",
     ["https://web.dev/articles/optimize-long-tasks", "https://web.dev/articles/inp"],
   ),
@@ -770,8 +770,8 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "navigation-failed": k(
     "stability",
     "Moving to a page failed: the page could not be loaded (network error, timeout or the server did not answer).",
-    "Visitors cannot reach that page; if it is part of a key journey (checkout, sign-in), the journey breaks.",
-    "Open the address directly and check the server and network logs; fix the route, server error or timeout. Make sure links point to existing routes.",
+    "Visitors cannot reach that page. If it is part of a key journey (checkout, sign-in), the journey breaks.",
+    "Open the address directly and check the server and network logs. Fix the route, server error or timeout. Make sure links point to existing routes.",
     [mdn("Web/HTTP/Status"), google("crawling-indexing/http-network-errors")],
   ),
   "site-unreachable": k(
@@ -785,12 +785,12 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
     "stability",
     "The page was still loading seconds after it was opened. The timing is the browser's own: from requesting the address to the page finishing everything on it. The finding splits the server's answer from the rest, because the two have different causes. It is wall-clock time on the computer that ran the scan, so that machine's connection and empty cache are in the number too.",
     "Visitors get impatient and leave: each extra second of loading measurably reduces sign-ups and sales. Search engines also rank slow pages lower.",
-    "Confirm it with Lighthouse or PageSpeed Insights first, which measure on a defined connection and device, so the figure does not depend on whoever ran the scan. Then fix the larger half: if the server was slow to answer, look at database queries, API calls and caching on the back end; if the server was quick but the page was not, cut its weight — compress and resize images, serve modern image formats, defer JavaScript, cache static files and put them on a CDN.",
+    "Confirm it with Lighthouse or PageSpeed Insights first, which measure on a defined connection and device, so the figure does not depend on whoever ran the scan. Then fix the larger half: if the server was slow to answer, look at database queries, API calls and caching on the back end. If the server was quick but the page was not, cut its weight — compress and resize images, serve modern image formats, defer JavaScript, cache static files and put them on a CDN.",
     ["https://web.dev/articles/lcp", "https://web.dev/articles/ttfb", google("appearance/page-experience")],
   ),
   "login-failed": k(
     "stability",
-    "The spider could not sign in with the test account that was provided. Either the details are wrong or the sign-in process is broken.",
+    "GQAT could not sign in with the test account that was provided. Either the details are wrong or the sign-in process is broken.",
     "If the details are correct, users cannot log in, which blocks everything behind the login. Either way, pages behind the login could not be tested in this run.",
     "First confirm the test account's username and password by signing in by hand. If they work, check the login page for errors (console, Network tab, server log), and for CAPTCHAs or multi-factor prompts that block automated sign-in on test environments.",
     [OWASP.authCs, OWASP.auth],
@@ -807,14 +807,14 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "img-no-alt": k(
     "accessibility",
     "Some images have no alternative text (`alt`), the short description screen readers read out for people who cannot see the image.",
-    "Blind and low-vision visitors miss the information in those images (or hear a meaningless file name); search engines also understand the page less well.",
+    "Blind and low-vision visitors miss the information in those images (or hear a meaningless file name). Search engines also understand the page less well.",
     "Add `alt` text describing the image's purpose, e.g. `<img src=\"chart.png\" alt=\"Sales grew 20% in 2026\">`. For purely decorative images use an empty `alt=\"\"` so screen readers skip them.",
     [wcag("non-text-content"), mdn("Web/HTML/Element/img")],
   ),
   "unlabelled-field": k(
     "accessibility",
     "A form field has no label linked to it, so screen readers cannot say what it is for (placeholder text alone does not count).",
-    "Screen-reader users hear only \"edit text\" and do not know what to type; everyone loses the hint once they start typing over a placeholder.",
+    "Screen-reader users hear only \"edit text\" and do not know what to type. Everyone loses the hint once they start typing over a placeholder.",
     "Give each field a visible `<label>` linked with `for`/`id`: `<label for=\"email\">Email</label><input id=\"email\" type=\"email\">`. If a visible label is impossible, use `aria-label`.",
     [wcag("labels-or-instructions"), wcag("info-and-relationships")],
   ),
@@ -835,7 +835,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   "heading-order": k(
     "accessibility",
     "The page's headings skip levels or are out of order (for example a main heading followed directly by a level-4 heading), like a book's table of contents with missing chapters.",
-    "Screen-reader users, who often move around a page by its headings, get a confusing picture of how it is organised; search engines understand the structure less well.",
+    "Screen-reader users, who often move around a page by its headings, get a confusing picture of how it is organised. Search engines understand the structure less well.",
     "Use one `<h1>` for the page title and then `<h2>`, `<h3>`… in order, without skipping levels. Choose heading levels by structure and change their look with CSS, not by picking a different level.",
     [wcag("info-and-relationships"), mdn("Web/HTML/Element/Heading_Elements")],
   ),
@@ -873,7 +873,7 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   // ---------------------------------------------------------------- api
   "api-server-error": k(
     "api",
-    "One of the site's behind-the-scenes data requests (an API) crashed with a server error (5xx) when the spider sent it slightly unusual input, such as a missing field or a wrong type.",
+    "One of the site's behind-the-scenes data requests (an API) crashed with a server error (5xx) when GQAT sent it slightly unusual input, such as a missing field or a wrong type.",
     "The server does not check its input properly: real users with unusual data will hit errors, and such crashes are often a sign of weaknesses attackers can exploit.",
     "Validate request input at the start of each API handler (with a schema, e.g. zod, Joi, pydantic) and answer bad input with 400 and a clear message instead of crashing. Add tests for missing and wrong-type fields.",
     [OWASP.restCs, OWASP.inputCs, cwe(20)],
@@ -961,9 +961,9 @@ function genericKnowledge(category: Category): Knowledge {
   const d = CATEGORY_DESCRIPTIONS[category];
   return {
     category,
-    explanation: `The spider found a problem in the area "${CATEGORY_NAMES[category]}". This area covers: ${d.charAt(0).toLowerCase()}${d.slice(1)} The details above describe exactly what was seen.`,
-    impact: "Depending on where it occurs, this can confuse visitors, stop them completing a task or weaken the site's security. The severity shown on this finding is the spider's estimate.",
-    remediation: "Reproduce the problem with the steps to reproduce, use the details and screenshot to find its cause, fix it, and run the spider again to confirm the fix.",
+    explanation: `GQAT found a problem in the area "${CATEGORY_NAMES[category]}". This area covers: ${d.charAt(0).toLowerCase()}${d.slice(1)} The details above describe exactly what was seen.`,
+    impact: "Depending on where it occurs, this can confuse visitors, stop them completing a task or weaken the site's security. The severity shown on this finding is GQAT's estimate.",
+    remediation: "Reproduce the problem with the steps to reproduce, use the details and screenshot to find its cause, fix it, and run GQAT again to confirm the fix.",
     references: GENERIC_REFS[category] ?? [OWASP.misconfig],
   };
 }

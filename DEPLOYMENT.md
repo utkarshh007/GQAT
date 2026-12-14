@@ -1,9 +1,9 @@
-# Deploying SpiderNetra
+# Deploying GQAT
 
 A complete path from an empty server to users running scans: the service on your own host behind HTTPS, the
 extension in the browser stores, and the Bridge on each Firefox user's machine.
 
-Read [README.md](README.md) first if you have not run SpiderNetra locally — this guide assumes you know what the
+Read [README.md](README.md) first if you have not run GQAT locally — this guide assumes you know what the
 three pieces are. For what the service does internally see [server/README.md](server/README.md); for the portal's
 roles, plans and metering see [server/PORTAL.md](server/PORTAL.md).
 
@@ -13,9 +13,9 @@ roles, plans and metering see [server/PORTAL.md](server/PORTAL.md).
 
 | Piece | Where it runs | Who installs it | Deployed how |
 |---|---|---|---|
-| **Netras service** | One Linux host you own | You, once | Docker Compose, behind Caddy (§1) |
+| **GQAT server** | One Linux host you own | You, once | Docker Compose, behind Caddy (§1) |
 | **Browser extension** | Each user's browser | Each user, from a store | Built with your service address baked in, uploaded to each store (§4) |
-| **SpiderNetra Bridge** | Each Firefox user's machine | Each Firefox user, by hand | A script in `bridge/` (§5) |
+| **GQAT Bridge** | Each Firefox user's machine | Each Firefox user, by hand | A script in `bridge/` (§5) |
 
 ```
   Chrome / Edge / Brave / Opera ──┐
@@ -197,26 +197,13 @@ It prints a generated password **once**. Sign in at `https://api.yourdomain.com/
 rest of your team from inside the portal. Roles: `super_admin`, `operations_admin`, `billing_admin`,
 `security_auditor` — the permission matrix is in [server/PORTAL.md](server/PORTAL.md).
 
-### 1.10 Licence keys
+### 1.10 Accounts instead of licence keys
 
-The shipped extension authenticates with a licence key against the `/v1` API (see §8 for why it is not the portal's
-newer assessment contract yet).
-
-```sh
-docker compose -f deploy/docker-compose.prod.yml exec spider \
-  npm run issue-licence -- "Acme QA" team
-```
-
-The key (`ns_live_…`) is printed once; only its SHA-256 hash and first 12 characters are stored.
-
-| Plan | Runs / month | Actions / month |
-|---|---|---|
-| trial | 20 | 5,000 |
-| team | 500 | 200,000 |
-| enterprise | 5,000 | 2,000,000 |
-
-To list usage or revoke: `npm run revoke-licence` with no argument lists, with a licence id or key revokes. Issuing
-while the service runs is safe — SQLite is in WAL mode.
+There are no licence keys. Testers sign in to the extension with their GQAT account (self-serve sign-up, or an
+account you create in the portal or with `npm run create-test-account`), and the extension sends that account's
+session token to the `/v1` AI endpoints. How many scans an account may run is set by its plan. The AI brain also
+has a fixed safety ceiling per account per month (1,000 AI-assisted runs, 200,000 AI actions), see
+[server/README.md](server/README.md).
 
 ---
 
@@ -311,7 +298,7 @@ set `ALLOWED_EXTENSION_IDS` to your Chrome and Edge ids, **every Firefox user is
 allowed`**.
 
 If you publish on Firefox, you must either leave `ALLOWED_EXTENSION_IDS` unset — accepting any extension origin,
-and relying on the licence key as the real authentication — or accept that Firefox will not work. There is no
+and relying on the account sign-in as the real authentication — or accept that Firefox will not work. There is no
 middle setting today.
 
 ---
@@ -331,7 +318,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 sh install.sh
 ```
 
-The installer copies the Bridge to `%LOCALAPPDATA%\SpiderNetra\bridge` or `~/.spidernetra/bridge` and registers it
+The installer copies the Bridge to `%LOCALAPPDATA%\GQAT\bridge` or `~/.spidernetra/bridge` and registers it
 with Firefox as a native-messaging host for the add-on `spidernetra@netras.io` **only**. Firefox must be restarted
 afterwards. Uninstall with `install.ps1 -Uninstall` or `install.sh --uninstall`.
 
@@ -408,7 +395,7 @@ expect a few seconds of downtime. The service shuts down cleanly on SIGTERM. Tak
 
 ### Logs
 
-One JSON line per request: method, path, status, duration, licence id. Model calls log only model, status and
+One JSON line per request: method, path, status, duration, user id. Model calls log only model, status and
 duration. **Page content is never logged**, and neither are API keys or SMTP passwords.
 
 ```sh
@@ -423,7 +410,7 @@ docker compose -f deploy/docker-compose.prod.yml logs -f --tail=100 spider
 | Disk on the volume | host | Screenshots are not stored, but the audit trail and usage rows only grow |
 | The mail log | portal → Settings → Email | Silent email failure is otherwise invisible |
 | The audit trail | portal → Audit | Append-only; denied sign-ins and refused scans land here |
-| `429` and `402` rates | logs | 429 means a limit is biting (see §8); 402 means a licence is out of quota |
+| `429` and `402` rates | logs | 429 means a limit is biting (see §8); 402 means an account reached its monthly AI ceiling |
 
 ---
 
@@ -454,19 +441,19 @@ constant, so it degrades to per-email only. [server/PORTAL.md](server/PORTAL.md)
 another person out of their account" — that claim does not hold behind a reverse proxy. Three wrong passwords for a
 known email lock that account for 15 minutes from anywhere.
 
-Limits on the `/v1` API (`decide`, `judge`, `report`, `me`) are keyed per **licence**, not per address, and are
+Limits on the `/v1` API (`decide`, `judge`, `report`) are keyed per **account**, not per address, and are
 unaffected.
 
 ### One instance only
 
 Rate limits and abuse counters are in-memory per process; SQLite is single-host. You cannot run two replicas.
 
-### The extension does not use the portal's assessment contract yet
+### The extension does not use the portal's installation-token contract yet
 
-The shipped extension authenticates with a licence key against `/v1`. The portal's newer flow — installation
-tokens, `policy`, `assessments`, `events`, `finish` — is implemented and tested on the server but the extension
-does not call it. So today, portal projects and quotas do not govern what the released extension does; licences do.
-Plan around that, and see "Remaining work" in [server/PORTAL.md](server/PORTAL.md).
+The shipped extension signs in with a user account: scans are reserved per account (plan and quota checked by the
+server) and the `/v1` AI calls use the same account session. The portal's separate installation-token flow
+(`policy`, `assessments`, `events`, `finish`) is implemented and tested on the server, but the extension does not
+call it. See "Remaining work" in [server/PORTAL.md](server/PORTAL.md).
 
 ### Findings are not stored server-side
 
@@ -496,7 +483,7 @@ HTML or JSON from the panel. There is no server-side report archive to point an 
 | Email silently never arrives | Not configured, or the relay rejected it | Portal → Settings → Email → Test connection, then read the delivery log |
 | `PAYMENT_PROVIDER=dev is refused` at start-up | `NODE_ENV=production` with the test provider | Use Razorpay keys, or drop `NODE_ENV` on a staging box |
 | `live Razorpay keys need NODE_ENV=production` | `rzp_live_…` without production | Set `NODE_ENV=production`, or use `rzp_test_…` keys |
-| `402` from the API | The licence is out of monthly runs or actions | `npm run revoke-licence` lists usage; issue a larger plan |
+| `402` from the AI API | The account reached its monthly AI ceiling | Wait for the next month, or raise `BRAIN_LIMITS` in `server/src/store.ts` |
 | "Another scan is still running" | A previous run was lost without finishing | It clears itself on the next worker start, or cancel the assessment in the portal |
 | `413 request body too large` | A screenshot above `BODY_LIMIT_BYTES` | Raise it **and** Caddy's `request_body max_size` together |
 | Model calls time out behind the proxy | Proxy read timeout below ~60 s | The shipped Caddyfile uses 90 s; keep it above twice `NETRAS_MODEL_TIMEOUT_MS` |

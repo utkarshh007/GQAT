@@ -35,8 +35,11 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   const signedIn = await signIn(s);
   // The full level is for the owner's own test environments, so it looks at more of the site.
   const deep = s.cfg.safety === "full";
-  // With an AI brain, let it lead the spider to the pages that take input first, so the probes have more to test.
-  if (s.usesAi) await aiDiscover(s, start + span * 0.12);
+  // With an AI brain, let it lead GQAT to the pages that take input first, so the probes have more to test. When
+  // recon has already mapped the site, that map is the list of pages: the probe time is not spent finding them again.
+  const mapped = (s.map?.counts.live ?? 0) >= 5;
+  if (s.usesAi && !mapped) await aiDiscover(s, start + span * 0.12);
+  else if (s.usesAi) s.say(`Security: working from the application map (${s.map!.counts.live} live pages), so the AI brain's page discovery is skipped.`);
   const crawled = Date.now();
   const pages = await knownPages(s, deep ? 40 : 10, crawled + span * 0.1);
   // The snapshots keep their share of the time even when discovery ran first.
@@ -78,7 +81,7 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   if (skipped.length) s.partialCheck("vapt", `Not completed in the time budget: ${skipped.join(", ")}.`);
   else s.markCheck("vapt");
   if (s.cfg.safety === "safe") {
-    s.partialCheck("input-validation","At the safe level only GET forms and query parameters were probed; POST forms were not submitted.");
+    s.partialCheck("input-validation","At the safe level only GET forms and query parameters were probed. POST forms were not submitted.");
   } else if (builtinDeadline - Date.now() > 3000) {
     try {
       await forms(c, builtinDeadline);
@@ -111,7 +114,7 @@ const DISCOVER_GOAL =
 const DISCOVER_STEPS = 15;
 
 /**
- * Lets the AI brain steer the spider to input-bearing pages before the probes run, so they test more of the site
+ * Lets the AI brain steer GQAT to input-bearing pages before the probes run, so they test more of the site
  * than a plain link crawl reaches. Only moves around: following a link, opening an in-scope address, going back.
  * Typing and submitting stay with the probes, which are paced and stop at proof; every step the brain proposes is
  * checked against the scope and the safety rules first.
@@ -149,7 +152,7 @@ async function aiDiscover(s: Session, until: number): Promise<void> {
     s.say(`Security (AI): ${d.reason} → ${outcome}`);
   }
   const found = s.pages.size - before;
-  s.say(`Security: the AI brain led the spider to ${found} more page${found === 1 ? "" : "s"} to test.`);
+  s.say(`Security: the AI brain led GQAT to ${found} more page${found === 1 ? "" : "s"} to test.`);
 }
 
 /**
@@ -477,7 +480,7 @@ async function openRedirects(c: Ctx, until: number): Promise<void> {
         severity: "major",
         kind: "open-redirect",
         title: `Open redirect: ${path}?${t.param}= sends visitors to any website`,
-        detail: `Opening ${shown} ${red ? `answers HTTP ${red.status} with Location: ${red.location}` : "makes the page navigate to " + off}. Attackers can use the site's trusted address to send people to a phishing page. (The spider blocked the off-site hop; it never left the scope.)`,
+        detail: `Opening ${shown} ${red ? `answers HTTP ${red.status} with Location: ${red.location}` : "makes the page navigate to " + off}. Attackers can use the site's trusted address to send people to a phishing page. (GQAT blocked the off-site hop, it never left the scope.)`,
         url: shown,
         steps: [`Open ${shown}`, `Observe the browser ends up on ${OFFSITE} (another website)`],
         screenshot: false,

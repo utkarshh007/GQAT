@@ -78,7 +78,7 @@ async function openLoginPage(s: Session, acct: Account): Promise<{ info: PageInf
     // A login page may redirect (to /login?next=…): fine while it stays in scope. Outside it (single sign-on) the
     // password is never typed.
     if (!inScope(s.currentUrl, s.cfg.scope)) {
-      s.say(`Test account "${acct.role}": ${shortUrl(url)} sent the browser to ${shortUrl(s.currentUrl)}, outside the scope (single sign-on?); not typing the password there.`);
+      s.say(`Test account "${acct.role}": ${shortUrl(url)} sent the browser to ${shortUrl(s.currentUrl)}, outside the scope (single sign-on?). Not typing the password there.`);
       await s.ensureInScope();
       continue;
     }
@@ -113,7 +113,7 @@ export type LoginOptions = { quiet?: boolean };
 export async function login(s: Session, acct: Account, opts: LoginOptions = {}): Promise<boolean> {
   const failed = (s: Session, acct: Account, why: string) => (opts.quiet ? false : failedSignIn(s, acct, why));
   if (!acct.password) {
-    s.say(`Test account "${acct.role}" has no password (passwords are forgotten when the browser closes); enter it again in the scan settings.`);
+    s.say(`Test account "${acct.role}" has no password (passwords are forgotten when the browser closes). Enter it again in the scan settings.`);
     return false;
   }
   if (s.signedInAs && s.signedInAs !== acct.role) await signOut(s);
@@ -123,7 +123,7 @@ export async function login(s: Session, acct: Account, opts: LoginOptions = {}):
     if (opts.quiet) return false;
     if (s.signedInAs === acct.role) return true;
     if (alreadyIn) {
-      s.say(`Test account "${acct.role}": ${shortUrl(acct.loginUrl)} leads straight to ${shortUrl(alreadyIn)} with no login form: this browser is already signed in to the site; the scan continues with that session.`);
+      s.say(`Test account "${acct.role}": ${shortUrl(acct.loginUrl)} leads straight to ${shortUrl(alreadyIn)} with no login form: this browser is already signed in to the site. The scan continues with that session.`);
       s.signedInAs = acct.role;
       return true;
     }
@@ -153,7 +153,7 @@ export async function login(s: Session, acct: Account, opts: LoginOptions = {}):
     const after = await readUntil(s, (i) => !loginFields(i.raw.controls).pw || i.raw.errors.some((e) => !errorsBefore.includes(e)), 12000);
     const left = loginFields(after.raw.controls);
     if (left.code) {
-      if (!opts.quiet) s.say(`Test account "${acct.role}": the site asks for a one-time code or CAPTCHA after the password; the spider cannot complete that step. Use an account without two-factor sign-in for scans.`);
+      if (!opts.quiet) s.say(`Test account "${acct.role}": the site asks for a one-time code or CAPTCHA after the password. GQAT cannot complete that step. Use an account without two-factor sign-in for scans.`);
       return false;
     }
     if (left.pw) {
@@ -187,6 +187,6 @@ async function submit(s: Session, f: LoginFields): Promise<void> {
  * account details are the usual cause). */
 function failedSignIn(s: Session, acct: Account, why: string): false {
   s.say(`Could not sign in as "${acct.role}" (${acct.username}): ${why}.`);
-  s.addFinding({ severity: "info", kind: "login-failed", title: `Could not sign in as the "${acct.role}" test account`, detail: `The spider could not sign in as ${acct.username}: ${why}. Pages behind the login were not tested with this account.`, screenshot: true, expectation: `Observe: ${why}.` });
+  s.addFinding({ severity: "info", kind: "login-failed", title: `Could not sign in as the "${acct.role}" test account`, detail: `GQAT could not sign in as ${acct.username}: ${why}. Pages behind the login were not tested with this account.`, screenshot: true, expectation: `Observe: ${why}.` });
   return false;
 }

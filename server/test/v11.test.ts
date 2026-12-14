@@ -59,7 +59,7 @@ describe("v1.1 HTTP", () => {
   let app: TestApp;
   before(async () => {
     const lots = { rate: 1000, burst: 1000 };
-    app = await startApp({ plan: "team", rateLimits: { decide: lots, judge: lots, report: lots, me: lots } });
+    app = await startApp({ rateLimits: { decide: lots, judge: lots, report: lots } });
   });
   after(() => app.close());
 

@@ -144,7 +144,7 @@ const nosqlInjection: SecTest = {
         url: opUrl,
         steps: [`Open ${withParam(c.url, c.param, orig)}`, `Open ${opUrl}`, "Observe the operator variant returns a bypassed/expanded result"],
       });
-      ctx.note("NoSQL injection is detected by an operator-bypass signal (200 vs 401, or a larger result); confirming the query shape needs server-side review.");
+      ctx.note("NoSQL injection is detected by an operator-bypass signal (200 vs 401, or a larger result). Confirming the query shape needs server-side review.");
       return;
     }
   },
@@ -172,11 +172,11 @@ const commandInjection: SecTest = {
         severity: "critical",
         kind: "command-injection",
         title: `Command injection (timing): parameter "${c.param}" on ${path}`,
-        detail: `A benign delay separator added to "${c.param}" made the server consistently slower (baseline ${baseline.map((n) => Math.round(n)).join("/")} ms vs probe ${probes.map((n) => Math.round(n)).join("/")} ms). The measurable pause shows the input reaches a system command. No real command was run; detection is timing-only, so confirm server-side.`,
+        detail: `A benign delay separator added to "${c.param}" made the server consistently slower (baseline ${baseline.map((n) => Math.round(n)).join("/")} ms vs probe ${probes.map((n) => Math.round(n)).join("/")} ms). The measurable pause shows the input reaches a system command. No real command was run. Detection is timing-only, so confirm server-side.`,
         url: withParam(c.url, c.param, orig),
         steps: [`Open ${withParam(c.url, c.param, orig)} and note the response time`, `Open ${withParam(c.url, c.param, commandDelayPayload(orig))} and note it is clearly slower`, "The reproducible delay indicates the parameter is passed to a shell"],
       });
-      ctx.note("Command injection is detected by a timing differential only (a benign delay payload); a browser never executes OS commands.");
+      ctx.note("Command injection is detected by a timing differential only (a benign delay payload). A browser never executes OS commands.");
       return;
     }
   },
@@ -230,11 +230,11 @@ const ssrf: SecTest = {
         severity: "major",
         kind: "ssrf",
         title: `SSRF: "${c.param}" on ${path} makes the server fetch a given URL`,
-        detail: `Pointing "${c.param}" at a harmless in-scope marker endpoint (${ctx.short(marker)}) caused the server to fetch it — its marker (${SSRF_MARKER}) came back in the response. Only an in-scope marker was used; no internal or external infrastructure was targeted. Blind SSRF would need an out-of-band check, so this is detection-only.`,
+        detail: `Pointing "${c.param}" at a harmless in-scope marker endpoint (${ctx.short(marker)}) caused the server to fetch it — its marker (${SSRF_MARKER}) came back in the response. Only an in-scope marker was used. No internal or external infrastructure was targeted. Blind SSRF would need an out-of-band check, so this is detection-only.`,
         url: probeUrl,
         steps: [`Open ${probeUrl}`, `Observe the server fetched the marker endpoint (the text "${SSRF_MARKER}" appears), proving it will fetch URLs from the parameter`],
       });
-      ctx.note("SSRF was proved only against an in-scope loopback marker endpoint; blind/external SSRF is not probed from a browser.");
+      ctx.note("SSRF was proved only against an in-scope loopback marker endpoint. Blind/external SSRF is not probed from a browser.");
       return;
     }
   },
@@ -494,10 +494,10 @@ const httpSmuggling: SecTest = {
         title: `Ambiguous length handling on ${new URL(ctx.root).host} (possible request smuggling)`,
         detail: `The response carried both Transfer-Encoding (${te}) and Content-Length (${cl}). When a proxy and server disagree on which to trust, requests can be smuggled. This is a heuristic signal only — confirming smuggling needs a raw-socket tool, which a browser cannot do.`,
         url: ctx.root,
-        steps: [`Run: curl -sI ${ctx.root}`, "Observe both Transfer-Encoding and Content-Length are present; confirm with a dedicated smuggling tool"],
+        steps: [`Run: curl -sI ${ctx.root}`, "Observe both Transfer-Encoding and Content-Length are present. Confirm with a dedicated smuggling tool"],
       });
     } else {
-      ctx.note("HTTP request smuggling cannot be confirmed from a browser (it needs malformed raw requests); only an ambiguous-length heuristic was checked.");
+      ctx.note("HTTP request smuggling cannot be confirmed from a browser (it needs malformed raw requests). Only an ambiguous-length heuristic was checked.");
     }
   },
 };

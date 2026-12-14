@@ -2,31 +2,39 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { RuleBrain, type Brain } from "../src/brain.ts";
 import { loadConfig, type Config } from "../src/config.ts";
-import { LicenceStore, type RateLimits } from "../src/licences.ts";
+import { Store, type BrainLimits, type RateLimits } from "../src/store.ts";
+import { Portal } from "../src/portal/portal.ts";
 import { createApp } from "../src/server.ts";
 import type { PageDigest } from "../src/types.ts";
 
 export type TestApp = {
   url: string;
-  store: LicenceStore;
+  store: Store;
   server: Server;
+  portal: Portal;
+  /** The signed-in test account's extension session token, sent as the bearer token. */
   key: string;
+  userId: string;
   config: Config;
   close: () => Promise<void>;
 };
 
-export async function startApp(opts: { config?: Partial<Config>; rateLimits?: RateLimits; brain?: Brain; plan?: string } = {}): Promise<TestApp> {
+export async function startApp(opts: { config?: Partial<Config>; rateLimits?: RateLimits; brain?: Brain; limits?: BrainLimits } = {}): Promise<TestApp> {
   const config: Config = { ...loadConfig({}), databasePath: ":memory:", ...opts.config };
-  const store = new LicenceStore(":memory:");
-  const server = createApp({ config, store, brain: opts.brain ?? new RuleBrain(), rateLimits: opts.rateLimits, log: () => {} });
+  const store = new Store(":memory:", { limits: opts.limits });
+  const portal = new Portal(store.db);
+  const server = createApp({ config, store, brain: opts.brain ?? new RuleBrain(), rateLimits: opts.rateLimits, log: () => {}, portal });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  const { key } = store.issue("Test Client", opts.plan ?? "trial");
+  portal.register({ name: "Test Tester", email: "tester@example.test", password: "a-long-test-password", source: "extension" });
+  const { token, user } = portal.login("tester@example.test", "a-long-test-password", "extension");
   return {
     url: `http://127.0.0.1:${port}`,
     store,
     server,
-    key,
+    portal,
+    key: token,
+    userId: user.id,
     config,
     close: () =>
       new Promise<void>((resolve) => {
@@ -37,6 +45,13 @@ export async function startApp(opts: { config?: Partial<Config>; rateLimits?: Ra
         });
       }),
   };
+}
+
+/** Registers another account on the test server and signs it in as the extension does. Returns its token. */
+export function signIn(app: TestApp, email: string): { token: string; userId: string } {
+  app.portal.register({ name: email.split("@")[0]!, email, password: "a-long-test-password", source: "extension" });
+  const { token, user } = app.portal.login(email, "a-long-test-password", "extension");
+  return { token, userId: user.id };
 }
 
 export function page(overrides: Partial<PageDigest> = {}): PageDigest {

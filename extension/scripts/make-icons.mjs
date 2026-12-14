@@ -1,35 +1,23 @@
-// Writes the extension's images to icons/, rendered by headless Chrome's canvas:
-//   - logo.svg and logo-512.png: the SpiderNetra logo (src/shared/logo.ts), used by the panel, report and portal;
-//   - icon-16/32/48/128.png: the toolbar and extension-page icon, from the spider artwork in toolbar-source.webp
-//     (a 512px square already cropped tight round the spider, so it fills the icon). The artwork's light background
-//     is made transparent, so the icon sits on the toolbar like the browser's own, and the lines are drawn in the
-//     brand red, which reads on light and dark toolbars alike (the original navy vanishes on a dark one). The lines
-//     are thin, so for the small sizes they are thickened first (a dark dilation) or they would fade at 16 px.
+// Writes every GQAT image from the goat artwork in icons/gqat-source.webp, rendered by headless Chrome's canvas:
+//   - icon-16/32/48/128.png: the toolbar and extension-page icon;
+//   - logo-512.png: the full-size logo;
+//   - logo.svg: the logo for the panel header, and (copied to ../server/portal-ui) the portal and its favicon;
+//   - src/shared/logo-data.ts: the logo as a data URL, so the self-contained HTML report can carry it.
+// The artwork's white background is made transparent (only the white connected to the edges, so the goat's pale
+// face is kept), and the image is cropped to the hexagon and horns so the mark fills each icon.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spiderNetraLogo } from "../src/shared/logo.ts";
 import { Browser } from "../test/e2e/chrome.ts";
 
-const out = join(dirname(fileURLToPath(import.meta.url)), "..", "icons");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = join(root, "icons");
 mkdirSync(out, { recursive: true });
+const source = readFileSync(join(out, "gqat-source.webp")).toString("base64");
 
-const full = spiderNetraLogo();
-writeFileSync(join(out, "logo.svg"), full);
+const SIZES = [16, 32, 48, 128, 256, 512];
 
-const toolbar = readFileSync(join(out, "toolbar-source.webp")).toString("base64");
-/** Toolbar sizes and how far (in master pixels) to thicken the lines before scaling down. */
-/** The icon's line colour: SpiderNetra red, legible on light (#f1f3f4) and dark (#35363a) toolbars. */
-const LINE = [228, 52, 74];
-const TOOLBAR = [
-  { size: 16, thicken: 11 },
-  { size: 32, thicken: 6 },
-  { size: 48, thicken: 3 },
-  { size: 128, thicken: 0 },
-];
-
-const save = (name, dataUrl) => {
-  const file = join(out, name);
+const save = (file, dataUrl) => {
   writeFileSync(file, Buffer.from(dataUrl.split(",")[1], "base64"));
   console.log(`wrote ${file}`);
 };
@@ -37,65 +25,74 @@ const save = (name, dataUrl) => {
 const browser = await Browser.launch();
 try {
   const page = await browser.newPage("about:blank");
-  save(
-    "logo-512.png",
-    await page.eval(`(async () => {
-      const img = new Image();
-      img.src = "data:image/svg+xml;base64," + ${JSON.stringify(Buffer.from(full).toString("base64"))};
-      await img.decode();
-      const c = document.createElement("canvas");
-      c.width = c.height = 512;
-      const g = c.getContext("2d");
-      g.imageSmoothingQuality = "high";
-      g.drawImage(img, 0, 0, 512, 512);
-      return c.toDataURL("image/png");
-    })()`),
-  );
-  const icons = await page.eval(`(async () => {
+  const images = await page.eval(`(async () => {
     const img = new Image();
-    img.src = "data:image/webp;base64,${toolbar}";
+    img.src = "data:image/webp;base64,${source}";
     await img.decode();
-    const M = img.naturalWidth;
-    const canvas = (s) => { const c = document.createElement("canvas"); c.width = c.height = s; return c; };
-    const master = canvas(M);
-    master.getContext("2d").drawImage(img, 0, 0);
-    // Thicken the dark lines: draw the image over itself shifted round a disc, keeping the darker pixel each time.
-    const thicken = (r) => {
-      if (!r) return master;
-      const c = canvas(M), g = c.getContext("2d");
-      g.drawImage(master, 0, 0);
-      g.globalCompositeOperation = "darken";
-      for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) if (dx * dx + dy * dy <= r * r) g.drawImage(master, dx, dy);
-      return c;
-    };
-    // Darkness becomes opacity: the light background goes fully transparent, the lines fully opaque, and the soft
-    // edges between stay smooth.
-    const cutOut = (from) => {
-      const c = canvas(M), g = c.getContext("2d");
-      g.drawImage(from, 0, 0);
-      const d = g.getImageData(0, 0, M, M), px = d.data;
-      for (let i = 0; i < px.length; i += 4) {
-        const lum = 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
-        const a = Math.max(0, Math.min(1, (215 - lum) / (215 - 60)));
-        px[i] = ${LINE[0]}; px[i + 1] = ${LINE[1]}; px[i + 2] = ${LINE[2]}; px[i + 3] = Math.round(a * 255);
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+    const full = canvas(W, H), g = full.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, W, H), px = d.data;
+    // Background: near-white pixels reachable from the border. Pale pixels inside the artwork are left alone.
+    const whiteness = (i) => Math.min(px[i], px[i + 1], px[i + 2]);
+    const bg = new Uint8Array(W * H);
+    const stack = [];
+    for (let x = 0; x < W; x++) stack.push(x, (H - 1) * W + x);
+    for (let y = 0; y < H; y++) stack.push(y * W, y * W + W - 1);
+    while (stack.length) {
+      const p = stack.pop();
+      if (bg[p] || whiteness(p * 4) < 228) continue;
+      bg[p] = 1;
+      const x = p % W, y = (p / W) | 0;
+      if (x > 0) stack.push(p - 1);
+      if (x < W - 1) stack.push(p + 1);
+      if (y > 0) stack.push(p - W);
+      if (y < H - 1) stack.push(p + W);
+    }
+    let minX = W, minY = H, maxX = 0, maxY = 0;
+    for (let p = 0; p < W * H; p++) {
+      const i = p * 4;
+      if (bg[p]) {
+        // Soft edge: the slightly grey fringe next to the artwork keeps a little opacity, pure white none.
+        const w = whiteness(i);
+        px[i + 3] = w >= 246 ? 0 : Math.round(((246 - w) / 18) * 255);
       }
-      g.putImageData(d, 0, 0);
-      return c;
-    };
-    const render = (from, size) => {
-      // Halve step by step: one big jump would drop the thin lines.
-      let cur = from, s = M;
-      while (s / 2 >= size * 2) { const n = canvas(s / 2), ng = n.getContext("2d"); ng.imageSmoothingQuality = "high"; ng.drawImage(cur, 0, 0, s / 2, s / 2); cur = n; s /= 2; }
-      const c = canvas(size), g = c.getContext("2d");
-      g.imageSmoothingQuality = "high";
-      g.drawImage(cur, 0, 0, size, size);
+      if (px[i + 3] > 24) {
+        const x = p % W, y = (p / W) | 0;
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+    g.putImageData(d, 0, 0);
+    // A square round the artwork, with a small margin.
+    const side = Math.ceil(Math.max(maxX - minX, maxY - minY) * 1.04);
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const square = canvas(side, side);
+    square.getContext("2d").drawImage(full, Math.round(side / 2 - cx), Math.round(side / 2 - cy));
+    const render = (size) => {
+      // Halve step by step: one big jump loses detail.
+      let cur = square, s = side;
+      while (s / 2 >= size * 2) { const n = canvas(Math.round(s / 2), Math.round(s / 2)), ng = n.getContext("2d"); ng.imageSmoothingQuality = "high"; ng.drawImage(cur, 0, 0, n.width, n.height); cur = n; s = n.width; }
+      const c = canvas(size, size), cg = c.getContext("2d");
+      cg.imageSmoothingQuality = "high";
+      cg.drawImage(cur, 0, 0, size, size);
       return c.toDataURL("image/png");
     };
-    const out = {};
-    for (const t of ${JSON.stringify(TOOLBAR)}) out[t.size] = render(cutOut(thicken(t.thicken)), t.size);
-    return out;
+    const result = {};
+    for (const s of ${JSON.stringify(SIZES)}) result[s] = render(s);
+    return result;
   })()`);
-  for (const { size } of TOOLBAR) save(`icon-${size}.png`, icons[size]);
+  for (const size of [16, 32, 48, 128]) save(join(out, `icon-${size}.png`), images[size]);
+  save(join(out, "logo-512.png"), images[512]);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 256 256" role="img" aria-label="GQAT logo"><image width="256" height="256" href="${images[256]}" xlink:href="${images[256]}"/></svg>\n`;
+  for (const file of [join(out, "logo.svg"), join(root, "..", "server", "portal-ui", "logo.svg")]) {
+    writeFileSync(file, svg);
+    console.log(`wrote ${file}`);
+  }
+  const ts = `// Generated by scripts/make-icons.mjs from icons/gqat-source.webp. Do not edit: run npm run icons.\n/** The GQAT logo (256 px PNG) as a data URL, for pages that must carry their own images, such as the report. */\nexport const GQAT_LOGO_PNG = ${JSON.stringify(images[256])};\n/** The same at 128 px, light enough for the animated goat injected into tested pages and drawn in the Live tab. */\nexport const GQAT_LOGO_SMALL = ${JSON.stringify(images[128])};\n`;
+  writeFileSync(join(root, "src", "shared", "logo-data.ts"), ts);
+  console.log("wrote src/shared/logo-data.ts");
 } finally {
   await browser.close();
 }

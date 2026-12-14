@@ -23,7 +23,7 @@ export async function runApi(s: Session, deadline: number): Promise<void> {
   }
   const eps = [...s.endpoints.entries()].slice(0, MAX_ENDPOINTS);
   if (!eps.length) {
-    s.say("API: the application made no fetch/XHR calls in scope; nothing to replay.");
+    s.say("API: the application made no fetch/XHR calls in scope. Nothing to replay.");
     return;
   }
   const perEndpoint = Math.max(3000, (deadline - Date.now()) / eps.length);

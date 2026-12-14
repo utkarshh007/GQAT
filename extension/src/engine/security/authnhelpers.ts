@@ -105,7 +105,7 @@ export function insecurePersistentCookie(c: CookieFacts, now = Date.now() / 1000
   if (shape) reasons.push(shape);
   if (!reasons.length) return null;
   const days = Math.round(((c.expires ?? now) - now) / 86400);
-  return `the persistent "${c.name}" cookie lasts about ${days} days and ${reasons.join("; ")}`;
+  return `the persistent "${c.name}" cookie lasts about ${days} days and ${reasons.join(" · ")}`;
 }
 
 /** True when a response's Cache-Control does NOT stop the browser caching a sensitive page (so it lingers in the cache

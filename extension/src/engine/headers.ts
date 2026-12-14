@@ -81,7 +81,7 @@ export function analyzeSecurityHeaders(h: HeaderMap, ctx: { https: boolean }): H
   const xfo = (h["x-frame-options"] ?? "").trim().toUpperCase();
   const frameAncestors = csp ? parseCsp(csp).get("frame-ancestors") : undefined;
   if (!/^(DENY|SAMEORIGIN)$/.test(xfo) && !frameAncestors) {
-    out.push({ kind: "missing-frame-protection", severity: "major", header: "X-Frame-Options", seen: xfo ? `X-Frame-Options: ${xfo} (not DENY or SAMEORIGIN)` : "(absent; no CSP frame-ancestors either)", problem: "no X-Frame-Options and no CSP frame-ancestors" });
+    out.push({ kind: "missing-frame-protection", severity: "major", header: "X-Frame-Options", seen: xfo ? `X-Frame-Options: ${xfo} (not DENY or SAMEORIGIN)` : "(absent, no CSP frame-ancestors either)", problem: "no X-Frame-Options and no CSP frame-ancestors" });
   }
   if ((h["x-content-type-options"] ?? "").trim().toLowerCase() !== "nosniff") {
     out.push({ kind: "missing-nosniff", severity: "minor", header: "X-Content-Type-Options", seen: h["x-content-type-options"] ? shorten(h["x-content-type-options"]) : "(absent)", problem: "no X-Content-Type-Options: nosniff" });

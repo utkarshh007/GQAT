@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SpiderNetra</title>
+  <title>GQAT</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
   <header class="top">
     <img src="icons/logo.svg" width="30" height="30" alt="">
-    <h1>SpiderNetra</h1>
+    <h1>GQAT</h1>
     <span id="state-pill" class="pill pill-idle" role="status" aria-live="polite">Idle</span>
   </header>
 
@@ -39,7 +39,7 @@
       </div>
       <p id="signup-error" class="error" role="alert" hidden></p>
       <div class="actions"><button type="submit" class="btn btn-primary">Create free account</button></div>
-      <p class="hint small">The same account signs in to the SpiderNetra portal. Free plan: 1 URL scan. Paid plans: weekly, monthly or yearly.</p>
+      <p class="hint small">The same account signs in to the GQAT portal. Free plan: 1 URL scan. Paid plans: weekly, monthly or yearly.</p>
     </form>
     <form id="forgot-form" class="auth-form" novalidate hidden>
       <h2>Reset your password</h2>
@@ -50,7 +50,7 @@
     </form>
     <details class="server">
       <summary>Server</summary>
-      <div class="field"><label for="auth-server">SpiderNetra server address</label><input id="auth-server" type="url" spellcheck="false" placeholder="https://portal.spidernetra.example"></div>
+      <div class="field"><label for="auth-server">GQAT server address</label><input id="auth-server" type="url" spellcheck="false" placeholder="https://gqat.example"></div>
     </details>
   </section>
 
@@ -81,18 +81,18 @@
       </div>
       <form id="run-form" novalidate>
         <div class="field">
-          <label for="scope">Scope <span class="hint">origins the spider may visit, one per line</span></label>
+          <label for="scope">Scope <span class="hint">origins GQAT may visit, one per line</span></label>
           <textarea id="scope" rows="2" spellcheck="false" required></textarea>
         </div>
         <div id="prod-warning" class="warning" role="alert" hidden>
           <strong>This looks like a production site.</strong> The scope has no "test", "staging", "dev", "qa", "uat" or
-          "localhost" in it. The spider presses buttons and fills forms; use a test environment where you can.
+          "localhost" in it. GQAT presses buttons and fills forms. Use a test environment where you can.
         </div>
 
         <fieldset class="field">
           <legend>Test modes</legend>
           <label class="check"><input type="checkbox" name="mode" value="explore" checked><span><b>Exploratory QA</b><small>Every page and safe control: crashes, errors, dead links, slow pages</small></span></label>
-          <label class="check"><input type="checkbox" name="mode" value="functional" checked><span><b>Functional</b><small>Forms with valid and invalid data; logs in with test accounts</small></span></label>
+          <label class="check"><input type="checkbox" name="mode" value="functional" checked><span><b>Functional</b><small>Forms with valid and invalid data. Logs in with test accounts</small></span></label>
           <label class="check"><input type="checkbox" name="mode" value="ui" checked><span><b>UI/UX</b><small>Desktop, tablet, phone: overflow, accessibility, contrast, focus</small></span></label>
           <label class="check"><input type="checkbox" name="mode" value="monkey"><span><b>Monkey</b><small>Seeded chaos: random input, keys, navigation, resizes</small></span></label>
           <label class="check"><input type="checkbox" name="mode" value="api"><span><b>Component + API</b><small>Replays recorded API calls with bad input</small></span></label>
@@ -106,13 +106,13 @@
             <input id="minutes" type="number" min="15" max="180" step="1" value="15" required>
           </div>
           <div class="field">
-            <label for="seed">Monkey seed <small>replays the same random test; leave as is</small></label>
+            <label for="seed">Monkey seed <small>replays the same random test. Leave as is</small></label>
             <input id="seed" type="number" min="0" max="2147483647">
           </div>
         </div>
 
         <div class="field">
-          <label for="prepared-for">Report prepared for <small>(optional: the client or team named on the report; the site if empty)</small></label>
+          <label for="prepared-for">Report prepared for <small>(optional: the client or team named on the report, the site if empty)</small></label>
           <input id="prepared-for" type="text" maxlength="120" placeholder="e.g. Mega Foods Ltd">
         </div>
 
@@ -130,12 +130,14 @@
         </div>
 
         <fieldset class="field">
-          <legend>Test accounts <span class="hint">optional; passwords stay in this browser</span></legend>
+          <legend>Test accounts <span class="hint">optional. Passwords stay in this browser</span></legend>
           <div id="accounts"></div>
           <button type="button" id="add-account" class="btn btn-ghost">+ Add test account</button>
         </fieldset>
 
-        <label class="check"><input type="checkbox" id="show-spider" checked><span><b>Show the spider on the page</b><small>Watch it walk to each button, spin its web and pop up what it finds. Hidden from evidence screenshots; it never changes the results.</small></span></label>
+        <label class="check"><input type="checkbox" id="show-spider" checked><span><b>Show the GQAT goat on the page</b><small>Watch it fly to each button, strike it with lightning and pop up what it finds. Hidden from evidence screenshots. It never changes the results.</small></span></label>
+
+        <label class="check"><input type="checkbox" id="review-map" checked><span><b>Pause after recon to review the map</b><small>GQAT first maps the whole application (read-only): every page it can find, including ones nothing links to, plus API endpoints and forms. Review the map in the Live tab, then start testing. Testing starts by itself after 5 minutes.</small></span></label>
 
         <label class="check"><input type="checkbox" id="authorized"><span><b>I own this site or have permission to test it</b><small>Required. One run is one URL scan, whatever it discovers inside the site.</small></span></label>
         <p id="run-error" class="error" role="alert" hidden></p>
@@ -166,7 +168,18 @@
         <span class="sev sev-minor"><b id="c-minor">0</b> minor</span>
         <span class="sev sev-info"><b id="c-info">0</b> info</span>
       </div>
-      <p id="scan-window-note" class="hint small" hidden>Firefox runs the scan in its own SpiderNetra window, and that is where the spider walks. If you can't see it, click the Firefox icon on the taskbar.</p>
+      <section id="map-card" class="map-card" hidden aria-labelledby="map-title">
+        <div class="map-head"><h2 id="map-title">Application map</h2><span id="map-state" class="map-state"></span></div>
+        <div id="map-counts" class="map-counts"></div>
+        <p id="map-tech" class="hint small" hidden></p>
+        <ul id="map-notes" class="map-notes small" hidden></ul>
+        <div id="map-lists"></div>
+        <div id="map-review" class="actions" hidden>
+          <button type="button" id="map-continue" class="btn btn-primary">Start testing</button>
+          <span class="hint small">Testing starts by itself after 5 minutes.</span>
+        </div>
+      </section>
+      <p id="scan-window-note" class="hint small" hidden>Firefox runs the scan in its own GQAT window, and that is where GQAT walks. If you can't see it, click the Firefox icon on the taskbar.</p>
       <div class="actions live-actions">
         <button type="button" id="stop-live" class="btn btn-stop" hidden>Stop run</button>
       </div>
@@ -212,26 +225,11 @@
           <button type="button" id="test-anthropic" class="btn btn-ghost">Test key</button>
           <button type="button" id="clear-anthropic" class="btn btn-ghost">Remove key</button>
         </div>
-        <hr class="sep">
-        <div class="field">
-          <label for="service-url">AI service URL <span class="hint">optional, for the AI brain</span></label>
-          <input id="service-url" type="url" spellcheck="false" placeholder="https://api.netras.example">
-        </div>
-        <div class="field">
-          <label for="licence">Licence key</label>
-          <div class="inline">
-            <input id="licence" type="password" autocomplete="off" spellcheck="false" placeholder="ns_live_…">
-            <button type="button" id="show-licence" class="btn btn-ghost" aria-pressed="false">Show</button>
-          </div>
-          <p class="hint small">A SpiderNetra licence key (ns_live_…) from your administrator, not an Anthropic key. Not needed when an Anthropic key is set above. Stored only in this browser (chrome.storage.local). Sent only to the service URL above.</p>
-        </div>
-        <label class="check"><input type="checkbox" id="offline"><span><b>Offline mode</b><small>Use the built-in rule brain and never contact Anthropic or the service. Used automatically when neither key is set.</small></span></label>
+        <label class="check"><input type="checkbox" id="offline"><span><b>Offline mode</b><small>Use the built-in rule brain and never contact Anthropic or the GQAT server's AI. Without an Anthropic key, scans use the GQAT server's AI for your signed-in account.</small></span></label>
         <div class="actions">
           <button type="submit" class="btn btn-primary">Save</button>
-          <button type="button" id="test-connection" class="btn btn-ghost">Test connection</button>
         </div>
         <p id="settings-msg" class="msg" role="status" aria-live="polite"></p>
-        <div id="me" class="me" hidden></div>
       </form>
     </section>
   </main>

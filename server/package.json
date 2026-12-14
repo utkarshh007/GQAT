@@ -2,7 +2,7 @@
   "name": "netras-spider-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Netras service: the brain behind the SpiderNetra Chrome extension (licences, metering, decide/judge/report).",
+  "description": "GQAT server: the brain behind the GQAT Chrome extension (accounts, metering, decide/judge/report).",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -12,8 +12,6 @@
     "dev": "node --env-file-if-exists=.env --watch src/index.ts",
     "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "issue-licence": "node scripts/issue-licence.ts",
-    "revoke-licence": "node scripts/revoke-licence.ts",
     "create-admin": "node scripts/create-admin.ts",
     "setup-local-testing": "node scripts/setup-local-testing.ts",
     "create-test-account": "node scripts/create-test-account.ts"

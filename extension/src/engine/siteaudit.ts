@@ -169,12 +169,12 @@ export function consentButtons(labels: string[]): { accept: string[]; reject: st
 export type UserAgent = { name: string; ua: string; platform: string; mobile: boolean; width: number; height: number };
 
 export const USER_AGENTS: UserAgent[] = [
-  { name: "Chrome (Windows)", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36", platform: "Win32", mobile: false, width: 1366, height: 768 },
-  { name: "Firefox (Windows)", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:143.0) Gecko/20100101 Firefox/143.0", platform: "Win32", mobile: false, width: 1366, height: 768 },
-  { name: "Safari (macOS)", ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15", platform: "MacIntel", mobile: false, width: 1440, height: 900 },
-  { name: "Edge (Windows)", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0", platform: "Win32", mobile: false, width: 1366, height: 768 },
-  { name: "Safari (iPhone)", ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1", platform: "iPhone", mobile: true, width: 390, height: 844 },
-  { name: "Chrome (Android)", ua: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36", platform: "Linux armv8l", mobile: true, width: 412, height: 915 },
+  { name: "Chrome (Windows)", ua: "Mozilla/5.0 (Windows NT 10.0, Win64, x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36", platform: "Win32", mobile: false, width: 1366, height: 768 },
+  { name: "Firefox (Windows)", ua: "Mozilla/5.0 (Windows NT 10.0, Win64, x64, rv:143.0) Gecko/20100101 Firefox/143.0", platform: "Win32", mobile: false, width: 1366, height: 768 },
+  { name: "Safari (macOS)", ua: "Mozilla/5.0 (Macintosh, Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15", platform: "MacIntel", mobile: false, width: 1440, height: 900 },
+  { name: "Edge (Windows)", ua: "Mozilla/5.0 (Windows NT 10.0, Win64, x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0", platform: "Win32", mobile: false, width: 1366, height: 768 },
+  { name: "Safari (iPhone)", ua: "Mozilla/5.0 (iPhone, CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1", platform: "iPhone", mobile: true, width: 390, height: 844 },
+  { name: "Chrome (Android)", ua: "Mozilla/5.0 (Linux, Android 10, K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36", platform: "Linux armv8l", mobile: true, width: 412, height: 915 },
 ];
 
 const UNSUPPORTED = /(browser (is |isn.t |is not )?(not |un)?supported|unsupported browser|(isn.t|is not|not) supported (in|on|by) (your|this) browser|please (use|upgrade|update|switch to|download) (a |an |the )?(different|modern|newer|supported|latest|recent|another)?\s*(version of )?(your )?(browser|chrome|google chrome|edge|firefox|safari)|upgrade your browser|your browser is (out of date|outdated|too old)|best viewed (in|with) (google )?chrome|requires (google )?chrome)/i;
@@ -249,7 +249,7 @@ export function layoutProblems(l: Layout): string[] {
   for (const [name, r] of [["header", h], ["footer", f]] as const) {
     if (!r) continue;
     if (r.right > l.width + 2) out.push(`the ${name} is wider than the window (ends at ${Math.round(r.right)} px in a ${l.width} px window)`);
-    if (r.overflow.length) out.push(`content sticks out of the ${name}: ${r.overflow.slice(0, 2).join("; ")}`);
+    if (r.overflow.length) out.push(`content sticks out of the ${name}: ${r.overflow.slice(0, 2).join(" · ")}`);
   }
   if (f && l.docHeight <= l.viewportHeight + 2 && f.bottom < l.viewportHeight - 24) {
     out.push(`on this short page the footer ends at ${Math.round(f.bottom)} px, leaving a ${Math.round(l.viewportHeight - f.bottom)} px gap below it instead of sitting at the bottom of the window`);

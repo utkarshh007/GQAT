@@ -2,10 +2,10 @@
 // through the extension (offline: built-in rule brain) with all seven modes (explore, functional, ui, api, audit,
 // security, monkey), and check it finds the planted defects (the original ten and the v1.1 audit/security ones),
 // reports none of the traps, and does nothing unsafe. Optionally also checks the extension against a locally started
-// Netras service with a test licence.
+// GQAT server with the signed-in test account.
 //
 //   npm run e2e                 (builds first)   env: E2E_MINUTES (default 7), E2E_MODES, DEMO_PORT, HEADED=1, E2E_SKIP_SERVICE=1
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -142,6 +142,27 @@ async function main(): Promise<void> {
   check(!second.ok, "a second run on the same tab is refused (one run per tab)");
   await panel.eval(`document.getElementById("tab-live").click()`);
 
+  // Recon maps the application first and the run pauses for the tester to review the map.
+  let review: RunStatus | null = null;
+  for (let t0 = Date.now(); Date.now() - t0 < 150_000; ) {
+    await sleep(2000);
+    const st = await status(panel, tabId);
+    if (st.recon === "review" || st.state === "done") {
+      review = st;
+      break;
+    }
+  }
+  check(review?.recon === "review" && !!review.map, "recon built the application map and the run paused for review");
+  if (review?.map) {
+    const c = review.map.counts;
+    console.log(`  map: ${c.live} live (${c.hidden} hidden), ${c.needsSignIn} behind sign-in, ${c.forbidden} forbidden, ${c.broken} broken, ${c.endpoints} endpoints, ${c.forms} forms; ${review.map.tech.join(", ")}`);
+    check(c.live >= 5, `the map lists the shop's live pages (${c.live})`);
+    await sleep(600);
+    console.log(`Screenshot: ${await shot(panel, "panel-map.png")}`);
+    const cont = await panel.eval<{ ok: boolean }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "continue", tabId })})`);
+    check(cont.ok, "Start testing after the review continues the run");
+  }
+
   let liveShot = false;
   const final = await waitDone(panel, tabId, MINUTES * 60_000 + 180_000, async (s, el) => {
     if (!liveShot && el >= MINUTES * 30 && s.findings.some((f) => f.screenshot)) {
@@ -250,17 +271,17 @@ async function main(): Promise<void> {
   const appUrl = await app.eval<string>("location.href");
   check(appUrl.startsWith(ORIGIN), `the tested tab is still in scope (${appUrl})`);
 
-  // Optional: the extension against a local Netras service with a test licence.
+  // The extension against the GQAT server's AI, as the signed-in account.
   await serviceCheck(panel, tabId);
 
-  // Settings screenshot (after the service check it shows plan and usage).
+  // Settings screenshot.
   await panel.eval(`document.getElementById("tab-settings").click()`);
   await sleep(500);
   console.log(`Screenshot: ${await shot(panel, "panel-settings.png")}`);
 }
 
 /**
- * Every scan is reserved with the SpiderNetra server, so the run needs a signed-in account: start a local server
+ * Every scan is reserved with the GQAT server, so the run needs a signed-in account: start a local server
  * (temporary database, development payments, localhost targets allowed), sign up, buy the Weekly plan through the
  * real checkout endpoints (enough scans for this file's runs) and store the session in the extension.
  */
@@ -281,47 +302,24 @@ async function signInTestAccount(panel: Page): Promise<void> {
   console.log(`Signed in as ${reg.account.user.email} on ${base} (Weekly plan).`);
 }
 
+/**
+ * The signed-in account's run uses the GQAT server's AI (the account session is the credential, there is no licence
+ * key). The test server runs without an Anthropic key, so its rule brain answers, through the same /v1 endpoints.
+ */
 async function serviceCheck(panel: Page, tabId: number): Promise<void> {
-  const server = join(REPO, "server");
-  if (process.env.E2E_SKIP_SERVICE || !existsSync(join(server, "node_modules")) || !existsSync(join(server, "src", "index.ts"))) {
-    console.log("\nService check skipped (E2E_SKIP_SERVICE set or ../server not installed).");
-    return;
-  }
-  console.log("\nService check: starting a local Netras service with a test licence…");
-  const db = join(mkdtempSync(join(tmpdir(), "netras-svc-")), "netras.db");
-  const port = String(PORT + 300);
-  const env = { DATABASE_PATH: db, PORT: port, HOST: "127.0.0.1", ANTHROPIC_API_KEY: "" };
-  const issued = spawnSync(process.execPath, ["scripts/issue-licence.ts", "E2E client", "trial"], { cwd: server, env: { ...process.env, ...env }, encoding: "utf8" });
-  const key = /key:\s+(\S+)/.exec(issued.stdout ?? "")?.[1];
-  if (!key) {
-    check(false, `issue a test licence (${(issued.stderr || issued.stdout || "").slice(0, 200)})`);
-    return;
-  }
-  await startNode(["src/index.ts"], server, /listening|127\.0\.0\.1:\d+|http:\/\//i, env);
-  const base = `http://127.0.0.1:${port}`;
-  const me = async () => (await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${key}` } })).json();
-  const before = await me();
-  await panel.eval(`chrome.storage.local.set({ settings: { serviceUrl: ${JSON.stringify(base)}, licenceKey: ${JSON.stringify(key)}, offline: false } })`);
-  // Security too: with an AI brain it first lets the brain lead the spider to pages that take input.
-  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore", "security"], minutes: 2, safety: "safe", accounts: [], seed: 1, authorized: true };
+  console.log("\nService check: a run with the signed-in account's server AI…");
+  await panel.eval(`chrome.storage.local.set({ settings: { offline: false } })`);
+  // Security too: with an AI brain it first lets the brain lead GQAT to pages that take input.
+  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore", "security"], minutes: 2, safety: "safe", accounts: [], seed: 1, authorized: true, reviewMap: false };
   const r = await panel.eval<{ ok: boolean; error?: string }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config: cfg, tabId })})`);
-  check(r.ok, "a run with the Netras service starts");
+  check(r.ok, "a run with the GQAT server's AI starts");
   const s = await waitDone(panel, tabId, 5 * 60_000);
-  const discovery = s.log.find((l) => /Security: the AI brain led the spider to \d+ more page/.test(l));
-  check(!!discovery, `security mode let the AI brain look for pages to test first${discovery ? ` (${discovery.replace(/^.*Security: /, "")})` : ""}`);
-  const after = await me();
-  const serviceErrors = s.log.filter((l) => /Netras service .* failed|rate limit/.test(l));
-  console.log(`  usage before ${JSON.stringify(before.usage)}, after ${JSON.stringify(after.usage)}`);
-  check(serviceErrors.length === 0, `decide/judge/report calls were accepted by the service${serviceErrors.length ? ": " + serviceErrors[0] : ""}`);
-  check(after.usage.runsThisMonth === before.usage.runsThisMonth + 1, "the service counted the run (/v1/me runsThisMonth +1)");
-  check(after.usage.actionsThisMonth > before.usage.actionsThisMonth, `the service metered decide/judge calls (actions ${before.usage.actionsThisMonth} → ${after.usage.actionsThisMonth})`);
+  const discovery = s.log.find((l) => /Security: the AI brain led GQAT to \d+ more page|Security: working from the application map/.test(l));
+  check(!!discovery, `security mode found its pages first, from the application map or the AI brain${discovery ? ` (${discovery.replace(/^.*Security: /, "")})` : ""}`);
+  const serviceErrors = s.log.filter((l) => /GQAT server .* failed|rate limit/.test(l));
+  check(serviceErrors.length === 0, `decide/judge/report calls were accepted by the server${serviceErrors.length ? ": " + serviceErrors[0] : ""}`);
   const rec = await latestRecord(panel);
-  check(rec.brain === "netras" && rec.summary.length > 20, "the report summary came from the service brain");
-  // Show the connection in Settings.
-  await panel.eval(`(async () => { document.getElementById("tab-settings").click(); await new Promise((r) => setTimeout(r, 300)); location.reload(); })()`).catch(() => {});
-  await sleep(1500);
-  await panel.eval(`(() => { document.getElementById("tab-settings").click(); document.getElementById("test-connection").click(); })()`);
-  await sleep(2500);
+  check(rec.brain === "netras" && rec.summary.length > 20, "the report summary came from the server's AI");
 }
 
 main()

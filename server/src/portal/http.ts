@@ -213,9 +213,9 @@ export function portalRoutes(deps: PortalHttpDeps) {
       deps.mailer.send({
         to: user.email,
         kind: "password_reset",
-        subject: "Reset your SpiderNetra password",
-        text: `Hi ${user.name},\n\nAn administrator started a password reset for your SpiderNetra account.\n\nSet a new password here (the link works once, within 24 hours):\n${url}\n\nIf you did not expect this, reply to this email.\n\nThe SpiderNetra team`,
-        html: mailLayout("Reset your password", `<p>Hi ${escapeHtml(user.name)}, an administrator started a password reset for your SpiderNetra account.</p><p><a href="${escapeHtml(url)}" style="display:inline-block;background:#e10600;color:#ffffff;text-decoration:none;font-weight:600;padding:9px 16px;border-radius:6px">Set a new password</a></p><p class="small" style="color:#617086;font-size:13px">The link works once, within 24 hours. If you did not expect this, reply to this email.</p>`),
+        subject: "Reset your GQAT password",
+        text: `Hi ${user.name},\n\nAn administrator started a password reset for your GQAT account.\n\nSet a new password here (the link works once, within 24 hours):\n${url}\n\nIf you did not expect this, reply to this email.\n\nThe GQAT team`,
+        html: mailLayout("Reset your password", `<p>Hi ${escapeHtml(user.name)}, an administrator started a password reset for your GQAT account.</p><p><a href="${escapeHtml(url)}" style="display:inline-block;background:#0b7d4e;color:#ffffff;text-decoration:none;font-weight:600;padding:9px 16px;border-radius:6px">Set a new password</a></p><p class="small" style="color:#617086;font-size:13px">The link works once, within 24 hours. If you did not expect this, reply to this email.</p>`),
       });
     }
     return { ...r, url, emailed: !!(deps.mailer?.enabled && user), note: deps.mailer?.enabled ? "The link was emailed to the user. It works once, for 24 hours." : "Outgoing email is off (Settings -> Email): send this link to the user yourself. It works once, for 24 hours." };
@@ -357,20 +357,20 @@ export function portalRoutes(deps: PortalHttpDeps) {
   const tooMany = (msg: string) => new PortalError(429, "rate_limited", msg);
   add("GET", "/api/v1/plans", "none", () => p.publicPlans());
   add("POST", "/api/v1/auth/password-reset/request", "none", (c) => {
-    if (limited(`pwreq|${addr(c.req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many requests; try again later");
+    if (limited(`pwreq|${addr(c.req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many requests. Try again later");
     p.requestPasswordReset(parse(S.email, c.body).email);
     return { ok: true, message: "If this email has an account, our team has been notified. Email reset is not set up yet: contact support to get a reset link." };
   });
   add("GET", "/api/v1/account", "user", (c) => p.account(me(c), c.url.searchParams.get("orgId") ?? undefined));
   add("POST", "/api/v1/account/scans", "user", (c) => {
-    if (limited(`scan|${me(c).id}`, MAX_REQUESTS, 60_000)) throw tooMany("too many scan requests; slow down");
+    if (limited(`scan|${me(c).id}`, MAX_REQUESTS, 60_000)) throw tooMany("too many scan requests. Slow down");
     return p.startUserScan(me(c), parse(S.scan, c.body));
   });
   add("POST", "/api/v1/account/scans/:id/events", "user", (c) => p.recordEvent(p.userScanInstallation(me(c), c.params[0]!), c.params[0]!, parse(S.event, c.body)));
   add("POST", "/api/v1/account/scans/:id/finish", "user", (c) => p.finishAssessment(p.userScanInstallation(me(c), c.params[0]!), c.params[0]!, parse(S.finish, c.body)));
   add("GET", "/api/v1/account/payments", "user", (c) => p.listPayments({ userId: me(c).id, limit: 50 }));
   add("POST", "/api/v1/account/checkout", "user", async (c) => {
-    if (limited(`checkout|${me(c).id}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many checkout attempts; try again later");
+    if (limited(`checkout|${me(c).id}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many checkout attempts. Try again later");
     const corr = p.correlationId;
     const r = await p.createCheckout(me(c), parse(S.checkout, c.body));
     p.correlationId = corr;
@@ -456,7 +456,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         const body = await deps.readJson(req);
         p.correlationId = correlationId;
         if (path === "/api/v1/auth/password-reset/complete") {
-          if (limited(`reset|${addr(req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many attempts; try again later");
+          if (limited(`reset|${addr(req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many attempts. Try again later");
           const b = parse(S.reset, body);
           p.completePasswordReset(b.token, b.password);
           return json(res, 200, { ok: true });
@@ -464,7 +464,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         if (path === "/api/v1/auth/register") {
           const b = parse(S.register, body);
           if (b.client === "portal") csrf(req, expectedOrigin(req));
-          if (limited(`register|${addr(req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many sign-ups from this address; try again later");
+          if (limited(`register|${addr(req)}`, MAX_REQUESTS, 3_600_000)) throw tooMany("too many sign-ups from this address. Try again later");
           const user = p.register({ name: b.name, email: b.email, password: b.password, company: b.company, source: b.client });
           const session = p.login(user.email, b.password, b.client === "extension" ? "extension" : "portal");
           const acct = p.account(user);
@@ -475,7 +475,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         }
         const b = parse(S.login, body);
         const key = `${b.email.trim().toLowerCase()}|${addr(req)}`;
-        if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", `too many sign-in attempts (${MAX_SIGNIN_ATTEMPTS} allowed); wait 15 minutes`);
+        if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", `too many sign-in attempts (${MAX_SIGNIN_ATTEMPTS} allowed). Wait 15 minutes`);
         let session: { token: string; user: User };
         try {
           session = p.login(b.email, b.password, "extension");
@@ -506,7 +506,7 @@ export function portalRoutes(deps: PortalHttpDeps) {
         } else {
           const b = parse(S.login, body);
           const key = `${b.email.trim().toLowerCase()}|${req.socket.remoteAddress ?? ""}`;
-          if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", `too many sign-in attempts (${MAX_SIGNIN_ATTEMPTS} allowed); wait 15 minutes`);
+          if (tooManyAttempts(key, Date.now())) throw new PortalError(429, "too_many_attempts", `too many sign-in attempts (${MAX_SIGNIN_ATTEMPTS} allowed). Wait 15 minutes`);
           try {
             session = p.login(b.email, b.password);
           } catch (e) {

@@ -67,14 +67,14 @@ const weakCipher: SecTest = {
         severity: "major",
         kind: "weak-cipher",
         title: `Weak transport protocol on ${new URL(doc.url).host}`,
-        detail: `${reason}. A browser can read the protocol but not the full cipher suite, so this focuses on protocol strength; full cipher enumeration needs a TLS scanner (e.g. testssl.sh). This complements, and does not duplicate, the v1.1 weak-TLS check.`,
+        detail: `${reason}. A browser can read the protocol but not the full cipher suite, so this focuses on protocol strength. Full cipher enumeration needs a TLS scanner (e.g. testssl.sh). This complements, and does not duplicate, the v1.1 weak-TLS check.`,
         url: doc.url,
         steps: [`Open ${doc.url}`, "Inspect the connection security (DevTools → Security) and confirm the TLS version", "Run a TLS scanner such as testssl.sh to enumerate the cipher suites"],
       });
       found = true;
       break;
     }
-    if (!found) ctx.note("Weak-cipher check is protocol-based and passive (a browser exposes the TLS version, not the cipher list); no weak protocol was observed.");
+    if (!found) ctx.note("Weak-cipher check is protocol-based and passive (a browser exposes the TLS version, not the cipher list). No weak protocol was observed.");
   },
 };
 
@@ -173,7 +173,7 @@ const paddingOracle: SecTest = {
         url: tamperedUrl,
         steps: [`Open ${t.url} (valid value, accepted)`, `Open ${tamperedUrl} (one byte changed)`, "Observe the two responses differ in a way that reveals whether the padding was valid"],
       });
-      ctx.note("Padding oracle is a detection-only heuristic (a CBC-looking blob plus a distinguishable error on a one-byte change); it never runs a real decryption oracle.");
+      ctx.note("Padding oracle is a detection-only heuristic (a CBC-looking blob plus a distinguishable error on a one-byte change). It never runs a real decryption oracle.");
       return;
     }
   },

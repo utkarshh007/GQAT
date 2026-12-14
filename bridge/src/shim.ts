@@ -1,4 +1,4 @@
-// The Chrome DevTools Protocol commands and events the SpiderNetra engine uses, carried out in Firefox over WebDriver
+// The Chrome DevTools Protocol commands and events the GQAT engine uses, carried out in Firefox over WebDriver
 // BiDi. The engine stays the same in every browser: it sends CDP, this translates. What Firefox cannot do (TLS
 // certificate details, touch emulation, response bodies on older versions) answers with an error or an empty value,
 // which the engine already treats as "not available".

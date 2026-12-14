@@ -60,7 +60,7 @@ export const MAIL_BLANK: MailSettings = {
   user: "",
   pass: "",
   authMethod: "auto",
-  fromName: "SpiderNetra",
+  fromName: "GQAT",
   fromEmail: "",
   replyTo: "",
   rejectUnauthorized: true,

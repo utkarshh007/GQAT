@@ -16,7 +16,7 @@ const PATTERNS: { re: RegExp; replace: string | ((m: string, ...g: string[]) => 
   { re: /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, replace: "$1 [redacted-token]" },
   // JWTs
   { re: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, replace: "[redacted-token]" },
-  // Well-known key prefixes (Anthropic, OpenAI-style, GitHub, Slack, AWS, Stripe, Netras licence keys)
+  // Well-known key prefixes (Anthropic, OpenAI-style, GitHub, Slack, AWS, Stripe, GQAT licence keys)
   {
     re: /\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|ns_live_[A-Za-z0-9]{8,})\b/g,
     replace: "[redacted-token]",

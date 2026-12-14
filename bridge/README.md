@@ -1,12 +1,12 @@
-# SpiderNetra Bridge (Firefox)
+# GQAT Bridge (Firefox)
 
-Firefox does not let extensions use a DevTools debugger, which SpiderNetra needs to click, type, watch the network and
-take screenshots. The **SpiderNetra Bridge** is a small companion program that does it instead:
+Firefox does not let extensions use a DevTools debugger, which GQAT needs to click, type, watch the network and
+take screenshots. The **GQAT Bridge** is a small companion program that does it instead:
 
-1. The SpiderNetra Firefox extension starts the Bridge through Firefox native messaging when a scan starts.
+1. The GQAT Firefox extension starts the Bridge through Firefox native messaging when a scan starts.
 2. The Bridge opens a **dedicated Firefox window** with its own temporary profile (your normal profile, cookies and
    history are never touched) and drives it over WebDriver BiDi, Firefox's automation interface.
-3. The SpiderNetra engine runs in the extension exactly as in Chrome; the Bridge answers its DevTools commands in
+3. The GQAT engine runs in the extension exactly as in Chrome; the Bridge answers its DevTools commands in
    Firefox (`src/shim.ts`). Closing the scan window stops the scan. The window closes when the scan ends.
 
 ## Requirements
@@ -28,7 +28,7 @@ macOS / Linux:
 sh install.sh
 ```
 
-The installer copies the Bridge to `%LOCALAPPDATA%\SpiderNetra\bridge` (Windows) or `~/.spidernetra/bridge`, and
+The installer copies the Bridge to `%LOCALAPPDATA%\GQAT\bridge` (Windows) or `~/.spidernetra/bridge`, and
 registers it with Firefox for the add-on `spidernetra@netras.io` only. Restart Firefox afterwards. Uninstall with
 `install.ps1 -Uninstall` or `install.sh --uninstall`.
 

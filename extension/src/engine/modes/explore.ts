@@ -39,7 +39,7 @@ export async function runExplore(s: Session, deadline: number): Promise<void> {
     if (s.pages.has(next.key) && next.key !== first) continue;
     await explorePage(s, next.key, next.url, next.from, deadline);
   }
-  // Goal-directed phase: let the brain (Netras service or local rules) pick actions while time remains. It moves on
+  // Goal-directed phase: let the brain (GQAT server or local rules) pick actions while time remains. It moves on
   // step by step: a control is pressed once per page for the whole run (whatever the brain's short history says), and
   // the phase ends when several actions in a row reach nothing new, so the next mode gets the time.
   const pressed = new Map<string, Set<string>>();
@@ -88,7 +88,7 @@ export async function runExplore(s: Session, deadline: number): Promise<void> {
     else stale++;
     seen.add(now);
   }
-  if (stale >= GOAL_STALE_LIMIT) s.say(`Explore: ${GOAL_STALE_LIMIT} actions in a row reached nothing new; moving on.`);
+  if (stale >= GOAL_STALE_LIMIT) s.say(`Explore: ${GOAL_STALE_LIMIT} actions in a row reached nothing new. Moving on.`);
 }
 
 /** Actions in a row that reach nothing new before the goal-directed phase ends. */
@@ -194,7 +194,7 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
   const moved = w.navigated || canonicalUrl(s.currentUrl) !== canonicalUrl(urlBefore);
   const after = moved ? before : await s.mutations().catch(() => before);
   let quiet = !moved && after === before && w.requests === 0 && w.exceptions.length === 0 && w.dialogs.length === 0 && w.popups.length === 0 && w.blocked.length === 0;
-  // Printing, copying and downloading happen outside the page (a print dialog the spider's tab does not show, the
+  // Printing, copying and downloading happen outside the page (a print dialog GQAT's tab does not show, the
   // clipboard, a file): they leave no trace in the DOM, so count them from the hooks.
   if (quiet && (await s.evaluate<number>("window.__netrasNative || 0").catch(() => 0)) > 0) quiet = false;
   if (quiet && (await liveSelected(s, c.id))) {

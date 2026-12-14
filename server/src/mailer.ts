@@ -176,7 +176,7 @@ async function open(cfg: MailConfig): Promise<Session> {
     return expect(code);
   };
   const hello = async () => {
-    const r = await cmd("EHLO spidernetra", 250);
+    const r = await cmd("EHLO gqat", 250);
     state.capabilities = r.text
       .split("\n")
       .slice(1)
@@ -319,7 +319,7 @@ function message(cfg: MailConfig, mail: Mail): string {
     ...(replyTo ? [`Reply-To: <${address(replyTo)}>`] : []),
     `Subject: ${header(mail.subject)}`,
     `Date: ${new Date().toUTCString()}`,
-    `Message-ID: <${randomUUID()}@spidernetra>`,
+    `Message-ID: <${randomUUID()}@gqat>`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",

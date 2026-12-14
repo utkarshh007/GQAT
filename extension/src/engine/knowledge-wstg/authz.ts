@@ -27,7 +27,7 @@ export const authzKnowledge: Record<string, Knowledge> = {
   ),
   "directory-traversal": k(
     "authz",
-    "A download/view parameter names a file the server opens, and it accepts `../` steps to climb out of the intended folder. We asked for a well-known system file and the server returned its recognisable contents (matched phrase only; we did not keep the file).",
+    "A download/view parameter names a file the server opens, and it accepts `../` steps to climb out of the intended folder. We asked for a well-known system file and the server returned its recognisable contents (matched phrase only, we did not keep the file).",
     "Attackers can read files outside the intended folder — configuration, source code, credentials — and on some setups reach files they should never be able to download.",
     "Do not build file paths from user input. Map a fixed set of allowed names to known files, or strip directory parts and confirm the resolved path stays inside the intended folder (`path.resolve(base, name).startsWith(base)`). Enforce access control on the file too.",
     [WSTG("05-Authorization_Testing/01-Testing_Directory_Traversal_File_Include"), CHEAT("File_Upload_Cheat_Sheet"), CWE(22)],
@@ -36,7 +36,7 @@ export const authzKnowledge: Record<string, Knowledge> = {
     "authz",
     "The OAuth/OIDC sign-in link is configured weakly in ways visible in the browser — for example no `state` value (so the callback is not protected against forgery), a wildcard `redirect_uri`, the implicit flow that puts the token in the URL, or an over-broad scope.",
     "These let an attacker forge the sign-in callback, redirect tokens to a site they control, or steal a token from the URL, taking over the linked account.",
-    "Always send and verify a random `state` (and PKCE for public clients); allow only exact, pre-registered `redirect_uri` values (no wildcards); use the authorization-code flow, not implicit; and request the narrowest scopes needed. Validate `state` and the token audience on return.",
+    "Always send and verify a random `state` (and PKCE for public clients). Allow only exact, pre-registered `redirect_uri` values (no wildcards). Use the authorization-code flow, not implicit. And request the narrowest scopes needed. Validate `state` and the token audience on return.",
     [WSTG("05-Authorization_Testing/05-Testing_for_OAuth_Weaknesses"), CHEAT("OAuth2_Cheat_Sheet"), CWE(346)],
   ),
 };

@@ -61,7 +61,7 @@ function fakeFetch(handler: (url: string) => Reply) {
   return calls;
 }
 
-test("remote brain sends exactly the documented shapes with the licence key", async () => {
+test("remote brain sends exactly the documented shapes with the account session token", async () => {
   const calls = fakeFetch((url) =>
     url.endsWith("/v1/decide") ? { status: 200, body: { action: { kind: "click", target: "n2" }, reason: "r" } } : url.endsWith("/v1/judge") ? { status: 200, body: { issues: [] } } : { status: 200, body: { summary: "All good." } },
   );

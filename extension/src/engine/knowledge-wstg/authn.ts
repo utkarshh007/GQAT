@@ -41,7 +41,7 @@ export const authnKnowledge: Record<string, Knowledge> = {
   ),
   "remember-password-insecure": k(
     "authn",
-    "The \"remember me\" option leaves a long-lived login cookie that is weak — readable by page scripts (no HttpOnly), or just reversible account data rather than a random token. We judged the cookie's shape only; we never read its value.",
+    "The \"remember me\" option leaves a long-lived login cookie that is weak — readable by page scripts (no HttpOnly), or just reversible account data rather than a random token. We judged the cookie's shape only. We never read its value.",
     "A long-lived, script-readable or guessable login cookie can be stolen (by XSS or on a shared computer) and reused to stay signed in for a long time.",
     "Make the persistent token a long random value, mark the cookie `HttpOnly`, `Secure` and `SameSite`, and store a server-side record you can revoke. Keep its lifetime modest, rotate it on use, and never encode the username/role into the token.",
     [WSTG("04-Authentication_Testing/05-Testing_for_Vulnerable_Remember_Password"), CHEAT("Session_Management_Cheat_Sheet"), CWE(539)],
@@ -71,14 +71,14 @@ export const authnKnowledge: Record<string, Knowledge> = {
     "authn",
     "The password-reset flow is weak in ways we could see without abusing it: it confirms whether an account exists, uses a short/predictable reset token in the link, and/or does not require the current password. The token was judged by shape only, never recorded.",
     "A guessable or long-lived reset token, or a flow that reveals accounts, lets an attacker take over an account by resetting its password.",
-    "Use a long random single-use token that expires quickly and is invalidated after use; give a generic response that does not reveal whether the account exists; build the reset link from a fixed, configured host (never the request's `Host` header); and notify the user by email on every reset.",
+    "Use a long random single-use token that expires quickly and is invalidated after use. Give a generic response that does not reveal whether the account exists. Build the reset link from a fixed, configured host (never the request's `Host` header). And notify the user by email on every reset.",
     [WSTG("04-Authentication_Testing/09-Testing_for_Weak_Password_Change_or_Reset_Functionalities"), CHEAT("Forgot_Password_Cheat_Sheet"), CWE(640)],
   ),
   "alt-channel-weak-auth": k(
     "authn",
     "A second way in (a mobile endpoint, an API login, or a legacy path) is protected more weakly than the main login — for example it accepts credentials over a plain GET, with no CSRF token and no lockout.",
     "Attackers go through the weakest door. A softer alternative channel undoes the protections on the main login, so accounts can be attacked there instead.",
-    "Give every authentication channel the same controls: the same lockout/rate limiting, CSRF protection, HTTPS, and multi-factor rules. Inventory all login entry points (web, mobile, API, legacy) and test them to the same standard; retire old or unused ones.",
+    "Give every authentication channel the same controls: the same lockout/rate limiting, CSRF protection, HTTPS, and multi-factor rules. Inventory all login entry points (web, mobile, API, legacy) and test them to the same standard. Retire old or unused ones.",
     [WSTG("04-Authentication_Testing/10-Testing_for_Weaker_Authentication_in_Alternative_Channel"), CHEAT("Authentication_Cheat_Sheet"), CWE(287)],
   ),
 };

@@ -1,5 +1,5 @@
 // The panel's account screens: sign in, sign up, forgot password, the plan/scans card, the upgrade view (plans and
-// checkout) and sign-out. Everything shown comes from the SpiderNetra server; the extension decides nothing about
+// checkout) and sign-out. Everything shown comes from the GQAT server; the extension decides nothing about
 // quotas. All text is set with textContent (never HTML).
 import { accountApi, BLOCK_REASONS, getAccount, serverOrigin, setAccount, type AccountInfo, type PlanOffer, type StoredAccount } from "../shared/account.ts";
 import { DEFAULT_SETTINGS, type ActiveRun, type Settings } from "../shared/types.ts";
@@ -51,7 +51,7 @@ function authMode(mode: "login" | "signup" | "forgot"): void {
 
 function chosenServer(): string | null {
   const s = serverOrigin(input("auth-server").value);
-  if (!s) showError(document.querySelector("#signup-form:not([hidden])") ? "signup-error" : "login-error", "Enter a valid server address (https://…; http only for this computer).");
+  if (!s) showError(document.querySelector("#signup-form:not([hidden])") ? "signup-error" : "login-error", "Enter a valid server address (https://…, http only for this computer).");
   return s;
 }
 
@@ -230,7 +230,7 @@ export async function showUpgrade(reason?: string): Promise<void> {
     item.append(head, el("small", "", `${p.scanQuota.toLocaleString()} URL scans · ${p.validityDays} days`), btn);
     list.append(item);
   }
-  $("upgrade-note").textContent = !plans.length ? "Plans could not be loaded." : canBuy ? "Checkout opens in a new tab. After paying, come back and press Refresh." : info?.workspace && !info.workspace.personal ? "Only the workspace owner or an admin can buy a plan." : "Online payment is not available on this server yet. Contact SpiderNetra support.";
+  $("upgrade-note").textContent = !plans.length ? "Plans could not be loaded." : canBuy ? "Checkout opens in a new tab. After paying, come back and press Refresh." : info?.workspace && !info.workspace.personal ? "Only the workspace owner or an admin can buy a plan." : "Online payment is not available on this server yet. Contact GQAT support.";
 }
 
 async function buy(p: PlanOffer, btn: HTMLButtonElement): Promise<void> {

@@ -119,11 +119,11 @@ const domXss: SecTest = {
         severity: confirmed ? "critical" : "major",
         kind: "dom-xss",
         title: `DOM-based XSS: ${path} flows ${flow.source} into ${flow.sink}`,
-        detail: `Page script reads an attacker-controllable source (${flow.source}) and writes it into a dangerous sink (${flow.sink}) in the browser, with no server round-trip. ${confirmed ? "A benign HTML marker placed in the URL fragment was reflected into the DOM, confirming the flow" : "The source->sink flow was found by reading the page's script text (static heuristic); confirm the data is not sanitised in between"}. No script was executed to prove this.`,
+        detail: `Page script reads an attacker-controllable source (${flow.source}) and writes it into a dangerous sink (${flow.sink}) in the browser, with no server round-trip. ${confirmed ? "A benign HTML marker placed in the URL fragment was reflected into the DOM, confirming the flow" : "The source->sink flow was found by reading the page's script text (static heuristic). Confirm the data is not sanitised in between"}. No script was executed to prove this.`,
         url: markerUrl,
         steps: [`Open ${c.url}`, `Review the inline script: ${flow.source} is written to ${flow.sink}`, confirmed ? `Open ${markerUrl} and observe the marker appears in the DOM` : "Trace whether the value is sanitised before reaching the sink"],
       });
-      ctx.note(`DOM-XSS is detected by a source->sink flow in the page's script (${flow.source} → ${flow.sink})${confirmed ? ", confirmed with a benign DOM marker" : " (static heuristic)"}; no script is ever run.`);
+      ctx.note(`DOM-XSS is detected by a source->sink flow in the page's script (${flow.source} → ${flow.sink})${confirmed ? ", confirmed with a benign DOM marker" : " (static heuristic)"}. No script is ever run.`);
       return;
     }
   },
@@ -149,7 +149,7 @@ const iframeInjection: SecTest = {
         severity: "major",
         kind: "iframe-injection",
         title: `Iframe injection: "${c.param}" on ${path} controls a frame's source`,
-        detail: `A value in "${c.param}" ended up as the src of an <iframe> in the page (confirmed: an in-scope marker URL became a frame source). An attacker can frame arbitrary content inside the trusted page for phishing or clickjacking. Only an in-scope marker was used; the scope guard blocks any off-site frame.`,
+        detail: `A value in "${c.param}" ended up as the src of an <iframe> in the page (confirmed: an in-scope marker URL became a frame source). An attacker can frame arbitrary content inside the trusted page for phishing or clickjacking. Only an in-scope marker was used. The scope guard blocks any off-site frame.`,
         url: navUrl,
         steps: [`Open ${navUrl}`, "Inspect the page (DevTools → Elements) and find the <iframe> whose src is taken from the parameter", "Confirm an attacker-supplied URL would be framed"],
       });
@@ -185,7 +185,7 @@ const clientUrlRedirect: SecTest = {
         url: c.url,
         steps: [`Open ${c.url}`, `Review the script: ${flow.source} is passed to ${flow.sink}`, "Confirm an attacker-controlled URL would send the user off-site"],
       });
-      ctx.note(`Client-side redirect is detected from a source->sink flow (${flow.source} → ${flow.sink})${observed ? ", confirmed with an in-scope marker" : " (static heuristic)"}; the scope guard prevents any off-site navigation.`);
+      ctx.note(`Client-side redirect is detected from a source->sink flow (${flow.source} → ${flow.sink})${observed ? ", confirmed with an in-scope marker" : " (static heuristic)"}. The scope guard prevents any off-site navigation.`);
       return;
     }
   },
@@ -288,14 +288,14 @@ const websocketInsecure: SecTest = {
         severity: "minor",
         kind: "websocket-insecure",
         title: `Insecure WebSocket on ${path}: an unencrypted ws:// connection`,
-        detail: `The page opens a WebSocket over the unencrypted ws:// scheme (${urls.map((u) => new URL(u).host).join(", ")}). Traffic on that connection can be read or modified on the network, and on an HTTPS page the browser treats it as insecure mixed content. This is observed by reading the page's WebSocket call in script text; the origin-check behaviour of the server endpoint cannot be verified from the browser.`,
+        detail: `The page opens a WebSocket over the unencrypted ws:// scheme (${urls.map((u) => new URL(u).host).join(", ")}). Traffic on that connection can be read or modified on the network, and on an HTTPS page the browser treats it as insecure mixed content. This is observed by reading the page's WebSocket call in script text. The origin-check behaviour of the server endpoint cannot be verified from the browser.`,
         url: c.url,
         steps: [`Open ${c.url}`, "Inspect the WebSocket in DevTools → Network → WS", "Confirm the connection uses ws:// (not wss://) and move it to wss:// with an Origin check"],
       });
       found = true;
       break;
     }
-    if (!found) ctx.note("WebSocket check is passive/observational (a ws:// scheme read from the page's script); no insecure WebSocket was observed, and server-side Origin checks cannot be verified from a browser.");
+    if (!found) ctx.note("WebSocket check is passive/observational (a ws:// scheme read from the page's script). No insecure WebSocket was observed, and server-side Origin checks cannot be verified from a browser.");
   },
 };
 
@@ -318,7 +318,7 @@ const postMessageInsecure: SecTest = {
         severity: "major",
         kind: "postmessage-insecure",
         title: `Insecure postMessage on ${path}: ${problems.join(" and ")}`,
-        detail: `The page uses cross-document messaging unsafely: ${problems.join("; ")}. ${m.noOriginCheck ? "A handler that does not verify event.origin will act on messages from any site, which can lead to DOM-XSS or data theft. " : ""}${m.wildcardSend ? "Sending with '*' leaks the message to whatever origin happens to be framed. " : ""}Detected by reading the page's script text.`,
+        detail: `The page uses cross-document messaging unsafely: ${problems.join(" · ")}. ${m.noOriginCheck ? "A handler that does not verify event.origin will act on messages from any site, which can lead to DOM-XSS or data theft. " : ""}${m.wildcardSend ? "Sending with '*' leaks the message to whatever origin happens to be framed. " : ""}Detected by reading the page's script text.`,
         url: c.url,
         steps: [`Open ${c.url}`, "Review the message handler / postMessage call in the page script", "Confirm event.origin is not checked, or the target origin is '*'"],
       });

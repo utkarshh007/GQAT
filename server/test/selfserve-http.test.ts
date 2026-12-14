@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { RuleBrain } from "../src/brain.ts";
 import { loadConfig } from "../src/config.ts";
-import { LicenceStore } from "../src/licences.ts";
+import { Store } from "../src/store.ts";
 import { DevProvider } from "../src/portal/payments.ts";
 import { Portal } from "../src/portal/portal.ts";
 import { createApp } from "../src/server.ts";
@@ -15,7 +15,7 @@ let close: () => Promise<void>;
 
 before(async () => {
   const config = { ...loadConfig({}), databasePath: ":memory:" };
-  const store = new LicenceStore(":memory:");
+  const store = new Store(":memory:");
   const portal = new Portal(store.db, { payments: new DevProvider() });
   const server = createApp({ config, store, brain: new RuleBrain(), log: () => {}, portal });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

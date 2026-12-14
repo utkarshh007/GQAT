@@ -15,7 +15,7 @@ export const errorKnowledge: Record<string, Knowledge> = {
     "error-handling",
     "A response leaked technical detail such as a stack trace, server file path or software version in its body, beyond what a normal user needs. The message explained too much about how the site is built.",
     "Each leaked detail (a file path, a library version, a line of code) helps an attacker understand the system and target known weaknesses in the exact versions you run.",
-    "Catch errors and return a short, generic message with a reference id; write the full detail to server logs only. Remove version banners and stack traces from responses, and test error paths (bad input, missing fields) to confirm nothing internal is shown.",
+    "Catch errors and return a short, generic message with a reference id. Write the full detail to server logs only. Remove version banners and stack traces from responses, and test error paths (bad input, missing fields) to confirm nothing internal is shown.",
     [WSTG("08-Testing_for_Error_Handling/02-Testing_for_Stack_Traces"), CHEAT("Error_Handling_Cheat_Sheet"), CWE(209)],
   ),
 };

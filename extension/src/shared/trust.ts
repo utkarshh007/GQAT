@@ -1,7 +1,7 @@
 // Who may send the background worker commands. Pure, unit tested.
 
 /**
- * Only SpiderNetra's own pages (the side panel) may control runs: not web pages, not other extensions. `baseUrl` is the
+ * Only GQAT's own pages (the side panel) may control runs: not web pages, not other extensions. `baseUrl` is the
  * extension's own address (chrome.runtime.getURL("")): chrome-extension://<id>/ in Chromium browsers,
  * moz-extension://<per-install UUID>/ in Firefox, where the id is the add-on id and not part of the address.
  */

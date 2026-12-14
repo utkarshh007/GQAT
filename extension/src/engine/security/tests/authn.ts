@@ -106,7 +106,7 @@ const defaultCredentials: SecTest = {
         url: f.login,
         steps: [`Open ${path}`, `Sign in with the default pair ${hit.user} / ${hit.pass}`, "Observe you are signed in, proving a shipped/default account was never changed"],
       });
-      ctx.note(`Default-credentials tried at most ${DEFAULT_CREDENTIALS.length} well-known pairs (admin/admin, test/test, demo/demo) and stopped on the first hit; it never brute-forces or guesses real passwords.`);
+      ctx.note(`Default-credentials tried at most ${DEFAULT_CREDENTIALS.length} well-known pairs (admin/admin, test/test, demo/demo) and stopped on the first hit. It never brute-forces or guesses real passwords.`);
       return;
     }
   },
@@ -155,7 +155,7 @@ async function siteLoginDefaults(ctx: SecCtx, until: number): Promise<void> {
       ctx.s.partialCheck("vapt", `Default-credentials ran out of time after ${tried} of ${DEFAULT_CREDENTIALS.length} well-known pairs at ${where}.`);
       return;
     }
-    ctx.note(`Default-credentials tried the login at ${where} with ${DEFAULT_CREDENTIALS.length} well-known pairs (admin/admin, test/test, demo/demo); none signed in. It never brute-forces or guesses real passwords.`);
+    ctx.note(`Default-credentials tried the login at ${where} with ${DEFAULT_CREDENTIALS.length} well-known pairs (admin/admin, test/test, demo/demo). None signed in. It never brute-forces or guesses real passwords.`);
     return;
   }
   const path = new URL(seen ?? loginPage).pathname;
@@ -225,7 +225,7 @@ const sqliLoginBypass: SecTest = {
     if (!hit) {
       if (wasSignedIn) await restore();
       if (tried < SQLI_LOGIN_PAYLOADS.length) ctx.s.partialCheck("vapt", `SQL injection login bypass ran out of time after ${tried} of ${SQLI_LOGIN_PAYLOADS.length} payloads at ${where}.`);
-      else ctx.note(`SQL injection login bypass tried ${SQLI_LOGIN_PAYLOADS.length} generic payloads (such as admin' -- and ' or 1=1--) at ${where}; none signed in.`);
+      else ctx.note(`SQL injection login bypass tried ${SQLI_LOGIN_PAYLOADS.length} generic payloads (such as admin' -- and ' or 1=1--) at ${where}. None signed in.`);
       return;
     }
     const path = new URL(seen ?? landed).pathname;
@@ -251,7 +251,7 @@ const weakLockout: SecTest = {
     const flows = (await labManifest(ctx))["lockout"] ?? [];
     if (!flows.length) return;
     if (!ctx.accounts.length) {
-      ctx.note("Weak-lockout was not run: it needs a configured TEST account's username to send a few wrong passwords for; none configured. Confirm manually that repeated failures trigger a lockout/throttle/CAPTCHA.");
+      ctx.note("Weak-lockout was not run: it needs a configured TEST account's username to send a few wrong passwords for. None configured. Confirm manually that repeated failures trigger a lockout/throttle/CAPTCHA.");
       return;
     }
     const username = ctx.accounts[0]!.username;
@@ -278,7 +278,7 @@ const weakLockout: SecTest = {
         url: f.login,
         steps: [`Open ${path}`, `Submit ${CAP} wrong passwords in a row for a known username`, "Observe every attempt is still accepted for processing (no lockout, throttle or CAPTCHA)"],
       });
-      ctx.note(`Weak-lockout sent at most ${CAP} wrong passwords for the configured test account's username only; it never exceeds the cap and never locks out a real user.`);
+      ctx.note(`Weak-lockout sent at most ${CAP} wrong passwords for the configured test account's username only. It never exceeds the cap and never locks out a real user.`);
       return;
     }
   },
@@ -423,7 +423,7 @@ const weakPasswordPolicy: SecTest = {
       return;
     }
     if (!ctx.accounts.length) {
-      ctx.note("Weak-password-policy was not run: it sets a deliberately weak password via the app's own form and must use a configured TEST account; none configured.");
+      ctx.note("Weak-password-policy was not run: it sets a deliberately weak password via the app's own form and must use a configured TEST account. None configured.");
       return;
     }
     for (const f of flows) {
@@ -441,7 +441,7 @@ const weakPasswordPolicy: SecTest = {
         url: f.change,
         steps: [`Open ${path} (signed in as a test account)`, `Set the new password to "123"`, "Observe it is accepted instead of rejected as too weak"],
       });
-      ctx.note("Weak-password-policy set a weak password only on the configured TEST account's own change form; it never touches a real user.");
+      ctx.note("Weak-password-policy set a weak password only on the configured TEST account's own change form. It never touches a real user.");
       return;
     }
   },
@@ -507,9 +507,9 @@ const insecurePasswordReset: SecTest = {
         severity: "major",
         kind: "insecure-password-reset",
         title: `Insecure password reset on ${path}`,
-        detail: `The reset flow at ${path} is weak: ${problems.join("; ")}. These weaknesses are observable without abusing the flow (the token value is judged by shape only, never reported). Use long random single-use tokens that expire quickly, a generic response that does not confirm account existence, and build reset links from a fixed host, not the request's Host header.`,
+        detail: `The reset flow at ${path} is weak: ${problems.join(" · ")}. These weaknesses are observable without abusing the flow (the token value is judged by shape only, never reported). Use long random single-use tokens that expire quickly, a generic response that does not confirm account existence, and build reset links from a fixed host, not the request's Host header.`,
         url: target,
-        steps: [`Open ${path} and request a reset`, "Inspect the reset page/link", `Observe: ${problems.join("; ")}`],
+        steps: [`Open ${path} and request a reset`, "Inspect the reset page/link", `Observe: ${problems.join(" · ")}`],
       });
       ctx.note("Insecure-password-reset is observational: the reset token is judged only by its shape and never recorded, and the flow is not abused.");
       return;

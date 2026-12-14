@@ -1,4 +1,4 @@
-// Firefox: the engine's page connection through the SpiderNetra Bridge, a companion program started over native
+// Firefox: the engine's page connection through the GQAT Bridge, a companion program started over native
 // messaging. Firefox gives extensions no DevTools protocol, so the Bridge opens a dedicated Firefox window, drives it
 // over WebDriver BiDi and answers the engine's DevTools commands (see bridge/src/shim.ts). Same CdpTransport as Chrome.
 import type { CdpTransport } from "./engine/session.ts";
@@ -50,7 +50,7 @@ export async function bridgeTransport(url: string): Promise<CdpTransport> {
   });
   port.onDisconnect.addListener((closed: any) => {
     // Chrome reports the reason in runtime.lastError, Firefox on the port.
-    const why: string = chrome.runtime.lastError?.message ?? closed?.error?.message ?? "the SpiderNetra Bridge stopped";
+    const why: string = chrome.runtime.lastError?.message ?? closed?.error?.message ?? "the GQAT Bridge stopped";
     gone = why;
     for (const p of pending.values()) p.reject(new Error(why));
     pending.clear();

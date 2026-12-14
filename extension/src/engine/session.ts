@@ -1,6 +1,6 @@
 // A test run against one tab: owns the CDP connection, listens to the page (exceptions, console, network), performs
 // real input through CDP, keeps the steps-to-reproduce trail, records findings and coverage, and runs the modes.
-import type { Action, ActionSummary, ButtonResult, CheckId, Finding, Mode, PageDigest, RunConfig, RunRecord, RunStatus, Severity } from "../shared/types.ts";
+import type { Action, ActionSummary, ButtonResult, CheckId, Finding, Mode, PageDigest, RunConfig, RunRecord, RunStatus, Severity, SurfaceMap } from "../shared/types.ts";
 import { ALL_MODES, brainLabel } from "../shared/types.ts";
 import { isSecurityFinding, summarizeAction, type Brain } from "./brain.ts";
 import { MAX_REVIEWED } from "./claude.ts";
@@ -12,6 +12,7 @@ import { canReplay, isRisky, riskCategories } from "./risky.ts";
 import { canonicalUrl, inScope, normalizeScope, sameOrigin, scopeRoot } from "./scope.ts";
 import { endpointKey, type RecordedRequest } from "./apivariants.ts";
 import { runExplore } from "./modes/explore.ts";
+import { runRecon } from "./recon.ts";
 import { runFunctional } from "./modes/functional.ts";
 import { runUi } from "./modes/ui.ts";
 import { runApi } from "./modes/api.ts";
@@ -20,7 +21,8 @@ import { runAudit } from "./modes/audit.ts";
 import { runSecurity } from "./modes/security.ts";
 import { login } from "./login.ts";
 import { unsupportedBrowserText, USER_AGENTS } from "./siteaudit.ts";
-import { SPIDER_OVERLAY } from "./overlay.ts";
+import { GOAT_OVERLAY } from "./overlay.ts";
+import { GQAT_LOGO_SMALL } from "../shared/logo-data.ts";
 import { buildChecks, enrichFinding } from "./knowledge.ts";
 import { compressible, lowerHeaders, type HeaderMap } from "./headers.ts";
 import { hashParamNames, Pacer, redactText } from "./probes.ts";
@@ -78,6 +80,8 @@ export type ProbeOptions = {
   signature?: string;
   /** Marker id: true when the HTML response contains a live element with data-nsp=<id> (unescaped reflection). */
   marker?: string;
+  /** A page of the site being checked (recon), not a URL built with test input: it still counts as a page when visited. */
+  asPage?: boolean;
   /** Rewrites the request in flight (CDP Fetch): a foreign Origin header, or another method (TRACE). */
   origin?: string;
   overrideMethod?: string;
@@ -108,7 +112,7 @@ const OWN_NETWORK_DOWN = /ERR_NETWORK_IO_SUSPENDED|ERR_INTERNET_DISCONNECTED|ERR
 const SITE_UNREACHABLE = /ERR_CONNECTION_(TIMED_OUT|REFUSED|RESET|CLOSED|FAILED)|ERR_ADDRESS_UNREACHABLE|ERR_NAME_NOT_RESOLVED|ERR_TIMED_OUT|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/;
 /** How long the run waits for an unreachable site to come back before it ends with the results so far. */
 const SITE_WAIT_MS = 90_000;
-/** Test markers the spider puts in URLs it builds (probe payloads, lab paths). */
+/** Test markers GQAT puts in URLs it builds (probe payloads, lab paths). */
 const CRAFTED_MARK = /nsp-[a-z0-9]{4,}|data-nsp|netras-nope|\/wstg\//i;
 const BY_DESIGN_CONSOLE = /document.s frame is sandboxed and the .allow-scripts. permission is not set/i;
 
@@ -171,7 +175,7 @@ export class Session {
   /** Pages that answered 429 (reported once in the log, never as a defect). */
   private readonly rateLimited = new Set<string>();
   private readonly offlineNoted = new Set<string>();
-  /** URLs the spider built itself (probes with test input): not links a user could follow. */
+  /** URLs GQAT built itself (probes with test input): not links a user could follow. */
   private readonly crafted = new Set<string>();
   /** Large text responses served without compression. */
   readonly uncompressed = new Map<string, { url: string; type: string; mime: string; size: number }>();
@@ -215,7 +219,7 @@ export class Session {
   private evidenceChain: Promise<unknown> = Promise.resolve();
   /** Shots that scroll to an element take turns too: two of them at once would each scroll the page away from the other. */
   private focusChain: Promise<unknown> = Promise.resolve();
-  /** The control the spider last clicked, typed into or submitted: what a finding raised just after it is about. */
+  /** The control GQAT last clicked, typed into or submitted: what a finding raised just after it is about. */
   private lastTarget?: { id: string; url: string; at: number };
   /** Every screenshot capture still in flight; awaited before detach so late findings keep their evidence shot. */
   private readonly pendingShots = new Set<Promise<unknown>>();
@@ -233,7 +237,7 @@ export class Session {
   private startMs = 0;
   private secrets: string[];
   private lastUpdate = 0;
-  /** The spider is drawn on the tested page (cfg.showSpider; on unless turned off). */
+  /** GQAT is drawn on the tested page (cfg.showSpider; on unless turned off). */
   private spiderOn = false;
   private lastHud = 0;
   private pacer = new Pacer(4);
@@ -242,6 +246,11 @@ export class Session {
   private watchById = new Map<string, Watch>();
   private pendingText = new Map<string, { url: string; type: string; mime: string; encoded: boolean }>();
   private finished?: Promise<RunRecord>;
+  /** The application map recon built, and where recon is. */
+  map: SurfaceMap | undefined;
+  private reconState: RunStatus["recon"];
+  /** Resolves when the tester has reviewed the map (or the review timed out, or the run stopped). */
+  private approveReview: (() => void) | null = null;
   private stopSignal: Promise<never>;
   private rejectStop: (e: Error) => void = () => {};
 
@@ -271,6 +280,7 @@ export class Session {
     this.stopped = true;
     this.stopReason = reason;
     this.rejectStop(new StopError());
+    this.approveReview?.();
     if (this.state === "running") this.state = "stopping";
     this.say(`Stopping (${reason}).`);
     for (const w of this.waiters) {
@@ -299,10 +309,11 @@ export class Session {
     this.state = "running";
     this.startedAt = new Date().toISOString();
     this.startMs = Date.now();
-    const end = this.startMs + this.cfg.minutes * 60_000;
-    // The time budget is a hard limit: stop wherever the engine is.
-    const watchdog = setTimeout(() => this.stop("time"), end - Date.now() + 1000);
-    this.say(`Run ${this.runId} started: scope ${this.cfg.scope.join(", ")}; modes ${this.cfg.modes.join(", ")}; ${this.cfg.minutes} min; safety ${this.cfg.safety}; brain ${brainLabel(this.brain.name, this.brain.model)}.`);
+    let end = this.startMs + this.cfg.minutes * 60_000;
+    // The time budget is a hard limit: stop wherever the engine is. (Time spent waiting for the map review is not
+    // counted: the watchdog is moved on by that much.)
+    let watchdog = setTimeout(() => this.stop("time"), end - Date.now() + 1000);
+    this.say(`Run ${this.runId} started: scope ${this.cfg.scope.join(", ")}. Modes ${this.cfg.modes.join(", ")}; ${this.cfg.minutes} min. Safety ${this.cfg.safety}. Brain ${brainLabel(this.brain.name, this.brain.model)}.`);
     // Only Exploratory QA (actions, page reviews) and Security (finding pages to test, reviewing findings) ask the
     // brain during the scan; the other modes run built-in checks. Say so, or a tester watching their AI bill sees
     // nothing happen and reasonably thinks the brain is not being used.
@@ -326,6 +337,25 @@ export class Session {
         if (ok) await this.navigate(start);
         else this.say("Continuing without signing in: only pages visible to visitors are tested.");
       }
+      // Recon first: map the whole application (read-only), so every mode works from the full list of pages and
+      // endpoints, not only what its own crawling happens to reach.
+      const reconBudget = Math.min(120_000, Math.max(20_000, (end - Date.now()) * 0.2));
+      this.reconState = "mapping";
+      this.update(true);
+      try {
+        this.map = await runRecon(this, Date.now() + reconBudget);
+      } catch (e) {
+        if (e instanceof StopError || this.stopped) throw new StopError();
+        this.say(`Recon hit an internal problem and moved on: ${(e as Error).message}`);
+      }
+      this.reconState = "done";
+      if (this.map && this.cfg.reviewMap !== false) {
+        const paused = await this.waitForReview();
+        end += paused;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => this.stop("time"), end - Date.now() + 1000);
+      }
+      this.check();
       for (let i = 0; i < this.cfg.modes.length; i++) {
         this.check();
         const mode = this.cfg.modes[i]!;
@@ -375,7 +405,40 @@ export class Session {
     return this.finish();
   }
 
-  /** True when an AI brain (Claude with the tester's key, or the Netras service) is answering, not the built-in rules. */
+  /**
+   * Waits for the tester to review the application map in the panel and press "Start testing". Continues on its own
+   * after five minutes, so an unattended run is not left waiting. Returns how long it waited (not counted as test time).
+   */
+  private async waitForReview(): Promise<number> {
+    const t0 = Date.now();
+    this.reconState = "review";
+    this.say("Recon finished. The application map is in the Live tab: review it and press Start testing (testing starts by itself in 5 minutes).");
+    this.update(true);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        this.say("No review after 5 minutes: testing starts now.");
+        resolve();
+      }, 5 * 60_000);
+      this.approveReview = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+    this.approveReview = null;
+    this.reconState = "done";
+    if (!this.stopped) this.say("Map reviewed: testing starts.");
+    this.update(true);
+    return Date.now() - t0;
+  }
+
+  /** The tester reviewed the map: start testing. */
+  continueAfterReview(): boolean {
+    if (!this.approveReview) return false;
+    this.approveReview();
+    return true;
+  }
+
+  /** True when an AI brain (Claude with the tester's key, or the GQAT server) is answering, not the built-in rules. */
   get usesAi(): boolean {
     return this.brain.name !== "local";
   }
@@ -397,11 +460,11 @@ export class Session {
         const r = reviews.get(f.id);
         if (r) f.aiReview = r;
       }
-      if (!reviews.size) return void this.say("The AI review of the security findings returned nothing usable; they are reported without it.");
+      if (!reviews.size) return void this.say("The AI review of the security findings returned nothing usable. They are reported without it.");
       const count = (v: string) => [...reviews.values()].filter((r) => r.verdict === v).length;
       this.say(`AI review of security findings: ${count("confirmed")} confirmed by their evidence, ${count("likely")} likely, ${count("doubtful")} doubtful (labelled in the report: check those by hand).`);
     } catch (e) {
-      this.say(`The AI review of the security findings did not finish (${(e as Error).message}); they are reported without it.`);
+      this.say(`The AI review of the security findings did not finish (${(e as Error).message}). They are reported without it.`);
     }
   }
 
@@ -443,7 +506,7 @@ export class Session {
     if (usage) this.say(usage);
     const record: RunRecord = {
       id: this.runId,
-      tool: "SpiderNetra",
+      tool: "GQAT",
       version: VERSION,
       startedAt: this.startedAt,
       endedAt,
@@ -454,6 +517,7 @@ export class Session {
       stats,
       coverage: { pages: [...this.pages], endpoints: [...this.endpoints.keys()], externalLinks: [...this.externalLinks], skippedRisky: [...this.skippedRisky], buttons: [...this.buttons.values()] },
       checks,
+      ...(this.map ? { map: this.map } : {}),
       modeActivity: Object.fromEntries(Object.entries(this.modeActivity).map(([m, a]) => [m, { actions: a!.actions, pages: a!.pages.size, seconds: a!.seconds }])),
       findings,
       log: [...this.log],
@@ -473,7 +537,7 @@ export class Session {
 
   status(withScreenshots = false): RunStatus {
     const findings = this.store.final().map((f) => (withScreenshots || !f.screenshot ? f : { ...f, screenshot: "available" }));
-    return { state: this.state, startedAt: this.startedAt || undefined, actions: this.actions, pages: this.pages.size, findings, currentMode: this.currentMode, log: this.log.slice(-200) };
+    return { state: this.state, startedAt: this.startedAt || undefined, actions: this.actions, pages: this.pages.size, findings, currentMode: this.currentMode, log: this.log.slice(-200), recon: this.reconState, map: this.map };
   }
 
   screenshotOf(findingId: string): string | undefined {
@@ -523,7 +587,7 @@ export class Session {
       return;
     }
     this.baseUserAgent = chrome.ua;
-    this.say(`${shortUrl(start)} turns ${name} away ("${blocked.slice(0, 80)}"); the scan continues presenting as Chrome so the site can be tested.`);
+    this.say(`${shortUrl(start)} turns ${name} away ("${blocked.slice(0, 80)}"). The scan continues presenting as Chrome so the site can be tested.`);
     if (!this.cfg.modes.includes("audit")) {
       this.addFinding({ severity: "major", kind: "browser-blocked", title: `${shortUrl(start)} blocks ${name}: ${blocked.slice(0, 90)}`, detail: `Opened in ${name}, ${shortUrl(start)} shows "${blocked}" instead of the site. Visitors using ${name} cannot use it.`, url: start, expectation: `Observe in ${name}: ${blocked}` });
     }
@@ -582,7 +646,7 @@ export class Session {
       source: "try{window.__netrasCls=0;new PerformanceObserver(function(l){for(const e of l.getEntries()){if(!e.hadRecentInput)window.__netrasCls+=e.value}}).observe({type:'layout-shift',buffered:true})}catch(e){}",
     });
     if (this.spiderOn) {
-      const source = `(${SPIDER_OVERLAY.toString()})()`;
+      const source = `(${GOAT_OVERLAY.toString()})(${JSON.stringify(GQAT_LOGO_SMALL)})`;
       await this.send("Page.addScriptToEvaluateOnNewDocument", { source }).catch(() => (this.spiderOn = false));
       if (this.spiderOn) await this.cdp.send("Runtime.evaluate", { expression: source }).catch(() => {});
     }
@@ -607,7 +671,7 @@ export class Session {
       case "Runtime.consoleAPICalled":
         if (p.type === "error" || p.type === "assert") {
           const text = (p.args || []).map((a: any) => a.value ?? a.description ?? "").join(" ").slice(0, 300);
-          if (text && !/netras/i.test(text)) this.addFinding({ mode: this.currentMode, severity: "minor", kind: "console-error", title: `Console error: ${firstLine(text)}`, detail: `The page logged an error to the console: ${text}`, screenshot: false });
+          if (text && !/netras|gqat/i.test(text)) this.addFinding({ mode: this.currentMode, severity: "minor", kind: "console-error", title: `Console error: ${firstLine(text)}`, detail: `The page logged an error to the console: ${text}`, screenshot: false });
         }
         break;
       case "Log.entryAdded": {
@@ -831,24 +895,24 @@ export class Session {
     if (status < 400) return;
     const url: string = r.url;
     if (/\/favicon\.ico($|\?)/.test(url)) return;
-    // 429 means the site's rate limit stopped the scan's own repeated requests: the link works, the spider was too fast.
+    // 429 means the site's rate limit stopped the scan's own repeated requests: the link works, GQAT was too fast.
     if (status === 429) {
       if (!this.rateLimited.has(canonicalUrl(url))) {
         this.rateLimited.add(canonicalUrl(url));
-        this.say(`Rate limited (HTTP 429) on ${shortUrl(url)}: the site slowed the scan down; not counted as a defect.`);
+        this.say(`Rate limited (HTTP 429) on ${shortUrl(url)}: the site slowed the scan down. Not counted as a defect.`);
       }
       return;
     }
     const method = info?.method ?? "GET";
     if (p.type === "Document" && p.frameId === this.mainFrameId) {
       const path = shortUrl(url);
-      // A URL the spider built with test input (a probe marker or payload) is not a link on the site: refusing it with
+      // A URL GQAT built with test input (a probe marker or payload) is not a link on the site: refusing it with
       // a 4xx is the right answer. A 5xx from it is still a server fault.
       if (status < 500 && this.isCrafted(url)) return;
       // 405 Method Not Allowed to anything but a GET is a form posting where the server wants a different method:
       // the address itself is fine, and calling it a broken link is wrong. (A GET that gets 405 is still reported.)
       if (status === 405 && method !== "GET") return;
-      // The spider has already opened this address and got a page: whatever this response is, the link is not dead.
+      // GQAT has already opened this address and got a page: whatever this response is, the link is not dead.
       // Without this, one rejected form post turns the home page into a "broken link".
       if (status < 500 && this.pages.has(canonicalUrl(url))) return;
       if (status >= 500) this.addFinding({ mode: this.currentMode, severity: "critical", kind: "server-error-page", title: `Page ${path} fails with HTTP ${status}`, detail: `Opening ${url} returns HTTP ${status} (${r.statusText || "server error"}).`, url, expectation: `Observe the server error page (HTTP ${status}).` });
@@ -909,11 +973,11 @@ export class Session {
       const r = await this.send<{ errorText?: string }>("Page.navigate", { url }).catch((e) => ({ errorText: String((e as Error).message) }));
       if (!r.errorText || !SITE_UNREACHABLE.test(r.errorText)) {
         o.to = Date.now();
-        this.say(`The site answers again after ${Math.round((o.to - o.from) / 1000)} s; the scan carries on.`);
+        this.say(`The site answers again after ${Math.round((o.to - o.from) / 1000)} s. The scan carries on.`);
         return true;
       }
     }
-    this.say(`The site has not answered for ${Math.round(SITE_WAIT_MS / 1000)} s; ending the scan with the results so far.`);
+    this.say(`The site has not answered for ${Math.round(SITE_WAIT_MS / 1000)} s. Ending the scan with the results so far.`);
     this.stop("error");
     return false;
   }
@@ -994,13 +1058,13 @@ export class Session {
         severity: major ? "major" : "minor",
         kind: "slow-page",
         title: `Slow page: ${shortUrl(t.url)} took ${sec(t.load)} s to load`,
-        detail: `The server started answering in ${sec(t.ttfb)} s; everything else on the page then took ${sec(t.load - t.ttfb)} s to arrive and render, ${sec(t.load)} s in all, across ${weight(t)}. ${comparison} ${measuredHow}`,
+        detail: `The server started answering in ${sec(t.ttfb)} s. Everything else on the page then took ${sec(t.load - t.ttfb)} s to arrive and render, ${sec(t.load)} s in all, across ${weight(t)}. ${comparison} ${measuredHow}`,
         url: t.url,
         steps: [`Open ${t.url}`, `Observe that loading takes about ${sec(t.load)} s (DevTools > Network shows the timing).`],
         screenshot: false,
       });
     }
-    if (outliers.length > 10) this.say(`${outliers.length - 10} more pages were slower than the rest of the site; the ten slowest are reported.`);
+    if (outliers.length > 10) this.say(`${outliers.length - 10} more pages were slower than the rest of the site. The ten slowest are reported.`);
   }
 
   private onLoadingFailed(p: any): void {
@@ -1034,7 +1098,7 @@ export class Session {
     try {
       this.externalLinks.add(url);
       const back = this.lastInScopeUrl || scopeRoot(this.cfg.scope);
-      this.say(`The tab left the scope (${url}); pulling it back to ${back}.`);
+      this.say(`The tab left the scope (${url}). Pulling it back to ${back}.`);
       if (back) await this.send("Page.navigate", { url: back });
     } catch {
       /* ignore */
@@ -1108,7 +1172,7 @@ export class Session {
     const cap = f.evidence ? MAX_EVIDENCE_SHOTS : MAX_SCREENSHOTS;
     if ((f.evidence || (f.screenshot !== false && finding.severity !== "info")) && this.screenshots < cap && !this.stopped) {
       this.screenshots++;
-      // What to box in red. Without a target of its own, a finding raised right after the spider used a control on
+      // What to box in red. Without a target of its own, a finding raised right after GQAT used a control on
       // this page (an error on clicking, a form that crashed) is about that control.
       const recent = this.lastTarget && this.lastTarget.url === this.currentUrl && Date.now() - this.lastTarget.at < 8000 ? this.lastTarget.id : undefined;
       const focus = f.focus ? [f.focus].flat() : recent ? [`[data-netras-id="${recent}"]`] : [];
@@ -1144,8 +1208,8 @@ export class Session {
   }
 
   /**
-   * A boxed screenshot measures where its element is, then captures: if the spider moved on in between (opened the
-   * next page, clicked, typed) the box would be drawn on a half-loaded page and land in the wrong place. So the spider
+   * A boxed screenshot measures where its element is, then captures: if GQAT moved on in between (opened the
+   * next page, clicked, typed) the box would be drawn on a half-loaded page and land in the wrong place. So GQAT
    * finishes those shots (a second or so each) before it changes the page.
    */
   private async boxedShotsTaken(): Promise<void> {
@@ -1183,7 +1247,7 @@ export class Session {
     const width = Math.max(1, Math.round(vv.clientWidth));
     const height = Math.max(1, Math.round(Math.min(vv.clientHeight, 1400)));
     const scale = Math.min(1, maxWidth / width);
-    // Evidence shows the page as visitors see it: the spider steps out of the picture.
+    // Evidence shows the page as visitors see it: GQAT steps out of the picture.
     if (this.spiderOn) await this.cdp.send("Runtime.evaluate", { expression: "window.__netrasSpider && window.__netrasSpider.hide(true)" }).catch(() => {});
     try {
       const r = await this.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 55, clip: { x: vv.pageX, y: vv.pageY, width, height, scale } });
@@ -1193,7 +1257,7 @@ export class Session {
     }
   }
 
-  /** The spider on the page (cfg.showSpider): fire-and-forget, never counted as an action, never waited for. */
+  /** GQAT on the page (cfg.showSpider): fire-and-forget, never counted as an action, never waited for. */
   private spider(call: string): void {
     if (!this.spiderOn || this.stopped) return;
     void this.cdp.send("Runtime.evaluate", { expression: `window.__netrasSpider && window.__netrasSpider.${call}` }).catch(() => {});
@@ -1264,7 +1328,7 @@ export class Session {
     this.update();
     if (!inScope(url, this.cfg.scope)) return;
     if (hashParamNames(this.currentUrl).length && this.hashRoutes.size < 200 && !/data-nsp|nsp[0-9a-z]{6}/i.test(this.currentUrl)) this.hashRoutes.add(this.currentUrl);
-    // A URL the spider built with test input (a probe payload, a monkey value) is not a page of the site: it is
+    // A URL GQAT built with test input (a probe payload, a monkey value) is not a page of the site: it is
     // still remembered as seen, so it is never queued or re-probed, but it must not count towards the pages
     // covered. Without this a security run reports one "page" per payload it tried.
     const crafted = this.isCrafted(this.currentUrl);
@@ -1274,13 +1338,13 @@ export class Session {
       if (this.currentMode) this.modeActivity[this.currentMode]?.pages.add(url);
     }
     this.seenUrls.add(url);
-    // Load time is measured once per path, on pages the site links to (not on URLs the spider built with test input).
+    // Load time is measured once per path, on pages the site links to (not on URLs GQAT built with test input).
     const timingKey = new URL(url).origin + new URL(url).pathname;
     if (!this.timedPages.has(timingKey) && !crafted) {
       this.timedPages.add(timingKey);
       try {
         // Only a finished load of this very document counts. In a single-page app the navigation entry belongs to the
-        // first page the tab loaded, and "now" would measure how long the spider has been in the app.
+        // first page the tab loaded, and "now" would measure how long GQAT has been in the app.
         // Request count and weight come from Resource Timing; a cross-origin response without Timing-Allow-Origin
         // reports transferSize 0, so `sized` says how much of the weight could actually be seen.
         const t = await this.evaluate<Omit<PageTiming, "url"> | null>(
@@ -1378,7 +1442,7 @@ export class Session {
   }
 
   /**
-   * The session ended (expired, or something the spider pressed signed it out): opening `url` landed on the login
+   * The session ended (expired, or something GQAT pressed signed it out): opening `url` landed on the login
    * page. Signs in again, at most three times per run, and returns true so the caller opens `url` once more.
    */
   private async reauth(url: string): Promise<boolean> {
@@ -1695,12 +1759,12 @@ export class Session {
     return (await this.navigate(target)) && sameOrigin(this.currentUrl, url);
   }
 
-  /** Records a URL the spider built itself, so a 4xx from it is not reported as a broken link. */
+  /** Records a URL GQAT built itself, so a 4xx from it is not reported as a broken link. */
   markCrafted(url: string): void {
     this.crafted.add(canonicalUrl(url));
   }
 
-  /** A URL the spider built with test input (a probe marker or payload), not a page of the site. */
+  /** A URL GQAT built with test input (a probe marker or payload), not a page of the site. */
   isCrafted(url: string): boolean {
     if (this.crafted.has(canonicalUrl(url))) return true;
     try {
@@ -1732,7 +1796,7 @@ export class Session {
     if (!inScope(url, this.cfg.scope)) return fail("out of scope");
     if (this.riskyUrl(url)) return fail("risky URL");
     if (!(await this.ensureOrigin(url))) return fail("could not open a page of that origin");
-    this.crafted.add(canonicalUrl(url));
+    if (!o.asPage) this.crafted.add(canonicalUrl(url));
     await this.pace();
     const id = "p" + Math.random().toString(36).slice(2, 10);
     if (o.origin || o.overrideMethod) this.probeOverrides.set(id, { origin: o.origin, method: o.overrideMethod });
@@ -1843,13 +1907,13 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
 };
 
 /**
- * Where a form field is, for its finding's red box, best first. The spider's own id goes when the page re-renders or
+ * Where a form field is, for its finding's red box, best first. GQAT's own id goes when the page re-renders or
  * reloads after a submit, so the field's name, placeholder and label text (stable across reloads) back it up.
  */
 export function fieldTargets(f: { id: string; name?: string; placeholder?: string; label?: string }): string[] {
   const q = (v: string) => JSON.stringify(v);
   const field = ":is(input, textarea, select)";
-  // The spider's ids are handed out afresh each time it reads the page, so after a re-render an old id can name a
+  // GQAT's ids are handed out afresh each time it reads the page, so after a re-render an old id can name a
   // different element: the field's own attributes come first, and an id only counts while it is still on a field.
   return [
     ...(f.name ? [`${field}[name=${q(f.name)}]`] : []),

@@ -1,5 +1,5 @@
-// Regression tests for false positives and stuck scans seen in real runs (Netras on a private host, Tabletop on
-// localhost): each case is a finding the spider reported that was not a defect, or a loop it got stuck in.
+// Regression tests for false positives and stuck scans seen in real runs (GQAT on a private host, Tabletop on
+// localhost): each case is a finding GQAT reported that was not a defect, or a loop it got stuck in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { controlKey, localDecide, summarizeAction } from "../../src/engine/brain.ts";
@@ -13,7 +13,7 @@ import type { DecideRequest, PageDigest } from "../../src/shared/types.ts";
 
 const box = { x: 0, y: 0, w: 1, h: 1 };
 
-test("a sidebar toggle is one control: the spider does not flip it open and shut", () => {
+test("a sidebar toggle is one control: GQAT does not flip it open and shut", () => {
   assert.equal(controlKey("Collapse sidebar"), controlKey("Expand sidebar"));
   assert.equal(controlKey("Show the AI assistant"), controlKey("Hide the AI assistant"));
   assert.notEqual(controlKey("Profile"), controlKey("Settings"));

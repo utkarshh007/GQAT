@@ -198,7 +198,7 @@ async function httpsHeaders(c: Ctx): Promise<void> {
       severity: local ? "info" : "major",
       kind: "not-https",
       title: `Site is served over plain HTTP (${rootUrl.origin})${local ? " — local development address" : ""}`,
-      detail: `The site in scope uses ${rootUrl.origin} without TLS, so everything (including passwords and cookies) travels unencrypted.${local ? " This is a localhost address, which is normal while developing; make sure the deployed site uses HTTPS." : ""}`,
+      detail: `The site in scope uses ${rootUrl.origin} without TLS, so everything (including passwords and cookies) travels unencrypted.${local ? " This is a localhost address, which is normal while developing. Make sure the deployed site uses HTTPS." : ""}`,
       url: root,
       steps: [`Open ${root}`, "Observe the address bar: the page is marked “Not secure” and the URL starts with http://"],
       screenshot: false,
@@ -227,7 +227,7 @@ async function httpsHeaders(c: Ctx): Promise<void> {
       severity: "major",
       kind: "mixed-content",
       title: `HTTPS pages load resources over plain HTTP (${mixed.length} found)`,
-      detail: `Secure pages request insecure http:// resources: ${mixed.slice(0, 5).join("; ")}.`,
+      detail: `Secure pages request insecure http:// resources: ${mixed.slice(0, 5).join(" · ")}.`,
       url: page,
       steps: [`Open ${page}`, "Open DevTools → Console", `Observe the "Mixed Content" warnings for ${mixed[0]!.split(" → ")[1]}`],
       screenshot: false,
@@ -248,7 +248,7 @@ async function httpsHeaders(c: Ctx): Promise<void> {
       severity: p.severity,
       kind: "insecure-cookie",
       title: `Cookie "${ck.name}" ${short}`,
-      detail: `The cookie ${ck.name} (domain ${ck.domain}, path ${ck.path}) has ${p.problems.join("; ")}. Flags seen: Secure ${ck.secure ? "yes" : "no"}, HttpOnly ${ck.httpOnly ? "yes" : "no"}, SameSite ${ck.sameSite || "not set"}. The value is not shown in this report.`,
+      detail: `The cookie ${ck.name} (domain ${ck.domain}, path ${ck.path}) has ${p.problems.join(" · ")}. Flags seen: Secure ${ck.secure ? "yes" : "no"}, HttpOnly ${ck.httpOnly ? "yes" : "no"}, SameSite ${ck.sameSite || "not set"}. The value is not shown in this report.`,
       url: root,
       steps: [`Open ${root}`, `Open DevTools → Application → Cookies → ${new URL(root).origin}`, `Observe the row "${ck.name}": HttpOnly ${ck.httpOnly ? "✓" : "is empty"}, Secure ${ck.secure ? "✓" : "is empty"}, SameSite ${ck.sameSite || "is empty"}`],
       screenshot: false,
@@ -314,7 +314,7 @@ async function generalHeaders(c: Ctx): Promise<void> {
       severity: "info",
       kind: "no-compression",
       title: `${big.length} large text response(s) are sent without compression`,
-      detail: `These responses are over 10 KB and have no Content-Encoding (gzip/br): ${big.slice(0, 5).map((b) => `${shortUrl(b.url)} (${b.mime}, ${humanSize(b.size)})`).join("; ")}.`,
+      detail: `These responses are over 10 KB and have no Content-Encoding (gzip/br): ${big.slice(0, 5).map((b) => `${shortUrl(b.url)} (${b.mime}, ${humanSize(b.size)})`).join(" · ")}.`,
       url: big[0]!.url,
       steps: [`Open ${big[0]!.url}`, "Open DevTools → Network and select the request", "Observe under Response Headers: there is no Content-Encoding header"],
       screenshot: false,
@@ -328,7 +328,7 @@ async function generalHeaders(c: Ctx): Promise<void> {
       severity: "minor",
       kind: "sensitive-page-cached",
       title: `${cached.length} sign-in or account page(s) may be stored in the browser cache`,
-      detail: `These pages show a password field or account data but their response has no "Cache-Control: no-store": ${cached.map((d) => `${shortUrl(d.url)} (Cache-Control: ${d.headers["cache-control"] ?? "absent"})`).slice(0, 6).join("; ")}.`,
+      detail: `These pages show a password field or account data but their response has no "Cache-Control: no-store": ${cached.map((d) => `${shortUrl(d.url)} (Cache-Control: ${d.headers["cache-control"] ?? "absent"})`).slice(0, 6).join(" · ")}.`,
       url: cached[0]!.url,
       steps: [`Open ${cached[0]!.url}`, "Open DevTools → Network, reload and select the document request", `Observe under Response Headers: Cache-Control is ${cached[0]!.headers["cache-control"] ?? "absent"} (no no-store)`],
       screenshot: false,
@@ -349,7 +349,7 @@ async function titles(c: Ctx): Promise<void> {
   }
   if (t.length.length) {
     const first = t.length[0]!;
-    s.addFinding({ severity: "info", kind: "title-length", title: `${t.length.length} page title(s) are shorter than 10 or longer than 70 characters`, detail: `Titles outside 10–70 characters are cut off or say too little in search results and tabs: ${t.length.slice(0, 6).map((x) => `${shortUrl(x.url)} "${x.title.slice(0, 80)}" (${x.len})`).join("; ")}.`, url: first.url, steps: [`Open ${first.url}`, `Observe the title "${first.title.slice(0, 80)}" has ${first.len} characters`], screenshot: false });
+    s.addFinding({ severity: "info", kind: "title-length", title: `${t.length.length} page title(s) are shorter than 10 or longer than 70 characters`, detail: `Titles outside 10–70 characters are cut off or say too little in search results and tabs: ${t.length.slice(0, 6).map((x) => `${shortUrl(x.url)} "${x.title.slice(0, 80)}" (${x.len})`).join(" · ")}.`, url: first.url, steps: [`Open ${first.url}`, `Observe the title "${first.title.slice(0, 80)}" has ${first.len} characters`], screenshot: false });
   }
   const noDesc = snaps.filter((p) => !(p.metaDescription ?? "").trim()).map((p) => canonicalUrl(p.url));
   if (noDesc.length) {
@@ -432,9 +432,9 @@ async function icons(c: Ctx): Promise<void> {
         severity: "minor",
         kind: "broken-icon",
         title: `Broken icon on ${shortUrl(page)}: ${p.brokenIcons[0]!.replace(/ \(.*?\)/, "").slice(0, 110)}`,
-        detail: `${p.brokenIcons.length} icon(s) on ${page} do not show: ${p.brokenIcons.slice(0, 4).join("; ")}.`,
+        detail: `${p.brokenIcons.length} icon(s) on ${page} do not show: ${p.brokenIcons.slice(0, 4).join(" · ")}.`,
         url: page,
-        steps: [`Open ${page}`, `Observe the missing icon (${p.brokenIcons[0]!.slice(0, 120)}); DevTools → Network shows the failed request`],
+        steps: [`Open ${page}`, `Observe the missing icon (${p.brokenIcons[0]!.slice(0, 120)}). DevTools → Network shows the failed request`],
       });
     }
     if (p.unnamedIconControls.length && !s.hasFindingOf("unnamed-control", page)) {
@@ -442,7 +442,7 @@ async function icons(c: Ctx): Promise<void> {
         severity: "minor",
         kind: "unnamed-control",
         title: `${p.unnamedIconControls.length} icon-only control(s) without an accessible name: ${shortUrl(page)}`,
-        detail: `These buttons or links show only an icon and have no text, aria-label or title, so screen readers announce them as "button" or "link": ${p.unnamedIconControls.slice(0, 3).join("; ")}.`,
+        detail: `These buttons or links show only an icon and have no text, aria-label or title, so screen readers announce them as "button" or "link": ${p.unnamedIconControls.slice(0, 3).join(" · ")}.`,
         url: page,
         steps: [`Open ${page}`, "Open DevTools → Elements → Accessibility pane and select the icon button", "Observe its computed Name is empty"],
         screenshot: false,
@@ -499,7 +499,7 @@ async function policies(c: Ctx, until: number): Promise<void> {
       severity: sev,
       kind: KINDS[k],
       title: `No link to a ${NAMES[k]} on the site`,
-      detail: `None of the ${snaps.length} pages checked (${listUrls(snaps.map((p) => shortUrl(p.url)), 5)}) links to a ${NAMES[k]} (looked for links whose text or address mentions ${k === "privacy" ? '"privacy", "data protection" or "GDPR"' : k === "terms" ? '"terms", "conditions" or "legal"' : '"cookie policy"'}).${k === "cookie" && cookies.length ? ` The site sets ${cookies.length} cookie(s)${onlyEssential ? ", none of them for tracking or advertising, so consent is not needed; listing them in the privacy policy is enough" : ""}.` : ""}`,
+      detail: `None of the ${snaps.length} pages checked (${listUrls(snaps.map((p) => shortUrl(p.url)), 5)}) links to a ${NAMES[k]} (looked for links whose text or address mentions ${k === "privacy" ? '"privacy", "data protection" or "GDPR"' : k === "terms" ? '"terms", "conditions" or "legal"' : '"cookie policy"'}).${k === "cookie" && cookies.length ? ` The site sets ${cookies.length} cookie(s)${onlyEssential ? ", none of them for tracking or advertising, so consent is not needed. Listing them in the privacy policy is enough" : ""}.` : ""}`,
       url: root,
       steps: [`Open ${root}`, "Look through the footer and navigation links", `Observe there is no "${NAMES[k]}" link`],
       screenshot: false,
@@ -550,7 +550,7 @@ async function robots(c: Ctx): Promise<void> {
     const parsed = parseRobots(r.body);
     sitemaps = parsed.sitemaps;
     blocksAll = robotsBlocksAll(parsed);
-    if (blocksAll && privateSite) s.say("robots.txt keeps search engines out of the whole site; the site is private (signed-out visitors get a sign-in page), so that is intended.");
+    if (blocksAll && privateSite) s.say("robots.txt keeps search engines out of the whole site. The site is private (signed-out visitors get a sign-in page), so that is intended.");
     else if (blocksAll) {
       s.addFinding({ severity: "major", kind: "robots-blocks-all", title: "robots.txt blocks every search engine from the whole site", detail: `${url} contains "User-agent: *" with "Disallow: /", so search engines will not index any page. That is right for a staging site and wrong for a public one.`, url, steps: [`Open ${url}`, 'Observe the lines "User-agent: *" and "Disallow: /"'], screenshot: false });
     }
@@ -743,7 +743,7 @@ async function responsive(c: Ctx, until: number): Promise<void> {
         severity: g.severity,
         kind,
         title: kind === "horizontal-overflow" ? `Page is wider than the screen at ${g.widths.join(", ")} px: ${shortUrl(page)}` : `Tap targets smaller than 24×24 px at ${g.widths.join(", ")} px: ${shortUrl(page)}`,
-        detail: `${g.issue.detail}${g.issue.examples.length ? " Examples: " + g.issue.examples.join("; ") + "." : ""}`,
+        detail: `${g.issue.detail}${g.issue.examples.length ? " Examples: " + g.issue.examples.join(" · ") + "." : ""}`,
         url: page,
         steps: [`Open ${page}`, `Resize the window to ${first.width}×${first.height} (DevTools device toolbar, Ctrl+Shift+M)`, `Observe: ${g.issue.title}`],
         screenshot: false,
@@ -754,10 +754,10 @@ async function responsive(c: Ctx, until: number): Promise<void> {
     if (phone) c.phoneLayouts.set(page, phone);
     const small = extras.get(320)?.smallText.count ? extras.get(320)! : phone;
     if (small && small.smallText.count >= 3) {
-      s.addFinding({ severity: "minor", kind: "small-text", title: `Text smaller than 12 px on phones: ${shortUrl(page)}`, detail: `At ${small.width} px wide, ${small.smallText.count} text element(s) use a font smaller than 12 px, which is hard to read on a phone: ${small.smallText.examples.join("; ")}.`, url: page, steps: [`Open ${page}`, `Resize the window to ${small.width} px wide (DevTools device toolbar)`, `Observe the small text, e.g. ${small.smallText.examples[0]}`] });
+      s.addFinding({ severity: "minor", kind: "small-text", title: `Text smaller than 12 px on phones: ${shortUrl(page)}`, detail: `At ${small.width} px wide, ${small.smallText.count} text element(s) use a font smaller than 12 px, which is hard to read on a phone: ${small.smallText.examples.join(" · ")}.`, url: page, steps: [`Open ${page}`, `Resize the window to ${small.width} px wide (DevTools device toolbar)`, `Observe the small text, e.g. ${small.smallText.examples[0]}`] });
     }
     if (phone && desk && desk.navVisible >= 3 && phone.navVisible < desk.navVisible * 0.5 && !phone.hasToggle) {
-      s.addFinding({ severity: "major", kind: "content-hidden-on-mobile", title: `Main navigation is unreachable on phones: ${shortUrl(page)}`, detail: `At desktop width the main navigation shows ${desk.navVisible} links; at ${phone.width} px only ${phone.navVisible} are visible and there is no menu button to reach the rest.`, url: page, steps: [`Open ${page}`, `Resize the window to ${phone.width} px wide`, "Observe the navigation links disappear and no menu (☰) button appears"] });
+      s.addFinding({ severity: "major", kind: "content-hidden-on-mobile", title: `Main navigation is unreachable on phones: ${shortUrl(page)}`, detail: `At desktop width the main navigation shows ${desk.navVisible} links. At ${phone.width} px only ${phone.navVisible} are visible and there is no menu button to reach the rest.`, url: page, steps: [`Open ${page}`, `Resize the window to ${phone.width} px wide`, "Observe the navigation links disappear and no menu (☰) button appears"] });
     }
   }
   const noViewport = snaps.filter((p) => !p.viewport).map((p) => canonicalUrl(p.url)).filter((u) => !c.s.hasFindingOf("no-viewport-meta", u));
@@ -783,7 +783,7 @@ async function headerFooter(c: Ctx): Promise<void> {
     const diffs = inconsistentRegions(snaps.map((p) => ({ url: canonicalUrl(p.url), links: p[region]?.links ?? null, height: p[region]?.height ?? 0 })));
     for (const d of diffs.slice(0, 5)) {
       const parts = [d.missing.length ? `missing link(s) ${d.missing.slice(0, 5).map((x) => `"${x}"`).join(", ")}` : "", d.extra.length ? `extra link(s) ${d.extra.slice(0, 5).map((x) => `"${x}"`).join(", ")}` : "", d.height ? `height ${d.height.mine} px instead of ${d.height.usual} px` : ""].filter(Boolean);
-      s.addFinding({ severity: "minor", kind, title: `The ${region} on ${shortUrl(d.url)} differs from other pages`, detail: `Compared with most pages, the ${region} of ${d.url} has ${parts.join("; ")}.`, url: d.url, steps: [`Open ${c.root}`, `Open ${d.url}`, `Observe the ${region} changes: ${parts[0]}`], screenshot: false });
+      s.addFinding({ severity: "minor", kind, title: `The ${region} on ${shortUrl(d.url)} differs from other pages`, detail: `Compared with most pages, the ${region} of ${d.url} has ${parts.join(" · ")}.`, url: d.url, steps: [`Open ${c.root}`, `Open ${d.url}`, `Observe the ${region} changes: ${parts[0]}`], screenshot: false });
     }
   }
   for (const p of snaps) {
@@ -798,7 +798,7 @@ async function headerFooter(c: Ctx): Promise<void> {
       severity: "minor",
       kind: "header-footer-misaligned",
       title: `Header/footer misaligned on ${shortUrl(page)} (${[...new Set(problems.map((x) => x.at.label.split(" ")[0]))].join(" and ")})`,
-      detail: `On ${page}: ${problems.slice(0, 4).map((x) => `at ${x.at.label}, ${x.m}`).join("; ")}.`,
+      detail: `On ${page}: ${problems.slice(0, 4).map((x) => `at ${x.at.label}, ${x.m}`).join(" · ")}.`,
       url: page,
       steps: [`Open ${page}`, ...(first.at.label.startsWith("phone") ? [`Resize the window to ${first.at.size} (DevTools device toolbar)`] : [`Use a ${first.at.size} window`]), `Observe: ${first.m}`],
     });
@@ -874,7 +874,7 @@ async function browsers(c: Ctx, until: number): Promise<void> {
         if (cmp.blocked) {
           s.addFinding({ severity: "major", kind: "browser-blocked", title: `${shortUrl(p)} blocks ${ua.name}: ${cmp.blocked.slice(0, 90)}`, detail: `With the ${ua.name} user agent, ${cmp.blocked} (Chrome shows the page normally: "${b.title.slice(0, 60)}"). Visitors using ${ua.name} cannot use the page.`, url: p, steps: [...setup, `Observe: ${cmp.blocked}`] });
         } else if (cmp.differences.length) {
-          s.addFinding({ severity: "minor", kind: "browser-difference", title: `${shortUrl(p)} behaves differently in ${ua.name}`, detail: `With the ${ua.name} user agent the page shows ${cmp.differences.join("; ")}, compared with the normal browser.`, url: p, steps: [...setup, `Observe: ${cmp.differences[0]}`] });
+          s.addFinding({ severity: "minor", kind: "browser-difference", title: `${shortUrl(p)} behaves differently in ${ua.name}`, detail: `With the ${ua.name} user agent the page shows ${cmp.differences.join(" · ")}, compared with the normal browser.`, url: p, steps: [...setup, `Observe: ${cmp.differences[0]}`] });
         }
       }
     }

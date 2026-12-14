@@ -1,4 +1,4 @@
-// SpiderNetra Operations Portal: the business rules. Every HTTP route goes through this class, so authorization,
+// GQAT Operations Portal: the business rules. Every HTTP route goes through this class, so authorization,
 // tenant isolation, quotas, the assessment lifecycle and the audit trail are enforced in one place. Multi-step
 // changes run in a single SQLite write transaction (BEGIN IMMEDIATE), which also serializes quota reservations.
 import type { DatabaseSync } from "node:sqlite";
@@ -233,7 +233,7 @@ export class Portal {
     const org = role ? this.one("SELECT * FROM organizations WHERE id = ?", orgId) : undefined;
     if (!role || !org) throw notFound("organization");
     if (!orgCan(role, p)) throw forbidden();
-    if (write && org.status !== "active") throw new PortalError(423, "organization_suspended", "this organization is suspended; changes are not allowed");
+    if (write && org.status !== "active") throw new PortalError(423, "organization_suspended", "this organization is suspended. Changes are not allowed");
     return { org, role, actor: { kind: "user", user, role } };
   }
 
@@ -804,7 +804,7 @@ export class Portal {
       if (notAllowed.length) return block(403, "module_not_in_plan", `the plan does not include: ${notAllowed.join(", ")}`);
       if (!originAuthorized(input.targetUrl, this.scopeRules(project.id))) return block(403, "target_not_authorized", `${target} is not an authorized origin for this project`);
       if (input.safety === "full" && project.environment === "production") return block(403, "safety_not_allowed", "the full safety level is not allowed on a production project");
-      if (ent.blockedBy.includes("quota_exhausted")) return block(402, "quota_exhausted", `the monthly assessment quota (${ent.assessments.limit}) is used up; it resets ${ent.assessments.resetsAt.slice(0, 10)}`);
+      if (ent.blockedBy.includes("quota_exhausted")) return block(402, "quota_exhausted", `the monthly assessment quota (${ent.assessments.limit}) is used up. It resets ${ent.assessments.resetsAt.slice(0, 10)}`);
       if (ent.blockedBy.includes("concurrency_limit")) return block(429, "concurrency_limit", `the plan allows ${ent.plan.maxConcurrent} assessment(s) at a time`);
       this.run("INSERT INTO assessments (id, org_id, project_id, installation_id, target_origin, modules, safety, status, extension_version, start_key, last_activity_at, created_at, plan_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?)", id, inst.orgId, project.id, inst.id, target, JSON.stringify(input.modules), input.safety, input.extensionVersion ?? null, input.startKey, at, at, ent.plan.id);
       this.run("INSERT INTO usage_reservations (assessment_id, org_id, period, status, created_at, updated_at, term_id) VALUES (?, ?, ?, 'held', ?, ?, (SELECT term_id FROM subscriptions WHERE org_id = ?))", id, inst.orgId, this.period(), at, at, inst.orgId);
@@ -944,7 +944,7 @@ export class Portal {
       this.run("INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)", orgId, user.id, at);
       const snap = this.toPlan(free);
       this.run("INSERT INTO subscriptions (org_id, plan_id, status, period_start, period_end, grace_days, billing, credits_total, plan_snapshot, created_at, updated_at, term_id) VALUES (?, ?, 'active', ?, ?, 0, 'free', ?, ?, ?, ?, ?)", orgId, free.id, at, this.iso(snap.validityDays * DAY), snap.scanQuota, JSON.stringify(snap), at, at, newId("term"));
-      this.run("INSERT INTO projects (id, org_id, name, description, environment, created_by, created_at) VALUES (?, ?, 'My scans', 'Sites scanned from the SpiderNetra extension.', 'qa', ?, ?)", newId("prj"), orgId, user.id, at);
+      this.run("INSERT INTO projects (id, org_id, name, description, environment, created_by, created_at) VALUES (?, ?, 'My scans', 'Sites scanned from the GQAT extension.', 'qa', ?, ?)", newId("prj"), orgId, user.id, at);
       this.audit({ kind: "user", user, role: "owner" }, { action: "account.register", resourceType: "user", resourceId: user.id, orgId, details: { source: input.source, plan: snap.name, scans: snap.scanQuota } });
       return user;
     });
@@ -1029,7 +1029,7 @@ export class Portal {
     if (!ent.canStart) {
       const why = ent.blockedBy[0]!;
       const status = why === "organization_suspended" ? 403 : why === "concurrency_limit" ? 429 : 402;
-      throw new PortalError(status, why, why === "quota_exhausted" ? "you have used all your scans; choose a plan to continue" : why === "subscription_inactive" ? "your plan has expired; renew to continue scanning" : why === "concurrency_limit" ? "another scan is still running" : "this workspace is suspended");
+      throw new PortalError(status, why, why === "quota_exhausted" ? "you have used all your scans. Choose a plan to continue" : why === "subscription_inactive" ? "your plan has expired. Renew to continue scanning" : why === "concurrency_limit" ? "another scan is still running" : "this workspace is suspended");
     }
     let project = this.one("SELECT * FROM projects WHERE org_id = ? AND archived_at IS NULL ORDER BY created_at LIMIT 1", ws.orgId);
     const canAuthorize = ws.personal || orgCan(ws.role, "scopes.manage");
@@ -1041,7 +1041,7 @@ export class Portal {
     const rules = this.scopeRules(project.id);
     const missing = origins.filter((o) => !originAuthorized(o, rules));
     if (missing.length) {
-      if (!canAuthorize) throw new PortalError(403, "target_not_authorized", `${missing.join(", ")} is not authorized for this workspace; ask a workspace admin`);
+      if (!canAuthorize) throw new PortalError(403, "target_not_authorized", `${missing.join(", ")} is not authorized for this workspace. Ask a workspace admin`);
       if (!input.authorizationConfirmed) throw new PortalError(403, "authorization_required", "confirm that you own or are authorized to test this site");
       const actor: Actor = { kind: "user", user, role: ws.role };
       for (const o of missing) this.addScope(actor, ws.orgId, project.id, { origin: o, reason: `Authorization confirmed by ${user.email} when starting a scan from the extension` });
@@ -1129,7 +1129,7 @@ export class Portal {
     return this.tx(() => {
       const s = this.one("SELECT * FROM subscriptions WHERE org_id = ?", orgId);
       if (!s) throw notFound("subscription");
-      if (s.credits_total === null) throw new PortalError(409, "not_a_scan_plan", "this workspace is on an organization plan; use Change subscription or a quota override");
+      if (s.credits_total === null) throw new PortalError(409, "not_a_scan_plan", "this workspace is on an organization plan. Use Change subscription or a quota override");
       const used = Number(this.one("SELECT COUNT(*) AS n FROM usage_reservations WHERE org_id = ? AND term_id = ? AND status IN ('held', 'consumed')", orgId, s.term_id)!.n);
       const total = Number(s.credits_total) + scans;
       if (total < used) throw invalid(`scans can't go below the ${used} already used (the most you can remove is ${Number(s.credits_total) - used})`);

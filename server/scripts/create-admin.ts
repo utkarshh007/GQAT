@@ -3,7 +3,7 @@
 // There is no public sign-up: the first super admin is created here, on the server host.
 import { randomBytes } from "node:crypto";
 import { loadConfig } from "../src/config.ts";
-import { LicenceStore } from "../src/licences.ts";
+import { Store } from "../src/store.ts";
 import { Portal } from "../src/portal/portal.ts";
 import { PLATFORM_ROLES, type PlatformRole } from "../src/portal/rbac.ts";
 
@@ -13,7 +13,7 @@ if (!email || !name || !PLATFORM_ROLES.includes(role as PlatformRole)) {
   process.exit(1);
 }
 const config = loadConfig();
-const store = new LicenceStore(config.databasePath);
+const store = new Store(config.databasePath);
 try {
   const portal = new Portal(store.db);
   const password = randomBytes(18).toString("base64url");
