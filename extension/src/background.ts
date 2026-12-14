@@ -6,7 +6,7 @@ import { inScope, normalizeScope, parseScopeEntry, scopeRoot } from "./engine/sc
 import { accountApi, BLOCK_REASONS, getAccount, setAccount } from "./shared/account.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
 import type { ActiveRun, BackgroundBroadcast, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, Settings, StartReply } from "./shared/types.ts";
-import { buildHtmlReport } from "./engine/report.ts";
+import { buildHtmlReport, reportFileName } from "./engine/report.ts";
 import { trustedSender } from "./shared/trust.ts";
 import { BridgeMissingError, bridgeTransport } from "./bridge-transport.ts";
 import { ALL_MODES, normalizeSettings, SEVERITIES } from "./shared/types.ts";
@@ -283,7 +283,7 @@ async function saveReport(r: RunRecord): Promise<void> {
 
 // ---------- messages ----------
 
-const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot", "pdf", "runs"]);
+const MESSAGE_TYPES = new Set(["start", "stop", "status", "screenshot", "pdf", "runs", "print-ready"]);
 
 /** Every scan running in this browser, whichever tab it is in, so the panel can show and stop it from any tab. */
 async function activeRuns(): Promise<ActiveRun[]> {
@@ -314,8 +314,58 @@ const PDF_OPTIONS = {
 
 /** The PDF report: the HTML report printed by the browser itself in a background tab that is closed afterwards. */
 async function reportPdf(reportId: string): Promise<PdfReply> {
-  // Firefox gives extensions no way to print a page to PDF data.
-  return __FIREFOX__ ? { ok: false, error: "In Firefox, download the HTML report, open it and use Print → Save to PDF." } : chromePdf(reportId);
+  return __FIREFOX__ ? firefoxPdf(reportId) : chromePdf(reportId);
+}
+
+/** Firefox print pages waiting to say they are ready, by report id (see print.ts). */
+const printReady = new Map<string, (ok: boolean) => void>();
+
+/**
+ * Firefox has no printToPDF for extensions, but tabs.saveAsPDF saves the active tab as a PDF through Firefox's own
+ * Save dialog. The report is opened in a tab of its own (print.html), saved with the same A4 page and footer as the
+ * Chrome PDF (the report's @page rules set the margins), and the tab is closed again.
+ */
+async function firefoxPdf(reportId: string): Promise<PdfReply> {
+  const rec = (await chrome.storage.local.get("report:" + reportId))["report:" + reportId] as RunRecord | undefined;
+  if (!rec) return { ok: false, error: "This report no longer exists." };
+  const tabs = (globalThis as any).browser?.tabs;
+  if (typeof tabs?.saveAsPDF !== "function") return { ok: false, error: "This version of Firefox cannot save a PDF from an extension. Download the HTML report, open it and use Print → Save to PDF." };
+  const ready = new Promise<boolean>((resolve) => {
+    printReady.set(reportId, resolve);
+    setTimeout(() => resolve(false), 30_000);
+  });
+  // saveAsPDF saves the active tab, so the report tab is opened in front.
+  const tab = await chrome.tabs.create({ url: chrome.runtime.getURL(`print.html?report=${encodeURIComponent(reportId)}`), active: true });
+  try {
+    if (!(await ready)) return { ok: false, error: "Could not open the report to save it as a PDF." };
+    const status: string = await tabs.saveAsPDF({
+      toFileName: `${reportFileName(rec)}.pdf`,
+      paperSizeUnit: 0, // inches
+      paperWidth: 8.27,
+      paperHeight: 11.69,
+      orientation: 0,
+      marginTop: 0.63,
+      marginBottom: 0.67,
+      marginLeft: 0.51,
+      marginRight: 0.51,
+      shrinkToFit: false,
+      scaling: 1,
+      showBackgroundColors: true,
+      showBackgroundImages: true,
+      headerLeft: "",
+      headerCenter: "",
+      headerRight: "",
+      footerLeft: "Netras by Assurex · Autonomous QA & Security Report",
+      footerCenter: "STRICTLY CONFIDENTIAL",
+      footerRight: "Page &PT", // "Page 3 of 73"
+    });
+    return { ok: true, saved: status === "saved" || status === "replaced" };
+  } catch (err) {
+    return { ok: false, error: `Could not create the PDF: ${err instanceof Error ? err.message : String(err)}` };
+  } finally {
+    printReady.delete(reportId);
+    if (tab.id !== undefined) await chrome.tabs.remove(tab.id).catch(() => {});
+  }
 }
 
 async function chromePdf(reportId: string): Promise<PdfReply> {
@@ -352,6 +402,10 @@ chrome.runtime.onMessage.addListener((msg: PanelMessage, sender, reply) => {
   }
   void (async () => {
     if (msg.type === "runs") return reply(await activeRuns());
+    if (msg.type === "print-ready") {
+      printReady.get(msg.reportId)?.(msg.ok === true);
+      return reply({ ok: true });
+    }
     if (msg.type === "pdf") return reply(typeof msg.reportId === "string" && /^run-[\w-]{1,60}$/.test(msg.reportId) ? await reportPdf(msg.reportId) : { ok: false, error: "Unknown report." });
     const tabId = msg.tabId ?? (await activeTabId());
     if (tabId === undefined) return reply({ ok: false, error: "No tab to test." });

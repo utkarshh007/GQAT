@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<title>SpiderNetra — Deployment Guide (Hinglish)</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  @page :first { margin: 0; }
+  :root { --red:#e4344a; --red-d:#b8243a; --ink:#1d1d24; --mute:#5d6170; --line:#e3e5ea; --soft:#f6f7f9; --green:#15803d; --amber:#b45309; --blue:#1d4ed8; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin:0; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--ink); font-size: 10.6pt; line-height: 1.5; }
+  h1,h2,h3 { line-height: 1.2; margin: 0; }
+  section { page-break-before: always; }
+  .sec-head { display:flex; align-items:center; gap:12px; margin-bottom: 10px; }
+  .sec-num { flex:none; width:40px; height:40px; border-radius:10px; background:var(--red); color:#fff; font-weight:800; font-size:18pt; display:flex; align-items:center; justify-content:center; }
+  .sec-head h2 { font-size: 19pt; }
+  .sec-head .kicker { font-size: 9pt; letter-spacing: .08em; text-transform: uppercase; color: var(--red); font-weight:700; }
+  h3 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; page-break-after: avoid; }
+  .tight h3 { margin: 10px 0 4px; } .tight pre { margin: 5px 0; } .tight td, .tight th { padding: 4px 8px; }
+  p { margin: 6px 0; }
+  .lead { font-size: 11.5pt; color: #33363f; }
+  code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.4pt; }
+  code { background: #f1f2f5; padding: 1px 5px; border-radius: 4px; }
+  pre { background: #16171d; color: #e9ebf0; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 9pt; line-height: 1.45; white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
+  pre .c { color: #8b93a7; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 10px 0; page-break-inside: avoid; background: #fff; }
+  .tip { border-left: 5px solid var(--green); background: #f0fbf3; border-color: #cdebd6; }
+  .warn { border-left: 5px solid var(--amber); background: #fff8ec; border-color: #f3dfbd; }
+  .stop { border-left: 5px solid var(--red); background: #fff2f4; border-color: #f6cdd3; }
+  .box b.t { display:block; margin-bottom: 3px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.6pt; page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-size: 8.8pt; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 8px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 2px 0 8px 38px; page-break-inside: avoid; }
+  ol.steps > li::before { content: counter(s); position:absolute; left:0; top:0; width:26px; height:26px; border-radius:50%; background: var(--ink); color:#fff; font-weight:700; font-size:10pt; display:flex; align-items:center; justify-content:center; }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:10px 12px; page-break-inside: avoid; }
+  .card h4 { margin:0 0 4px; font-size: 11pt; }
+  .pill { display:inline-block; font-size: 8pt; font-weight:700; padding: 1px 8px; border-radius: 99px; background:#eef0f4; color: var(--mute); }
+  .pill.req { background: #fde7ea; color: var(--red-d); }
+  .pill.opt { background: #e8f6ec; color: var(--green); }
+  .check li { list-style: none; margin-left: -18px; padding-left: 24px; position: relative; margin-bottom: 4px; }
+  .check li::before { content: ""; position:absolute; left:0; top:4px; width:13px; height:13px; border:2px solid var(--ink); border-radius:3px; }
+  svg { display:block; max-width:100%; }
+  .fig { margin: 10px 0; page-break-inside: avoid; }
+  .fig figcaption { font-size: 8.8pt; color: var(--mute); text-align:center; margin-top: 4px; }
+
+  /* cover */
+  .cover { height: 297mm; width: 210mm; background: #121218; color:#fff; position: relative; overflow: hidden; page-break-after: always; }
+  .cover .band { position:absolute; left:0; top:0; bottom:0; width: 14mm; background: var(--red); }
+  .cover .inner { position:absolute; left: 30mm; right: 22mm; top: 42mm; }
+  .cover .brand { font-size: 12pt; letter-spacing: .2em; text-transform: uppercase; color: #ff8a9a; font-weight:700; }
+  .cover h1 { font-size: 38pt; margin: 10mm 0 6mm; line-height: 1.05; }
+  .cover h1 span { color: var(--red); }
+  .cover .sub { font-size: 14pt; color: #c9ccd6; max-width: 140mm; }
+  .cover .spider { position:absolute; right: 16mm; bottom: 26mm; width: 74mm; opacity: .95; }
+  .cover .meta { position:absolute; left: 30mm; bottom: 24mm; font-size: 10pt; color: #9da2b3; }
+  .cover .meta b { color:#fff; }
+  .toc { margin-top: 14mm; font-size: 11pt; color:#d9dbe3; columns: 2; column-gap: 10mm; }
+  .toc div { break-inside: avoid; margin-bottom: 3px; }
+  .toc b { color: var(--red); display:inline-block; width: 7mm; }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<div class="cover">
+  <div class="band"></div>
+  <div class="inner">
+    <div class="brand">Netras by Assurex</div>
+    <h1>SpiderNetra<br><span>Deployment Kit</span></h1>
+    <div class="sub"><b style="color:#fff">https://spider.netras.ai</b> — Hostinger server se lekar Chrome Web Store tak, aur aam user ke "install karo, login karo, scan karo" tak. Simple Hinglish, step by step.</div>
+    <div class="toc">
+      <div><b>0</b>Kit aur team: kaun kya karega</div>
+      <div><b>1</b>Pehle samjho: 3 hisse</div>
+      <div><b>2</b>Poora safar ek nazar mein</div>
+      <div><b>3</b>Hostinger server + DNS</div>
+      <div><b>4</b>Server pe SpiderNetra chalana</div>
+      <div><b>5</b>Email, payment, AI (optional)</div>
+      <div><b>6</b>Admin portal: user management</div>
+      <div><b>7</b>Extension ko store pe daalna</div>
+      <div><b>8</b>Launch se pehle — 2 zaroori fix</div>
+      <div><b>9</b>User ka experience</div>
+      <div><b>10</b>Firefox users</div>
+      <div><b>11</b>Backup, update, nigrani</div>
+      <div><b>12</b>Problem aaye toh</div>
+      <div><b>13</b>Final launch checklist</div>
+    </div>
+  </div>
+  <div class="spider" style="color:#e4344a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="SpiderNetra"><g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><path d="M840 862 Q752 785 706 662 L768 446"/><path d="M1092 862 Q1180 785 1226 662 L1164 446"/><path d="M856 944 Q735 912 632 850 L547 646"/><path d="M1076 944 Q1197 912 1300 850 L1385 646"/><path d="M862 966 Q735 988 614 1052 L526 1268"/><path d="M1070 966 Q1197 988 1318 1052 L1406 1268"/><path d="M843 1028 Q745 1100 684 1208 Q700 1350 746 1482"/><path d="M1089 1028 Q1187 1100 1248 1208 Q1232 1350 1186 1482"/><path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/><ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/><path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg></div>
+  <div class="meta"><b>Version:</b> December 2026 &nbsp;·&nbsp; <b>Kiske liye:</b> SpiderNetra project team</div>
+</div>
+
+<!-- ============ 0 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">0</div><div><div class="kicker">Start here</div><h2>Kit mein kya hai, aur kaun kya karega</h2></div></div>
+  <table>
+    <tr><th style="width:38%">File</th><th>Kya hai</th></tr>
+    <tr><td><code>README.txt</code></td><td>Shuru kahan se karein — 1 minute ka note</td></tr>
+    <tr><td><code>SpiderNetra-Deployment-Guide.pdf</code></td><td>Yeh guide — poora safar step by step</td></tr>
+    <tr><td><code>env.production.template</code></td><td>Server ki settings file, <code>spider.netras.ai</code> pehle se bhara. Isme secrets <b>nahi</b> hain — woh server pe bharne hain</td></tr>
+    <tr><td><code>server-commands.txt</code></td><td>Server ki saari commands, sahi order mein, copy-paste ke liye</td></tr>
+    <tr><td><code>SpiderNetra-User-Guide.pdf</code></td><td>Ek page — aam users ko bhejne ke liye (install → login → scan)</td></tr>
+  </table>
+
+  <h3>Kaun kya karega</h3>
+  <div class="grid2">
+    <div class="card"><h4>🖥️ Server owner</h4><p style="font-size:9.6pt">Hostinger VPS, DNS record, server pe install, backup, update. <b>Sections 3, 4, 5, 11.</b> Root password sirf iske paas.</p></div>
+    <div class="card"><h4>🧩 Extension publisher</h4><p style="font-size:9.6pt">Release build, Chrome/Edge/Firefox store upload, store listing aur review. <b>Sections 7, 10.</b></p></div>
+    <div class="card"><h4>👤 Portal admin</h4><p style="font-size:9.6pt">Team admins banana, customers, plans, quota, audit, email settings. <b>Sections 5, 6.</b></p></div>
+    <div class="card"><h4>🛠️ Developer</h4><p style="font-size:9.6pt">Launch se pehle ke 2 code fix, aur store mein jaane se pehle saara code GitHub pe. <b>Section 8.</b></p></div>
+  </div>
+
+  <h3>Yeh cheezein kit mein nahi hain — alag se, safe tareeke se do</h3>
+  <table>
+    <tr><th style="width:38%">Cheez</th><th>Kisko</th></tr>
+    <tr><td>Hostinger login / VPS root password</td><td>Sirf server owner</td></tr>
+    <tr><td>GitHub repo access (<code>MaRk-Evil/netras-spider</code>)</td><td>Server owner, developer, publisher</td></tr>
+    <tr><td>Gmail app password, Anthropic key, Razorpay keys</td><td>Server owner / portal admin — seedha server ya portal mein daalein</td></tr>
+    <tr><td>Chrome Web Store / Edge / Firefox developer accounts</td><td>Extension publisher</td></tr>
+  </table>
+  <div class="box stop"><b class="t">Secrets ka niyam</b>Passwords aur keys kabhi chat, email, WhatsApp, GitHub ya is kit mein mat daalo. Password manager se share karo.</div>
+</section>
+
+<!-- ============ 1 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">1</div><div><div class="kicker">Basics</div><h2>Pehle samjho: SpiderNetra ke 3 hisse</h2></div></div>
+  <p class="lead">SpiderNetra ek <b>browser extension</b> hai jo kisi website ko apne aap test karta hai — buttons dabata hai, forms bharta hai, security check karta hai, aur end mein ek PDF report deta hai. Isko logon tak pahunchane ke liye 3 cheezein chahiye:</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="13">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <!-- users -->
+    <rect x="10" y="30" width="200" height="240" rx="14" fill="#f6f7f9" stroke="#e3e5ea"/>
+    <text x="110" y="56" text-anchor="middle" font-weight="700" font-size="14">Users ke computer</text>
+    <rect x="28" y="72" width="164" height="70" rx="10" fill="#fff" stroke="#e4344a" stroke-width="2"/>
+    <text x="110" y="100" text-anchor="middle" font-weight="700" fill="#b8243a">② Extension</text>
+    <text x="110" y="120" text-anchor="middle" fill="#5d6170" font-size="11.5">Chrome / Edge / Firefox</text>
+    <rect x="28" y="160" width="164" height="90" rx="10" fill="#fff" stroke="#b45309" stroke-dasharray="5 4" stroke-width="2"/>
+    <text x="110" y="188" text-anchor="middle" font-weight="700" fill="#b45309">③ Bridge</text>
+    <text x="110" y="208" text-anchor="middle" fill="#5d6170" font-size="11.5">sirf Firefox users ke</text>
+    <text x="110" y="226" text-anchor="middle" fill="#5d6170" font-size="11.5">liye, chhota helper</text>
+    <!-- server -->
+    <rect x="280" y="60" width="200" height="180" rx="14" fill="#16171d"/>
+    <text x="380" y="92" text-anchor="middle" font-weight="700" fill="#fff" font-size="14">① Netras Server</text>
+    <text x="380" y="116" text-anchor="middle" fill="#c9ccd6" font-size="11.5">spider.netras.ai</text>
+    <rect x="300" y="132" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="154" text-anchor="middle" fill="#fff" font-size="12">Login · Plans · Limits</text>
+    <rect x="300" y="174" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="196" text-anchor="middle" fill="#fff" font-size="12">Admin Portal (/portal)</text>
+    <!-- ai -->
+    <rect x="550" y="100" width="160" height="100" rx="14" fill="#fff" stroke="#e3e5ea"/>
+    <text x="630" y="135" text-anchor="middle" font-weight="700">Claude AI</text>
+    <text x="630" y="155" text-anchor="middle" fill="#5d6170" font-size="11.5">smart dimaag</text>
+    <text x="630" y="175" text-anchor="middle" font-size="10.5" fill="#15803d">(optional)</text>
+    <line x1="194" y1="107" x2="276" y2="140" stroke="#5d6170" stroke-width="2" marker-end="url(#ar)"/>
+    <line x1="485" y1="150" x2="546" y2="150" stroke="#5d6170" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+    <text x="236" y="112" text-anchor="middle" fill="#5d6170" font-size="11">login</text>
+  </svg>
+  <figcaption>Server ek baar aap lagate ho. Extension har user apne browser mein store se daalta hai.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th style="width:22%">Hissa</th><th>Kya karta hai</th><th style="width:24%">Kaun lagata hai</th></tr>
+    <tr><td><b>① Netras Server</b></td><td>User ka login, account, plan, "kitne scan bache", admin portal. Ek hi chhota server, ek hi database file.</td><td>Aap — sirf <b>ek baar</b></td></tr>
+    <tr><td><b>② Extension</b></td><td>Asli kaam: website kholna, test karna, report banana. Test user ke browser mein hi chalta hai.</td><td>Har user — store se ek click</td></tr>
+    <tr><td><b>③ Bridge</b></td><td>Firefox extension ko "browser chalane" ki permission nahi deta, isliye yeh chhota program wo kaam karta hai.</td><td>Sirf Firefox users</td></tr>
+  </table>
+
+  <div class="box tip"><b class="t">Simple example</b>Socho server ek <b>bank ki branch</b> hai (account, balance, rules) aur extension ek <b>ATM card</b> hai jo har customer ke paas hai. Card se kaam customer khud karta hai, par har transaction branch se check hota hai.</div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">2</div><div><div class="kicker">Roadmap</div><h2>Poora safar ek nazar mein</h2></div></div>
+  <p class="lead">Kul 6 phases. Pehle 5 aap karte ho (ek baar), 6th phase har naya user karta hai — aur woh sirf 2 minute ka hai.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 430" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial">
+    <path d="M70 60 H650 Q690 60 690 100 V150 Q690 190 650 190 H70 Q30 190 30 230 V270 Q30 310 70 310 H650" fill="none" stroke="#e3e5ea" stroke-width="10" stroke-linecap="round"/>
+    <g font-size="12.5">
+      <circle cx="90" cy="60" r="26" fill="#e4344a"/><text x="90" y="66" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">1</text>
+      <text x="90" y="108" text-anchor="middle" font-weight="700">Domain + Server</text><text x="90" y="125" text-anchor="middle" fill="#5d6170" font-size="11">~1 ghanta</text>
+      <circle cx="300" cy="60" r="26" fill="#e4344a"/><text x="300" y="66" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">2</text>
+      <text x="300" y="108" text-anchor="middle" font-weight="700">Server pe app chalao</text><text x="300" y="125" text-anchor="middle" fill="#5d6170" font-size="11">~30 minute</text>
+      <circle cx="510" cy="60" r="26" fill="#e4344a"/><text x="510" y="66" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">3</text>
+      <text x="510" y="108" text-anchor="middle" font-weight="700">Email · Payment · AI</text><text x="510" y="125" text-anchor="middle" fill="#5d6170" font-size="11">optional, ~1 ghanta</text>
+      <circle cx="510" cy="190" r="26" fill="#e4344a"/><text x="510" y="196" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">4</text>
+      <text x="510" y="238" text-anchor="middle" font-weight="700">Launch se pehle 2 fix</text><text x="510" y="255" text-anchor="middle" fill="#5d6170" font-size="11">code change, 1 din</text>
+      <circle cx="250" cy="190" r="26" fill="#e4344a"/><text x="250" y="196" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">5</text>
+      <text x="250" y="238" text-anchor="middle" font-weight="700">Stores pe upload</text><text x="250" y="255" text-anchor="middle" fill="#5d6170" font-size="11">review: kuch din</text>
+      <circle cx="330" cy="310" r="30" fill="#15803d"/><text x="330" y="317" text-anchor="middle" fill="#fff" font-weight="800" font-size="18">6</text>
+      <text x="330" y="362" text-anchor="middle" font-weight="700" font-size="14">User: Install → Login → Scan</text><text x="330" y="380" text-anchor="middle" fill="#5d6170" font-size="11.5">har user, ~2 minute</text>
+    </g>
+    <rect x="460" y="290" width="240" height="120" rx="12" fill="#f6f7f9" stroke="#e3e5ea"/>
+    <text x="580" y="318" text-anchor="middle" font-weight="700" font-size="13">Total time (pehli baar)</text>
+    <text x="580" y="350" text-anchor="middle" font-weight="800" font-size="24" fill="#e4344a">2–3 din</text>
+    <text x="580" y="374" text-anchor="middle" fill="#5d6170" font-size="11">zyada time store review</text>
+    <text x="580" y="390" text-anchor="middle" fill="#5d6170" font-size="11">ka hota hai, aapka nahi</text>
+  </svg>
+  </figure>
+
+</section>
+
+<section>
+  <div class="sec-head"><div class="sec-num">✓</div><div><div class="kicker">Shopping list</div><h2>Shuru karne se pehle — yeh list ready rakho</h2></div></div>
+  <p class="lead">Yeh sab pehle se ready ho toh poora kaam bina rukawat ho jayega. Laal wale <b>zaroori</b> hain, hare wale baad mein bhi kar sakte ho.</p>
+  <table>
+    <tr><th>Cheez</th><th>Kyun</th><th>Andaazan kharcha</th><th></th></tr>
+    <tr><td><b>Domain</b> — <code>netras.ai</code></td><td>Extension ko pata hona chahiye server kahan hai. Bina https domain ke release ban hi nahi sakta.</td><td>Pehle se hai ✓</td><td><span class="pill req">Zaroori</span></td></tr>
+    <tr><td><b>Server (VPS)</b> — Linux, 1 CPU, 1 GB RAM</td><td>Netras server 24×7 chalne ke liye. DigitalOcean, Hetzner, AWS Lightsail, koi bhi.</td><td>₹400–1,000 / mahina</td><td><span class="pill req">Zaroori</span></td></tr>
+    <tr><td><b>Chrome Web Store developer account</b></td><td>Chrome users tak extension pahunchane ke liye.</td><td>$5 ek baar</td><td><span class="pill req">Zaroori</span></td></tr>
+    <tr><td><b>Microsoft Partner Center</b> (Edge Add-ons)</td><td>Edge users ke liye.</td><td>Free</td><td><span class="pill opt">Achha hai</span></td></tr>
+    <tr><td><b>Firefox Add-ons (AMO) account</b></td><td>Firefox users ke liye.</td><td>Free</td><td><span class="pill opt">Optional</span></td></tr>
+    <tr><td><b>Gmail app password</b> (ya koi SMTP)</td><td>Welcome mail, password reset mail.</td><td>Free</td><td><span class="pill opt">Strongly suggested</span></td></tr>
+    <tr><td><b>Anthropic API key</b></td><td>Claude AI wala smart brain. Bina iske built-in rules chalte hain.</td><td>Usage ke hisaab se</td><td><span class="pill opt">Optional</span></td></tr>
+    <tr><td><b>Razorpay account</b></td><td>Users khud plan khareed sakein.</td><td>Per-transaction fee</td><td><span class="pill opt">Optional</span></td></tr>
+    <tr><td><b>Privacy policy page</b></td><td>Stores maangte hain, kyunki extension website data padhta hai.</td><td>Free (apni site pe)</td><td><span class="pill req">Zaroori</span></td></tr>
+  </table>
+  <p style="font-size:9pt;color:var(--mute)">Kharche andaaze hain, Dec 2026 ke hisaab se — provider ke page pe confirm kar lo.</p>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="tight">
+  <div class="sec-head"><div class="sec-num">3</div><div><div class="kicker">Phase 1</div><h2>Server lena aur spider.netras.ai jodna</h2></div></div>
+  <p class="lead">Domain <code>netras.ai</code> pehle se hai aur uska DNS <b>Hostinger</b> pe hai (nameservers <code>ns1/ns2.dns-parking.com</code>). Isliye server bhi <b>Hostinger VPS</b> lo — sab ek hi account mein rahega.</p>
+
+  <div class="box tip"><b class="t">1 CPU / 1 GB RAM kaafi hai — admin portal ke saath bhi</b>Scan ka bhaari kaam user ke <b>browser</b> mein hota hai, server pe nahi. Server sirf login, plans, limits aur admin portal chalata hai: OS + Docker + Caddy + Netras milake ~500 MB. Hostinger ka sabse chhota plan <b>KVM 1</b> (isme 4 GB RAM milti hai) aaram se chalega. Upgrade tab karo jab CPU lagataar 80% se upar rahe — hPanel mein ek click, data wahin rehta hai.</div>
+
+  <h3>A. Hostinger VPS khareedo</h3>
+  <ol class="steps">
+    <li><code>hostinger.com</code> pe <b>usi account</b> se login karo jisme <code>netras.ai</code> hai → <b>VPS</b> → <b>KVM 1</b> → period chuno → payment.</li>
+    <li>Setup screen: <b>Location</b> = India (Mumbai) · <b>Operating system</b> = <b>Plain OS → Ubuntu 24.04</b> (CyberPanel/cPanel wala option <b>mat</b> lena) · <b>Root password</b> = strong password, password manager mein save karo.</li>
+    <li>5–10 minute baad hPanel → <b>VPS → Overview</b> mein <b>IPv4 address</b> dikhega (jaise <code>82.25.xx.xx</code>). Note karo.</li>
+    <li>hPanel → VPS → <b>Security → Firewall</b>: agar koi rule bana hai toh ports <b>22</b> (login), <b>80</b> (certificate), <b>443</b> (https) <b>allow</b> karo. Koi firewall nahi bana = sab khula hai, kuch nahi karna.</li>
+    <li>Laptop ke PowerShell se test karo: <code>ssh root@82.25.xx.xx</code> → <code>yes</code> → root password. <code>root@...:~#</code> dikha = aap server ke andar ho.</li>
+  </ol>
+
+  <h3>B. spider.netras.ai ko server se jodo (DNS)</h3>
+  <ol class="steps">
+    <li>hPanel → <b>Domains</b> → <code>netras.ai</code> → <b>DNS / Nameservers</b> → <b>Manage DNS records</b>.</li>
+    <li>Naya record add karo:
+      <table style="margin-top:6px"><tr><th>Type</th><th>Name</th><th>Points to</th><th>TTL</th></tr><tr><td>A</td><td><code>spider</code></td><td>VPS ka IPv4</td><td>300</td></tr></table>
+      <b>Sirf yeh naya record add karo.</b> <code>netras.ai</code> ke purane records mat chhedo — main website unhi se chalti hai.</li>
+    <li>10–30 minute baad laptop ke PowerShell mein check karo:
+<pre>Resolve-DnsName spider.netras.ai      <span class="c"># jawab mein VPS ka IP aana chahiye</span></pre></li>
+  </ol>
+
+
+  <div class="box warn"><b class="t">Dhyaan do</b>DNS lagne se <b>pehle</b> server start mat karna (https certificate fail hoga) · SpiderNetra <b>ek hi server</b> pe chalao · <b>root password</b> sirf server sambhalne wale 1–2 logon ke paas — chat/email/WhatsApp pe kabhi nahi.</div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="tight">
+  <div class="sec-head"><div class="sec-num">4</div><div><div class="kicker">Phase 2</div><h2>Server pe SpiderNetra chalana</h2></div></div>
+  <p class="lead">Server pe login karo (Windows pe <b>PowerShell</b> se: <code>ssh root@82.25.xx.xx</code>) aur yeh commands ek-ek karke chalao. Har command ke saath likha hai woh kya karti hai.</p>
+
+  <h3>Step 1 — Docker install karo (ek baar)</h3>
+<pre>curl -fsSL https://get.docker.com | sh       <span class="c"># Docker = woh dabba jisme app chalta hai</span></pre>
+
+  <h3>Step 2 — Code laao</h3>
+<pre>git clone -b feat/operations-portal https://github.com/MaRk-Evil/netras-spider.git spidernetra
+cd spidernetra</pre>
+  <p style="font-size:9.6pt">Repo private hai toh GitHub username aur ek <b>personal access token</b> maangega (password nahi). Branch <code>feat/operations-portal</code> mein latest code hai; <code>main</code> mein merge hone ke baad <code>-b ...</code> hata dena.</p>
+
+  <h3>Step 3 — Settings file banao</h3>
+<p>Kit mein <code>env.production.template</code> hai — usme <code>spider.netras.ai</code> pehle se bhara hai. Laptop ke PowerShell se (kit folder mein) server pe bhejo:</p>
+<pre>scp env.production.template root@82.25.xx.xx:/root/spidernetra/deploy/.env.production</pre>
+<p>Phir server pe:</p>
+<pre>chmod 600 deploy/.env.production              <span class="c"># sirf root padh sake</span>
+openssl rand -hex 32                          <span class="c"># lamba secret banega — SETTINGS_KEY mein daalo</span>
+nano deploy/.env.production                   <span class="c"># ACME_EMAIL aur SETTINGS_KEY bharo · Ctrl+O save · Ctrl+X bahar</span></pre>
+
+  <table>
+    <tr><th style="width:30%">Setting</th><th style="width:35%">Kya likhna hai</th><th>Matlab</th></tr>
+    <tr><td><code>DOMAIN</code></td><td><code>spider.netras.ai</code></td><td>Server address <span class="pill opt">bhara hua</span></td></tr>
+    <tr><td><code>ACME_EMAIL</code></td><td><code>ops@netras.ai</code></td><td>Certificate expiry ki mail yahan aayegi</td></tr>
+    <tr><td><code>PORTAL_ORIGIN</code></td><td><code>https://spider.netras.ai</code></td><td>Exact wahi address jo browser mein dikhega</td></tr>
+    <tr><td><code>NODE_ENV</code></td><td><code>production</code></td><td>Live mode, safety on</td></tr>
+    <tr><td><code>COOKIE_SECURE</code></td><td><code>1</code></td><td>Login cookie sirf https pe</td></tr>
+    <tr><td><code>SETTINGS_KEY</code></td><td>upar wala lamba secret</td><td>Email password ko lock karke rakhta hai</td></tr>
+    <tr><td><code>ALLOWED_EXTENSION_IDS</code></td><td><b>abhi khaali chhodo</b></td><td>Section 7 padho</td></tr>
+    <tr><td><code>PAYMENT_PROVIDER</code></td><td><b>khaali chhodo</b> jab tak Razorpay keys na hon</td><td>Isme <code>razorpay</code> likha aur keys khaali = <b>server start hi nahi hoga</b></td></tr>
+  </table>
+
+  <h3>Step 4 — Start karo</h3>
+<pre>docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d --build</pre>
+  <p>Pehli baar 2–5 minute lagte hain. Yeh apne aap https certificate bhi le leta hai.</p>
+
+  <h3>Step 5 — Check karo ki chal raha hai</h3>
+<pre>curl https://spider.netras.ai/health
+<span class="c"># Jawab: {"ok":true,"version":"0.1.0","brain":"rules"}   ← "ok":true matlab sab theek</span></pre>
+
+  <div style="break-inside:avoid;page-break-inside:avoid">
+  <h3>Step 6 — Pehla admin (aap khud) banao</h3>
+<pre>docker compose -f deploy/docker-compose.prod.yml exec spider \
+  npm run create-admin -- aap@netras.ai "Aapka Naam" super_admin</pre>
+  <div class="box stop"><b class="t">Password sirf ek baar dikhega</b>Turant copy karo. Phir <code>https://spider.netras.ai/portal</code> kholo, login karo, <b>password badlo</b>, aur ek <b>doosra admin</b> bhi bana do — taaki ek password bhoolne pe aap lock na ho jao.</div>
+  </div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">5</div><div><div class="kicker">Phase 3 · Optional</div><h2>Email, payment aur AI jodna</h2></div></div>
+  <p class="lead">Yeh teeno optional hain — inke bina bhi SpiderNetra chalta hai. Par aam users ke liye <b>email</b> bahut kaam ka hai (password bhool gaye toh reset link).</p>
+
+  <div class="grid3">
+    <div class="card"><h4>📧 Email</h4><p style="font-size:9.6pt">Welcome mail, sign-in alert, password reset.</p><span class="pill opt">Suggested</span></div>
+    <div class="card"><h4>💳 Payment</h4><p style="font-size:9.6pt">User khud plan khareede (Razorpay).</p><span class="pill">Baad mein bhi</span></div>
+    <div class="card"><h4>🧠 Claude AI</h4><p style="font-size:9.6pt">Zyada samajhdaar findings aur report summary.</p><span class="pill">Baad mein bhi</span></div>
+  </div>
+
+  <h3>Email — sabse aasaan tareeka (portal se)</h3>
+  <ol class="steps">
+    <li>Gmail account mein <b>2-Step Verification</b> on karo.</li>
+    <li><code>myaccount.google.com/apppasswords</code> pe jaake ek <b>app password</b> banao (16 letters).</li>
+    <li>Portal kholo → <b>Settings → Email</b> → Host <code>smtp.gmail.com</code>, Port <code>465</code>, Security <code>tls</code>, User = aapka Gmail, Password = app password.</li>
+    <li><b>Test connection</b> dabao, phir <b>Send a test message</b>. Mail aa gayi? Ho gaya. Server restart ki zaroorat nahi.</li>
+  </ol>
+
+  <h3>Payment (Razorpay)</h3>
+  <p><code>.env.production</code> mein <code>PAYMENT_PROVIDER=razorpay</code> aur teen keys daalo (<code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, <code>RAZORPAY_WEBHOOK_SECRET</code>). Razorpay dashboard mein webhook set karo:</p>
+<pre>URL:    https://spider.netras.ai/api/v1/billing/webhooks/razorpay
+Events: payment.captured, order.paid, payment.failed, refund.processed</pre>
+
+  <h3>Claude AI</h3>
+  <p><code>.env.production</code> mein <code>ANTHROPIC_API_KEY=...</code> daalo aur server dobara start karo (Step 4 wali command). <code>/health</code> mein <code>"brain":"claude"</code> dikhna chahiye.</p>
+  <div class="box warn"><b class="t">Har settings change ke baad</b>Step 4 wali <code>docker compose ... up -d</code> command dobara chalao, tabhi nayi setting lagti hai (portal ki email settings ko chhodkar — woh turant lagti hain).</div>
+  <div class="box stop"><b class="t">Secret kabhi GitHub pe nahi</b><code>.env.production</code> mein passwords aur keys hain. Isko kabhi commit/share mat karo. Ek copy password manager mein rakh lo.</div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">6</div><div><div class="kicker">Admin portal</div><h2>User management — portal se sab kaise sambhalein</h2></div></div>
+  <p class="lead">Portal <code>https://spider.netras.ai/portal</code> pe khulta hai. Ismein do duniya hain: <b>aapki team</b> (platform admins) aur <b>customers</b> (organizations aur unke members).</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+    <rect x="200" y="8" width="320" height="58" rx="12" fill="#16171d"/>
+    <text x="360" y="32" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">Netras team (platform admins)</text>
+    <text x="360" y="52" text-anchor="middle" fill="#ff8a9a" font-size="11">super_admin · operations · billing · auditor</text>
+    <line x1="360" y1="66" x2="360" y2="86" stroke="#5d6170" stroke-width="2"/>
+    <line x1="120" y1="86" x2="600" y2="86" stroke="#5d6170" stroke-width="2"/>
+    <g>
+      <line x1="120" y1="86" x2="120" y2="100" stroke="#5d6170" stroke-width="2"/>
+      <rect x="20" y="100" width="200" height="100" rx="12" fill="#fff" stroke="#e4344a" stroke-width="2"/>
+      <text x="120" y="124" text-anchor="middle" font-weight="700">Customer A (organization)</text>
+      <text x="120" y="146" text-anchor="middle" fill="#5d6170">owner · admin · lead</text>
+      <text x="120" y="164" text-anchor="middle" fill="#5d6170">tester · viewer</text>
+      <text x="120" y="186" text-anchor="middle" fill="#15803d" font-size="11">plan · scans · reports</text>
+    </g>
+    <g>
+      <line x1="360" y1="86" x2="360" y2="100" stroke="#5d6170" stroke-width="2"/>
+      <rect x="260" y="100" width="200" height="100" rx="12" fill="#fff" stroke="#e4344a" stroke-width="2"/>
+      <text x="360" y="124" text-anchor="middle" font-weight="700">Customer B</text>
+      <text x="360" y="146" text-anchor="middle" fill="#5d6170">apni team, apna plan</text>
+      <text x="360" y="186" text-anchor="middle" fill="#b8243a" font-size="11">A ka data B ko kabhi nahi dikhta</text>
+    </g>
+    <g>
+      <line x1="600" y1="86" x2="600" y2="100" stroke="#5d6170" stroke-width="2"/>
+      <rect x="500" y="100" width="200" height="100" rx="12" fill="#f6f7f9" stroke="#e3e5ea" stroke-dasharray="5 4"/>
+      <text x="600" y="146" text-anchor="middle" fill="#5d6170">… aur customers</text>
+    </g>
+  </svg>
+  </figure>
+
+  <div class="grid2">
+    <div>
+      <h3 style="margin-top:4px">Aapki team (platform roles)</h3>
+      <table>
+        <tr><th>Role</th><th>Kya kar sakta hai</th></tr>
+        <tr><td><b>super_admin</b></td><td>Sab kuch — naye admin, plans, settings</td></tr>
+        <tr><td><b>operations_admin</b></td><td>Users, organizations, quota, settings</td></tr>
+        <tr><td><b>billing_admin</b></td><td>Sirf subscriptions aur payments</td></tr>
+        <tr><td><b>security_auditor</b></td><td>Sirf dekhna — users, settings, audit</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:4px">Customer ke andar (org roles)</h3>
+      <table>
+        <tr><th>Role</th><th>Kya kar sakta hai</th></tr>
+        <tr><td><b>owner / admin</b></td><td>Members invite aur manage</td></tr>
+        <tr><td><b>lead</b></td><td>Projects, scope, report export</td></tr>
+        <tr><td><b>tester</b></td><td>Scan chalana</td></tr>
+        <tr><td><b>viewer</b></td><td>Sirf results dekhna</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h3>Roz ke kaam</h3>
+  <table>
+    <tr><th style="width:34%">Kaam</th><th>Kaise</th></tr>
+    <tr><td>Naya user</td><td>User extension se khud <b>Create account</b> karta hai — aapko kuch nahi karna</td></tr>
+    <tr><td>Team ka naya admin</td><td>Sirf <b>super_admin</b>, portal se. (Pehla admin server command se bana tha — Section 4, Step 6)</td></tr>
+    <tr><td>Customer apni team jode</td><td>Org owner/admin portal se <b>Invite</b> → link copy karke bhejta hai (invite email abhi apne aap nahi jaati)</td></tr>
+    <tr><td>Kisi user ko band karna</td><td>Portal → Users → <b>Disable</b> — woh turant har jagah se logout</td></tr>
+    <tr><td>Extra scans dene hain</td><td>Portal → Organization → <b>Quota override</b></td></tr>
+    <tr><td>Plan badalna</td><td>Portal → Subscriptions (billing_admin ya super_admin)</td></tr>
+    <tr><td>Kisne kya kiya</td><td>Portal → <b>Audit</b> — har login aur har badlaav ka record</td></tr>
+  </table>
+  <div class="box tip"><b class="t">Code mein pehle se lage niyam</b>Koi apna khud ka role nahi badal sakta, khud ko disable nahi kar sakta · admin sirf apne se neeche wale role de sakta hai · shuru mein <b>do super_admin</b> banao taaki ek password khone pe lock na ho.</div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">7</div><div><div class="kicker">Phase 5</div><h2>Extension ko store pe daalna</h2></div></div>
+  <p class="lead">Store pe daalne ka matlab: aam log bina kisi "developer mode" ke, ek click mein install kar sakein. Ek hi build Chrome, Edge aur Opera teeno mein chalta hai.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12.5">
+    <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <rect x="10" y="70" width="150" height="70" rx="10" fill="#16171d"/><text x="85" y="100" text-anchor="middle" fill="#fff" font-weight="700">npm run release</text><text x="85" y="120" text-anchor="middle" fill="#c9ccd6" font-size="11">server address andar</text>
+    <line x1="165" y1="105" x2="215" y2="105" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <rect x="220" y="80" width="120" height="50" rx="10" fill="#fff" stroke="#e4344a" stroke-width="2"/><text x="280" y="110" text-anchor="middle" font-weight="700">📦 .zip file</text>
+    <line x1="345" y1="98" x2="410" y2="40" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <line x1="345" y1="105" x2="410" y2="105" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <line x1="345" y1="112" x2="410" y2="170" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <rect x="415" y="15" width="170" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="500" y="45" text-anchor="middle" font-weight="700">Chrome Web Store</text>
+    <rect x="415" y="80" width="170" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="500" y="110" text-anchor="middle" font-weight="700">Edge Add-ons</text>
+    <rect x="415" y="145" width="170" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="500" y="175" text-anchor="middle" font-weight="700">Opera Add-ons</text>
+    <line x1="590" y1="105" x2="625" y2="105" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <rect x="630" y="70" width="80" height="70" rx="10" fill="#15803d"/><text x="670" y="100" text-anchor="middle" fill="#fff" font-weight="700">Review</text><text x="670" y="120" text-anchor="middle" fill="#fff" font-size="11">→ Live ✓</text>
+  </svg>
+  <figcaption>Firefox ka alag zip banta hai (<code>npm run zip:firefox</code>) aur woh addons.mozilla.org pe jaata hai.</figcaption>
+  </figure>
+
+  <h3>Step 1 — Release build banao (apne computer pe)</h3>
+  <p>Pehle <code>extension/manifest.json</code> mein <code>"version"</code> badhao (jaise 1.0.2 → 1.0.3). Store same version dobara accept nahi karta. Phir PowerShell mein:</p>
+<pre>cd netras-spider\extension
+npm install
+$env:SERVICE_URL="https://spider.netras.ai"; npm run release       <span class="c"># Chrome / Edge / Opera zip</span>
+$env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="c"># Firefox zip</span></pre>
+  <p>Yeh zip ke andar aapka server address daal deta hai, aur khud check karta hai ki address galat (localhost, http) toh nahi. Agar galat hai toh ruk jaata hai — yeh achhi baat hai.</p>
+
+  <h3>Step 2 — Chrome Web Store pe upload</h3>
+  <ol class="steps">
+    <li><code>chrome.google.com/webstore/devconsole</code> kholo, $5 dekar developer account banao.</li>
+    <li><b>New item</b> → zip upload karo.</li>
+    <li><b>Store listing</b> bharo: naam, short description, 1280×800 ke 1–5 screenshots, icon (128px — <code>extension/icons/icon-128.png</code>).</li>
+    <li><b>Privacy</b> tab: har permission ka simple reason likho (neeche table), aur privacy policy ka link do.</li>
+    <li><b>Submit for review</b>. Aam taur pe kuch din lagte hain; "debugger" jaisi strong permission ki wajah se thoda zyada bhi lag sakta hai.</li>
+  </ol>
+
+  <table>
+    <tr><th style="width:26%">Permission</th><th>Reviewer ko kya likhna hai (example)</th></tr>
+    <tr><td><code>debugger</code></td><td>"Extension user ki di hui website ko test karne ke liye page pe click, type aur screenshot leta hai, sirf jab user scan start kare."</td></tr>
+    <tr><td><code>sidePanel</code></td><td>"Scan settings aur progress side panel mein dikhte hain."</td></tr>
+    <tr><td><code>storage</code></td><td>"User ki settings aur reports sirf unke browser mein save hote hain."</td></tr>
+    <tr><td>Host / tabs access</td><td>"Sirf us website pe kaam karta hai jo user scope mein daalta hai."</td></tr>
+  </table>
+
+  <h3>Step 3 — Edge aur Opera</h3>
+  <p><b>Edge:</b> <code>partner.microsoft.com</code> → Microsoft Edge → naya extension → <b>wahi zip</b> upload. <b>Opera:</b> <code>addons.opera.com/developer</code> pe wahi zip. Opera users Chrome Web Store se bhi install kar sakte hain.</p>
+
+  <h3>Step 4 — Store approve hone ke baad (security lock)</h3>
+  <p>Har store aapke extension ko ek <b>ID</b> deta hai. Agar <b>Firefox pe publish nahi kar rahe</b>, toh yeh IDs <code>ALLOWED_EXTENSION_IDS</code> mein comma se daalo aur server restart karo — ab sirf aapka asli extension server se baat kar payega.</p>
+  <div class="box warn"><b class="t">Firefox wale dhyaan do</b>Firefox har install ko alag random ID deta hai. <code>ALLOWED_EXTENSION_IDS</code> set karte hi <b>saare Firefox users block</b> ho jayenge. Firefox bhi chahiye toh yeh setting khaali hi rakho — user ka login hi asli suraksha hai.</div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">8</div><div><div class="kicker">Phase 4 · Zaroori</div><h2>Launch se pehle — 2 cheezein fix karni hongi</h2></div></div>
+  <p class="lead">Aapka goal hai: <b>"user sirf login kare aur sab smooth chale."</b> Current code mein do jagah yeh poora nahi hota. Public launch se pehle inhe theek karwa lo.</p>
+
+  <div class="box stop">
+    <b class="t">Fix 1 — Ek ghante mein sirf 5 naye sign-up</b>
+    <p>Server user ka address dekh ke limit lagata hai (spam rokne ke liye: 5 sign-up per ghanta per address). Par server ke aage <b>Caddy</b> (https wala gatekeeper) baitha hai, aur server ko <b>har user ka address Caddy ka hi dikhta hai</b>. Natija: poori duniya milke ek ghante mein sirf 5 sign-up kar payegi, 6th user ko "too many sign-ups" error milega. Password reset aur email verification pe bhi yahi hota hai.</p>
+    <p><b>Fix:</b> server ko Caddy ka bheja hua asli address (<code>X-Forwarded-For</code>) padhna sikhana — chhota code change. Tab tak sign-up invite-only rakho.</p>
+  </div>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+    <defs><marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <g><circle cx="40" cy="30" r="16" fill="#fde7ea"/><text x="40" y="35" text-anchor="middle">A</text>
+    <circle cx="40" cy="75" r="16" fill="#fde7ea"/><text x="40" y="80" text-anchor="middle">B</text>
+    <circle cx="40" cy="120" r="16" fill="#fde7ea"/><text x="40" y="125" text-anchor="middle">C</text></g>
+    <line x1="60" y1="30" x2="215" y2="70" stroke="#5d6170" stroke-width="1.6" marker-end="url(#ar4)"/>
+    <line x1="60" y1="75" x2="215" y2="75" stroke="#5d6170" stroke-width="1.6" marker-end="url(#ar4)"/>
+    <line x1="60" y1="120" x2="215" y2="80" stroke="#5d6170" stroke-width="1.6" marker-end="url(#ar4)"/>
+    <rect x="220" y="50" width="130" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="285" y="80" text-anchor="middle" font-weight="700">Caddy</text>
+    <line x1="355" y1="75" x2="455" y2="75" stroke="#5d6170" stroke-width="2" marker-end="url(#ar4)"/>
+    <text x="405" y="40" text-anchor="middle" fill="#b8243a" font-size="10.5">sab ek jaise</text><text x="405" y="54" text-anchor="middle" fill="#b8243a" font-size="10.5">dikhte hain</text>
+    <rect x="460" y="50" width="250" height="50" rx="10" fill="#16171d"/><text x="585" y="72" text-anchor="middle" fill="#fff" font-weight="700">Server: "5 ho gaye, ruko!"</text><text x="585" y="90" text-anchor="middle" fill="#ff8a9a" font-size="11">A, B, C sab block</text>
+  </svg>
+  </figure>
+
+  <div class="box stop">
+    <b class="t">Fix 2 — Sirf login karne se AI nahi milta</b>
+    <p>Abhi extension mein login se <b>scan chalta hai</b> (plan aur limit server check karta hai), lekin Claude AI wala smart brain tabhi chalta hai jab user Settings mein <b>licence key</b> (<code>ns_live_…</code>) ya apni <b>Anthropic key</b> daale. Sirf login kiya → built-in rules wala brain. Aam user yeh keys nahi samjhega.</p>
+    <p><b>Fix:</b> extension ko login token se hi server ka AI use karne do, taaki login ke baad kuch aur na daalna pade — yeh bhi code change hai.</p>
+  </div>
+
+  <div class="box tip"><b class="t">Yeh dono main kar sakta hoon</b>Bolo toh dono fix code mein karke test kar dunga. Tab "install → login → scan" bina kisi key ke, poora smooth ho jayega.</div>
+</section>
+
+<!-- ============ 9 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">9</div><div><div class="kicker">Phase 6</div><h2>User ka experience — Install, Login, Scan</h2></div></div>
+  <p class="lead">Yeh page aap apne users ko bhej sakte ho. Chrome aur Edge pe yeh sirf 4 step hai — koi technical kaam nahi.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+    <defs><marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9ccd6"/></marker></defs>
+    <!-- 1 store -->
+    <g transform="translate(5,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <rect width="165" height="26" rx="12" fill="#f1f2f5"/><circle cx="14" cy="13" r="4" fill="#e4344a"/><circle cx="26" cy="13" r="4" fill="#f5b400"/><circle cx="38" cy="13" r="4" fill="#15803d"/>
+      <rect x="18" y="45" width="50" height="50" rx="10" fill="#fde7ea"/><text x="43" y="78" text-anchor="middle" font-size="24">🕷</text>
+      <text x="78" y="64" font-weight="700" font-size="12">SpiderNetra</text><text x="78" y="82" fill="#5d6170" font-size="10">Netras by Assurex</text>
+      <text x="18" y="118" fill="#5d6170" font-size="10">★★★★★ · QA &amp; Security</text>
+      <rect x="18" y="140" width="129" height="34" rx="17" fill="#1d4ed8"/><text x="82" y="162" text-anchor="middle" fill="#fff" font-weight="700">Add to Chrome</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">1. Store se Add</text>
+    </g>
+    <line x1="175" y1="125" x2="183" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <!-- 2 pin -->
+    <g transform="translate(187,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <rect width="165" height="40" rx="12" fill="#f1f2f5"/>
+      <rect x="95" y="9" width="22" height="22" rx="5" fill="#fff" stroke="#c9ccd6"/><text x="106" y="25" text-anchor="middle" font-size="13">🧩</text>
+      <rect x="124" y="7" width="28" height="26" rx="6" fill="#fde7ea" stroke="#e4344a" stroke-width="2"/><text x="138" y="25" text-anchor="middle" font-size="14">🕷</text>
+      <text x="20" y="80" fill="#5d6170" font-size="11">Puzzle 🧩 icon dabao</text>
+      <text x="20" y="100" fill="#5d6170" font-size="11">→ SpiderNetra ke aage</text>
+      <text x="20" y="120" fill="#5d6170" font-size="11">📌 pin dabao.</text>
+      <text x="20" y="150" fill="#5d6170" font-size="11">Ab laal spider icon</text>
+      <text x="20" y="170" fill="#5d6170" font-size="11">hamesha dikhega.</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">2. Icon pin karo</text>
+    </g>
+    <line x1="357" y1="125" x2="365" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <!-- 3 login -->
+    <g transform="translate(369,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <text x="20" y="34" font-weight="700">Sign in</text><text x="80" y="34" fill="#5d6170">Create account</text>
+      <line x1="20" y1="42" x2="62" y2="42" stroke="#e4344a" stroke-width="2"/>
+      <text x="20" y="66" fill="#5d6170" font-size="10">Email</text><rect x="20" y="72" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="88" font-size="10">aap@company.com</text>
+      <text x="20" y="114" fill="#5d6170" font-size="10">Password</text><rect x="20" y="120" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="137" font-size="10">••••••••••••</text>
+      <rect x="20" y="156" width="125" height="28" rx="8" fill="#e4344a"/><text x="82" y="175" text-anchor="middle" fill="#fff" font-weight="700">Sign in</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">3. Login / Sign up</text>
+    </g>
+    <line x1="539" y1="125" x2="547" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <!-- 4 scan -->
+    <g transform="translate(551,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <text x="20" y="34" fill="#5d6170" font-size="10">Website</text><rect x="20" y="40" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="56" font-size="10">https://meri-site.com</text>
+      <text x="20" y="84" fill="#5d6170" font-size="10">✓ Functional ✓ Security</text>
+      <text x="20" y="102" fill="#5d6170" font-size="10">⏱ 15 minute</text>
+      <rect x="20" y="114" width="125" height="28" rx="8" fill="#15803d"/><text x="82" y="133" text-anchor="middle" fill="#fff" font-weight="700">▶ Start scan</text>
+      <rect x="20" y="152" width="125" height="28" rx="8" fill="#fff" stroke="#16171d"/><text x="82" y="171" text-anchor="middle" font-weight="700">⬇ Download PDF</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">4. Scan → Report</text>
+    </g>
+    <text x="360" y="285" text-anchor="middle" fill="#5d6170" font-size="12">Pehli baar: ~2 minute. Uske baad: icon dabao aur scan karo.</text>
+  </svg>
+  </figure>
+
+  <h3>User ke liye — simple instructions (copy-paste karke bhejo)</h3>
+  <div class="box">
+    <ol class="steps" style="margin:0">
+      <li><b>Install:</b> Chrome Web Store (ya Edge Add-ons) pe "SpiderNetra" kholo → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
+      <li><b>Pin karo:</b> browser ke upar puzzle 🧩 icon → SpiderNetra ke aage 📌. Ab laal spider icon toolbar pe dikhega.</li>
+      <li><b>Account:</b> spider icon dabao → side panel khulega → <b>Create account</b> (naam, email, 12+ letters ka password) ya <b>Sign in</b>.</li>
+      <li><b>Scan:</b> jis website ko test karna hai woh address daalo, kya test karna hai tick karo, time chuno (15 minute se 3 ghante), <b>Start</b> dabao.</li>
+      <li><b>Report:</b> scan khatam hone pe <b>Download PDF</b> — har problem laal box mein highlight hoke dikhegi.</li>
+    </ol>
+  </div>
+  <div class="box warn"><b class="t">Sirf apni website test karo</b>Users ko batao: sirf wahi website scan karein jiski unke paas <b>permission</b> hai (apni company ki). Security scan doosre ki site pe chalana galat aur gair-kaanooni ho sakta hai. Extension scan se pehle yeh confirm bhi karwata hai.</div>
+  <div class="box tip"><b class="t">Password bhool gaye?</b>Login screen pe <b>Forgot password?</b> → email pe reset link aata hai (isiliye Phase 3 mein email lagana zaroori hai).</div>
+</section>
+
+<!-- ============ 10 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">10</div><div><div class="kicker">Firefox</div><h2>Firefox users ke liye</h2></div></div>
+  <p class="lead">Firefox mein ek extra step hai, kyunki Firefox extension ko khud browser chalane nahi deta. Iske liye user ko <b>SpiderNetra Bridge</b> install karna padta hai.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 120" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12.5">
+    <defs><marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <rect x="10" y="30" width="170" height="60" rx="10" fill="#fff" stroke="#e4344a" stroke-width="2"/><text x="95" y="65" text-anchor="middle" font-weight="700">Firefox extension</text>
+    <line x1="185" y1="60" x2="265" y2="60" stroke="#5d6170" stroke-width="2" marker-end="url(#ar6)"/>
+    <rect x="270" y="30" width="170" height="60" rx="10" fill="#fff8ec" stroke="#b45309" stroke-width="2"/><text x="355" y="57" text-anchor="middle" font-weight="700">Bridge</text><text x="355" y="76" text-anchor="middle" fill="#5d6170" font-size="11">user ke computer pe</text>
+    <line x1="445" y1="60" x2="525" y2="60" stroke="#5d6170" stroke-width="2" marker-end="url(#ar6)"/>
+    <rect x="530" y="30" width="180" height="60" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="620" y="57" text-anchor="middle" font-weight="700">Alag Firefox window</text><text x="620" y="76" text-anchor="middle" fill="#5d6170" font-size="11">jisme scan chalta hai</text>
+  </svg>
+  </figure>
+
+  <h3>Aap (publisher) kya karte ho</h3>
+  <ol class="steps">
+    <li><code>addons.mozilla.org/developers</code> pe account banao (free).</li>
+    <li><b>Submit a New Add-on</b> → "On this site" → Firefox wala zip upload (<code>npm run zip:firefox</code> se bana).</li>
+    <li>Mozilla <b>source code</b> bhi maang sakta hai (code bundle hota hai) — repo ka zip de dena.</li>
+    <li>Approve hone pe Firefox users "Add to Firefox" se install kar sakte hain.</li>
+  </ol>
+
+  <h3>Firefox user kya karta hai</h3>
+  <ol class="steps">
+    <li>Add-on install karo (Add to Firefox).</li>
+    <li><b>Node.js 24+</b> install karo — <code>nodejs.org</code> se.</li>
+    <li>Bridge folder mein PowerShell kholo aur chalao: <code>powershell -ExecutionPolicy Bypass -File install.ps1</code></li>
+    <li>Firefox <b>poora band karke</b> dobara kholo. Ab login karke scan karo.</li>
+  </ol>
+
+  <div class="box warn"><b class="t">Seedhi baat</b>Firefox wala raasta aam users ke liye <b>"flawless" nahi hai</b> — Node.js aur PowerShell command unhe mushkil lagegi. Suggestion: <b>pehle Chrome + Edge pe launch karo</b> (duniya ke zyaadatar users wahin hain). Firefox baad mein, ya Bridge ka ek simple <b>.exe installer</b> banwa ke — woh bhi main bana sakta hoon.</div>
+</section>
+
+<!-- ============ 11 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">11</div><div><div class="kicker">Maintenance</div><h2>Roz ka kaam: backup, update, nigrani</h2></div></div>
+
+  <div class="grid2">
+    <div class="card"><h4>💾 Backup (sabse zaroori)</h4><p style="font-size:9.6pt">Saara data <b>ek file</b> mein hai: <code>/data/netras.db</code>. Server kharab hua aur backup nahi hai = saare users, plans, history gaye. <b>Roz</b> backup lo, server ke <b>bahar</b> rakho, aur mahine mein ek baar <b>restore karke test</b> karo.</p></div>
+    <div class="card"><h4>🔄 Update</h4><p style="font-size:9.6pt">Naya code aaya? Pehle backup, phir:<br><code>git pull</code> aur Step 4 wali <code>docker compose ... up -d --build</code>. Kuch second ka downtime hoga.</p></div>
+    <div class="card"><h4>❤️ Health check</h4><p style="font-size:9.6pt"><code>https://spider.netras.ai/health</code> ko UptimeRobot (free) jaisi service se har 5 min check karwao. Down hua toh aapko mail aayegi.</p></div>
+    <div class="card"><h4>👀 Portal pe nazar</h4><p style="font-size:9.6pt"><b>Audit</b> page: kisne kab login kiya, kaunse scan ruke. <b>Settings → Email</b> ka delivery log: mail ja rahi hai ya nahi.</p></div>
+  </div>
+
+  <h3>Backup lene ki command</h3>
+<pre>docker compose -f deploy/docker-compose.prod.yml exec spider node -e '
+  const { DatabaseSync } = require("node:sqlite");
+  const out = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`;
+  const db = new DatabaseSync("/data/netras.db", { readOnly: true });
+  db.exec(`VACUUM INTO &#39;${out}&#39;`); db.close(); console.log(out);'</pre>
+  <div class="box warn"><b class="t">Normal copy mat karna</b>Server chalte hue <code>netras.db</code> ko seedha copy karoge toh adhoori/kharab file milegi. Hamesha upar wali command se backup lo.</div>
+
+  <h3>Naya extension version kaise bhejein</h3>
+  <ol class="steps">
+    <li><code>manifest.json</code> (aur Firefox ke liye <code>manifest.firefox.json</code>) mein version badhao.</li>
+    <li><code>npm run release</code> / <code>npm run zip:firefox</code> dobara chalao.</li>
+    <li>Har store ke dashboard mein naya zip upload → review → users ke browser mein <b>apne aap update</b> ho jayega. Users ko kuch nahi karna.</li>
+  </ol>
+</section>
+
+<!-- ============ 12 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">12</div><div><div class="kicker">Help</div><h2>Problem aaye toh</h2></div></div>
+  <table>
+    <tr><th style="width:32%">Kya dikh raha hai</th><th style="width:34%">Kyun</th><th>Kya karo</th></tr>
+    <tr><td>Extension: <b>"403 origin not allowed"</b></td><td><code>ALLOWED_EXTENSION_IDS</code> mein is extension ki ID nahi (Firefox mein kabhi nahi ho sakti)</td><td>ID add karo, ya Firefox chahiye toh setting khaali karo</td></tr>
+    <tr><td><b>"Too many sign-ups"</b> jabki users kam hain</td><td>Caddy ke peeche sabka address ek dikhta hai</td><td>Section 8 ka Fix 1</td></tr>
+    <tr><td>https certificate nahi mila</td><td>DNS abhi nahi laga, ya port 80 band</td><td><code>ping spider.netras.ai</code> check karo, port 80 kholo, phir restart</td></tr>
+    <tr><td>Site khulti hi nahi, khaali</td><td>Start command mein <code>--env-file</code> bhool gaye</td><td>Step 4 wali poori command dobara chalao</td></tr>
+    <tr><td>Portal login hota hai, par har save pe <b>403</b></td><td><code>PORTAL_ORIGIN</code> browser wale address se match nahi karta</td><td>Exact <code>https://spider.netras.ai</code> likho, restart</td></tr>
+    <tr><td>Har page pe logout ho jaata hai</td><td>https nahi hai, ya cookie setting</td><td>https use karo, <code>COOKIE_SECURE=1</code></td></tr>
+    <tr><td><code>/health</code> mein <code>"brain":"rules"</code></td><td>AI key server tak nahi pahunchi</td><td><code>.env.production</code> mein key daalo, restart</td></tr>
+    <tr><td>Email nahi aa rahi</td><td>SMTP set nahi, ya Gmail ne mana kiya</td><td>Portal → Settings → Email → Test connection, delivery log padho</td></tr>
+    <tr><td>Extension: <b>402</b> / "no scans left"</td><td>User ke plan ke scan khatam</td><td>Portal se plan badhao</td></tr>
+    <tr><td>"Another scan is still running"</td><td>Pichla scan beech mein toot gaya</td><td>Apne aap clear hota hai, ya portal se cancel</td></tr>
+    <tr><td>Firefox: "needs the SpiderNetra Bridge"</td><td>Bridge install nahi, ya Firefox restart nahi kiya</td><td><code>install.ps1</code> chalao, Firefox poora band karke kholo</td></tr>
+    <tr><td>Store ne extension reject kiya</td><td>Aksar permission ka reason ya privacy policy missing</td><td>Rejection mail padho, Section 7 ki table ke hisaab se reason likho, dobara bhejo</td></tr>
+  </table>
+  <div class="box tip"><b class="t">Logs dekhne ki command</b><code>docker compose -f deploy/docker-compose.prod.yml logs -f --tail=100 spider</code> — pehli line mein saari settings dikhti hain (brain, email, payments). Koi setting nahi lagi toh yahin pata chalega.</div>
+</section>
+
+<!-- ============ 13 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">13</div><div><div class="kicker">Go-live</div><h2>Final launch checklist</h2></div></div>
+  <p class="lead">Sab tick ho gaye? Toh aap launch ke liye ready ho.</p>
+
+  <div class="grid2">
+    <div class="card"><h4>Server</h4><ul class="check">
+      <li><code>https://spider.netras.ai/health</code> pe <code>"ok":true</code>, aur lock 🔒 dikh raha hai</li>
+      <li><code>NODE_ENV=production</code> set hai</li>
+      <li><code>PORTAL_ORIGIN</code> exact https address hai</li>
+      <li><code>SETTINGS_KEY</code> set hai aur kahin safe copy hai</li>
+      <li><code>.env.production</code> GitHub pe nahi, backup mein hai</li>
+      <li>2 admin bane hain, pehla password badal diya</li>
+    </ul></div>
+    <div class="card"><h4>Users ke liye</h4><ul class="check">
+      <li>Test email aa gayi (welcome / reset)</li>
+      <li>Sign-up limit wala fix ho gaya (Section 8)</li>
+      <li>Login se hi AI wala fix ho gaya (Section 8)</li>
+      <li>Ek naye account se khud install → login → scan → PDF try kiya</li>
+      <li>Privacy policy page live hai</li>
+    </ul></div>
+    <div class="card"><h4>Stores</h4><ul class="check">
+      <li>Chrome Web Store pe approve, link mil gaya</li>
+      <li>Edge Add-ons pe approve</li>
+      <li>(Optional) Firefox AMO pe approve</li>
+      <li>Store IDs ke hisaab se <code>ALLOWED_EXTENSION_IDS</code> decide kiya</li>
+    </ul></div>
+    <div class="card"><h4>Safety</h4><ul class="check">
+      <li>Roz ka automatic backup chal raha hai</li>
+      <li>Ek baar backup se restore karke dekha</li>
+      <li>Uptime monitor <code>/health</code> dekh raha hai</li>
+      <li>Payment webhook ek baar test hua (agar Razorpay)</li>
+    </ul></div>
+  </div>
+
+  <figure class="fig" style="margin-top:16px">
+  <svg viewBox="0 0 720 90" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial">
+    <rect x="0" y="0" width="720" height="90" rx="14" fill="#16171d"/>
+    <text x="360" y="40" text-anchor="middle" fill="#fff" font-size="20" font-weight="800">Install → Login → Scan → Report</text>
+    <text x="360" y="66" text-anchor="middle" fill="#ff8a9a" font-size="13">Yahi aapke user ka poora kaam hai. Baaki sab aapka server sambhalta hai.</text>
+  </svg>
+  </figure>
+  <p style="font-size:9pt;color:var(--mute);margin-top:12px">Technical details aur saari settings ki poori list: repository mein <code>DEPLOYMENT.md</code>. Firefox Bridge: <code>bridge/README.md</code>.</p>
+</section>
+
+</body>
+</html>

@@ -18,12 +18,18 @@ function copyStatic() {
   cpSync(join(root, firefox ? "manifest.firefox.json" : "manifest.json"), join(dist, "manifest.json"));
   cpSync(join(root, "src/panel/panel.html"), join(dist, "panel.html"));
   cpSync(join(root, "src/panel/panel.css"), join(dist, "panel.css"));
+  // Firefox saves PDFs from this page (tabs.saveAsPDF); Chrome prints in a debugger tab and does not need it.
+  if (firefox) cpSync(join(root, "src/panel/print.html"), join(dist, "print.html"));
   if (!existsSync(join(root, "icons/icon-128.png"))) throw new Error("icons missing: run npm run icons");
   cpSync(join(root, "icons"), join(dist, "icons"), { recursive: true });
 }
 
 const options = {
-  entryPoints: { background: join(root, "src/background.ts"), panel: join(root, "src/panel/panel.ts") },
+  entryPoints: {
+    background: join(root, "src/background.ts"),
+    panel: join(root, "src/panel/panel.ts"),
+    ...(firefox ? { print: join(root, "src/panel/print.ts") } : {}),
+  },
   outdir: dist,
   bundle: true,
   format: "iife",

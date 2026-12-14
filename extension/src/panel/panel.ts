@@ -453,6 +453,8 @@ $("reports").addEventListener("click", async (e) => {
     return alert("SpiderNetra was updated but its background is still the old version. Reload SpiderNetra on your browser's extensions page, then try again.");
   }
   if (!r.ok) return alert(r.error);
+  // Firefox saved the PDF itself, through its own Save dialog (or the tester cancelled it).
+  if ("saved" in r) return;
   download(`${reportFileName(rec)}.pdf`, "application/pdf", Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0)));
 });
 

@@ -631,7 +631,7 @@ ul.actions{margin:0;padding-left:18px}.ids{font-size:12.5px;width:24%}
 .cov{margin:0;padding-left:18px;font-size:12.5px;word-break:break-all;columns:2;column-gap:28px}
 pre.log{white-space:pre-wrap;font-size:11.5px;background:var(--soft);padding:10px 12px}
 .colophon{margin-top:40px;font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
-@media (max-width:700px){.cards{grid-template-columns:repeat(2,1fr)}.cover{padding:80px 28px 60px 44px}.cover .word{font-size:56px}.cover .logo{opacity:.18}.cov{columns:1}}
+@media screen and (max-width:700px){.cards{grid-template-columns:repeat(2,1fr)}.cover{padding:80px 28px 60px 44px}.cover .word{font-size:56px}.cover .logo{opacity:.18}.cov{columns:1}}
 @page{size:A4;margin:16mm 13mm 17mm}
 @page :first{margin:0}
 @media print{body{font-size:11.5px}.wrap{max-width:none;padding:0}.cover{margin:0;height:297mm;min-height:0;padding:44mm 24mm 20mm 30mm;break-after:page}.cover .logo{top:auto;bottom:22mm;right:20mm;width:100mm;height:100mm}

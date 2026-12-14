@@ -41,10 +41,10 @@ If Firefox is not in its usual place, set `SPIDERNETRA_FIREFOX` to the full path
 | HTTPS certificate details (expiry, issuer, TLS version) | Not available to automation; reported as not checked |
 | Phone touch emulation | Only on Firefox versions that support it; otherwise screen size only |
 | Response bodies (error-detail leaks, compression) | Firefox 141+ |
-| PDF export of a report | Open the HTML report and use Print → Save to PDF |
+| PDF export of a report | **Download PDF** opens Firefox's own Save dialog (Chrome downloads it straight away); same A4 layout and footer |
 
 Everything else (explore, forms, UI/UX at desktop/tablet/phone sizes, monkey, API replay, site audit, security
-probes, evidence screenshots, sign-in with test accounts) runs as in Chrome.
+probes, evidence screenshots with the problem boxed in red, sign-in with test accounts) runs as in Chrome.
 
 ## Develop
 

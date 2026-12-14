@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SpiderNetra — User Guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  
+  :root { --red:#e4344a; --red-d:#b8243a; --ink:#1d1d24; --mute:#5d6170; --line:#e3e5ea; --soft:#f6f7f9; --green:#15803d; --amber:#b45309; --blue:#1d4ed8; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin:0; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--ink); font-size: 10.6pt; line-height: 1.5; }
+  h1,h2,h3 { line-height: 1.2; margin: 0; }
+  section { page-break-before: always; }
+  .sec-head { display:flex; align-items:center; gap:12px; margin-bottom: 10px; }
+  .sec-num { flex:none; width:40px; height:40px; border-radius:10px; background:var(--red); color:#fff; font-weight:800; font-size:18pt; display:flex; align-items:center; justify-content:center; }
+  .sec-head h2 { font-size: 19pt; }
+  .sec-head .kicker { font-size: 9pt; letter-spacing: .08em; text-transform: uppercase; color: var(--red); font-weight:700; }
+  h3 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; page-break-after: avoid; }
+  .tight h3 { margin: 10px 0 4px; } .tight pre { margin: 5px 0; } .tight td, .tight th { padding: 4px 8px; }
+  p { margin: 6px 0; }
+  .lead { font-size: 11.5pt; color: #33363f; }
+  code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.4pt; }
+  code { background: #f1f2f5; padding: 1px 5px; border-radius: 4px; }
+  pre { background: #16171d; color: #e9ebf0; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 9pt; line-height: 1.45; white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
+  pre .c { color: #8b93a7; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 10px 0; page-break-inside: avoid; background: #fff; }
+  .tip { border-left: 5px solid var(--green); background: #f0fbf3; border-color: #cdebd6; }
+  .warn { border-left: 5px solid var(--amber); background: #fff8ec; border-color: #f3dfbd; }
+  .stop { border-left: 5px solid var(--red); background: #fff2f4; border-color: #f6cdd3; }
+  .box b.t { display:block; margin-bottom: 3px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.6pt; page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-size: 8.8pt; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 8px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 2px 0 8px 38px; page-break-inside: avoid; }
+  ol.steps > li::before { content: counter(s); position:absolute; left:0; top:0; width:26px; height:26px; border-radius:50%; background: var(--ink); color:#fff; font-weight:700; font-size:10pt; display:flex; align-items:center; justify-content:center; }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:10px 12px; page-break-inside: avoid; }
+  .card h4 { margin:0 0 4px; font-size: 11pt; }
+  .pill { display:inline-block; font-size: 8pt; font-weight:700; padding: 1px 8px; border-radius: 99px; background:#eef0f4; color: var(--mute); }
+  .pill.req { background: #fde7ea; color: var(--red-d); }
+  .pill.opt { background: #e8f6ec; color: var(--green); }
+  .check li { list-style: none; margin-left: -18px; padding-left: 24px; position: relative; margin-bottom: 4px; }
+  .check li::before { content: ""; position:absolute; left:0; top:4px; width:13px; height:13px; border:2px solid var(--ink); border-radius:3px; }
+  svg { display:block; max-width:100%; }
+  .fig { margin: 10px 0; page-break-inside: avoid; }
+  .fig figcaption { font-size: 8.8pt; color: var(--mute); text-align:center; margin-top: 4px; }
+
+  /* cover */
+  .cover { height: 297mm; width: 210mm; background: #121218; color:#fff; position: relative; overflow: hidden; page-break-after: always; }
+  .cover .band { position:absolute; left:0; top:0; bottom:0; width: 14mm; background: var(--red); }
+  .cover .inner { position:absolute; left: 30mm; right: 22mm; top: 42mm; }
+  .cover .brand { font-size: 12pt; letter-spacing: .2em; text-transform: uppercase; color: #ff8a9a; font-weight:700; }
+  .cover h1 { font-size: 38pt; margin: 10mm 0 6mm; line-height: 1.05; }
+  .cover h1 span { color: var(--red); }
+  .cover .sub { font-size: 14pt; color: #c9ccd6; max-width: 140mm; }
+  .cover .spider { position:absolute; right: 16mm; bottom: 26mm; width: 74mm; opacity: .95; }
+  .cover .meta { position:absolute; left: 30mm; bottom: 24mm; font-size: 10pt; color: #9da2b3; }
+  .cover .meta b { color:#fff; }
+  .toc { margin-top: 14mm; font-size: 11pt; color:#d9dbe3; columns: 2; column-gap: 10mm; }
+  .toc div { break-inside: avoid; margin-bottom: 3px; }
+  .toc b { color: var(--red); display:inline-block; width: 7mm; }
+</style>
+</head>
+<body>
+<!-- ============ 9 ============ -->
+<section style="page-break-before:auto">
+  <div class="sec-head"><div class="sec-num">🕷</div><div><div class="kicker">SpiderNetra · spider.netras.ai</div><h2>How to use SpiderNetra — Install, Sign in, Scan</h2></div></div>
+  <p class="lead">A browser extension that tests websites on its own. In Chrome and Edge it is only four steps — nothing technical.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+    <defs><marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9ccd6"/></marker></defs>
+    <g transform="translate(5,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <rect width="165" height="26" rx="12" fill="#f1f2f5"/><circle cx="14" cy="13" r="4" fill="#e4344a"/><circle cx="26" cy="13" r="4" fill="#f5b400"/><circle cx="38" cy="13" r="4" fill="#15803d"/>
+      <rect x="18" y="45" width="50" height="50" rx="10" fill="#fde7ea"/><text x="43" y="78" text-anchor="middle" font-size="24">🕷</text>
+      <text x="78" y="64" font-weight="700" font-size="12">SpiderNetra</text><text x="78" y="82" fill="#5d6170" font-size="10">Netras by Assurex</text>
+      <text x="18" y="118" fill="#5d6170" font-size="10">QA &amp; Security testing</text>
+      <rect x="18" y="140" width="129" height="34" rx="17" fill="#1d4ed8"/><text x="82" y="162" text-anchor="middle" fill="#fff" font-weight="700">Add to Chrome</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">1. Add from store</text>
+    </g>
+    <line x1="175" y1="125" x2="183" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <g transform="translate(187,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <rect width="165" height="40" rx="12" fill="#f1f2f5"/>
+      <rect x="95" y="9" width="22" height="22" rx="5" fill="#fff" stroke="#c9ccd6"/><text x="106" y="25" text-anchor="middle" font-size="13">🧩</text>
+      <rect x="124" y="7" width="28" height="26" rx="6" fill="#fde7ea" stroke="#e4344a" stroke-width="2"/><text x="138" y="25" text-anchor="middle" font-size="14">🕷</text>
+      <text x="20" y="80" fill="#5d6170" font-size="11">Click the puzzle 🧩</text>
+      <text x="20" y="100" fill="#5d6170" font-size="11">icon, then the 📌 pin</text>
+      <text x="20" y="120" fill="#5d6170" font-size="11">next to SpiderNetra.</text>
+      <text x="20" y="150" fill="#5d6170" font-size="11">The red spider icon</text>
+      <text x="20" y="170" fill="#5d6170" font-size="11">now stays visible.</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">2. Pin the icon</text>
+    </g>
+    <line x1="357" y1="125" x2="365" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <g transform="translate(369,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <text x="20" y="34" font-weight="700">Sign in</text><text x="80" y="34" fill="#5d6170">Create account</text>
+      <line x1="20" y1="42" x2="62" y2="42" stroke="#e4344a" stroke-width="2"/>
+      <text x="20" y="66" fill="#5d6170" font-size="10">Email</text><rect x="20" y="72" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="88" font-size="10">you@company.com</text>
+      <text x="20" y="114" fill="#5d6170" font-size="10">Password</text><rect x="20" y="120" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="137" font-size="10">••••••••••••</text>
+      <rect x="20" y="156" width="125" height="28" rx="8" fill="#e4344a"/><text x="82" y="175" text-anchor="middle" fill="#fff" font-weight="700">Sign in</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">3. Sign in / Sign up</text>
+    </g>
+    <line x1="539" y1="125" x2="547" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <g transform="translate(551,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <text x="20" y="34" fill="#5d6170" font-size="10">Website</text><rect x="20" y="40" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="56" font-size="10">https://my-site.com</text>
+      <text x="20" y="84" fill="#5d6170" font-size="10">✓ Functional ✓ Security</text>
+      <text x="20" y="102" fill="#5d6170" font-size="10">⏱ 15 minutes</text>
+      <rect x="20" y="114" width="125" height="28" rx="8" fill="#15803d"/><text x="82" y="133" text-anchor="middle" fill="#fff" font-weight="700">▶ Start scan</text>
+      <rect x="20" y="152" width="125" height="28" rx="8" fill="#fff" stroke="#16171d"/><text x="82" y="171" text-anchor="middle" font-weight="700">⬇ Download PDF</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">4. Scan → Report</text>
+    </g>
+    <text x="360" y="285" text-anchor="middle" fill="#5d6170" font-size="12">First time: about 2 minutes. After that: click the icon and scan.</text>
+  </svg>
+  </figure>
+
+  <h3>Step by step</h3>
+  <div class="box">
+    <ol class="steps" style="margin:0">
+      <li><b>Install:</b> open "SpiderNetra" in the Chrome Web Store (or Edge Add-ons) → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
+      <li><b>Pin it:</b> click the puzzle 🧩 icon at the top of the browser → the 📌 next to SpiderNetra. The red spider icon now stays in the toolbar.</li>
+      <li><b>Account:</b> click the spider icon → the side panel opens → <b>Create account</b> (name, email, a password of 12+ characters) or <b>Sign in</b>.</li>
+      <li><b>Scan:</b> enter the address of the website to test, tick what to test, choose a time (15 minutes to 3 hours) and press <b>Start</b>.</li>
+      <li><b>Report:</b> when the scan finishes, press <b>Download PDF</b> — each problem is shown inside a red box.</li>
+    </ol>
+  </div>
+  <div class="box warn"><b class="t">Only test websites you are allowed to test</b>Scan only websites you have <b>permission</b> to test, such as your own company's. Running a security scan on someone else's site can be wrong and illegal. The extension asks you to confirm this before each scan.</div>
+  <div class="box tip"><b class="t">Forgot your password?</b>On the sign-in screen press <b>Forgot password?</b> → a reset link arrives by email. Any other problem? Contact your SpiderNetra admin.</div>
+</section>
+
+</body>
+</html>

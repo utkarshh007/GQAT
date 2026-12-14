@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SpiderNetra — Deployment Kit</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  @page :first { margin: 0; }
+  :root { --red:#e4344a; --red-d:#b8243a; --ink:#1d1d24; --mute:#5d6170; --line:#e3e5ea; --soft:#f6f7f9; --green:#15803d; --amber:#b45309; --blue:#1d4ed8; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin:0; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: var(--ink); font-size: 10.6pt; line-height: 1.5; }
+  h1,h2,h3 { line-height: 1.2; margin: 0; }
+  section { page-break-before: always; }
+  .sec-head { display:flex; align-items:center; gap:12px; margin-bottom: 10px; }
+  .sec-num { flex:none; width:40px; height:40px; border-radius:10px; background:var(--red); color:#fff; font-weight:800; font-size:18pt; display:flex; align-items:center; justify-content:center; }
+  .sec-head h2 { font-size: 19pt; }
+  .sec-head .kicker { font-size: 9pt; letter-spacing: .08em; text-transform: uppercase; color: var(--red); font-weight:700; }
+  h3 { font-size: 12.5pt; margin: 14px 0 6px; break-after: avoid; page-break-after: avoid; }
+  .tight h3 { margin: 10px 0 4px; } .tight pre { margin: 5px 0; } .tight td, .tight th { padding: 4px 8px; } .tight .card { padding: 7px 12px; } .tight .card p { margin: 3px 0; }
+  p { margin: 6px 0; }
+  .lead { font-size: 11.5pt; color: #33363f; }
+  code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.4pt; }
+  code { background: #f1f2f5; padding: 1px 5px; border-radius: 4px; }
+  pre { background: #16171d; color: #e9ebf0; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 9pt; line-height: 1.45; white-space: pre-wrap; word-break: break-word; page-break-inside: avoid; }
+  pre .c { color: #8b93a7; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 10px 0; page-break-inside: avoid; background: #fff; }
+  .tip { border-left: 5px solid var(--green); background: #f0fbf3; border-color: #cdebd6; }
+  .warn { border-left: 5px solid var(--amber); background: #fff8ec; border-color: #f3dfbd; }
+  .stop { border-left: 5px solid var(--red); background: #fff2f4; border-color: #f6cdd3; }
+  .box b.t { display:block; margin-bottom: 3px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.6pt; page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-size: 8.8pt; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); }
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 8px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 2px 0 8px 38px; page-break-inside: avoid; }
+  ol.steps > li::before { content: counter(s); position:absolute; left:0; top:0; width:26px; height:26px; border-radius:50%; background: var(--ink); color:#fff; font-weight:700; font-size:10pt; display:flex; align-items:center; justify-content:center; }
+  .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid3 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:10px 12px; page-break-inside: avoid; }
+  .card h4 { margin:0 0 4px; font-size: 11pt; }
+  .pill { display:inline-block; font-size: 8pt; font-weight:700; padding: 1px 8px; border-radius: 99px; background:#eef0f4; color: var(--mute); }
+  .pill.req { background: #fde7ea; color: var(--red-d); }
+  .pill.opt { background: #e8f6ec; color: var(--green); }
+  .check li { list-style: none; margin-left: -18px; padding-left: 24px; position: relative; margin-bottom: 4px; }
+  .check li::before { content: ""; position:absolute; left:0; top:4px; width:13px; height:13px; border:2px solid var(--ink); border-radius:3px; }
+  svg { display:block; max-width:100%; }
+  .fig { margin: 10px 0; page-break-inside: avoid; }
+  .fig figcaption { font-size: 8.8pt; color: var(--mute); text-align:center; margin-top: 4px; }
+
+  /* cover */
+  .cover { height: 297mm; width: 210mm; background: #121218; color:#fff; position: relative; overflow: hidden; page-break-after: always; }
+  .cover .band { position:absolute; left:0; top:0; bottom:0; width: 14mm; background: var(--red); }
+  .cover .inner { position:absolute; left: 30mm; right: 22mm; top: 42mm; }
+  .cover .brand { font-size: 12pt; letter-spacing: .2em; text-transform: uppercase; color: #ff8a9a; font-weight:700; }
+  .cover h1 { font-size: 38pt; margin: 10mm 0 6mm; line-height: 1.05; }
+  .cover h1 span { color: var(--red); }
+  .cover .sub { font-size: 14pt; color: #c9ccd6; max-width: 140mm; }
+  .cover .spider { position:absolute; right: 16mm; bottom: 26mm; width: 74mm; opacity: .95; }
+  .cover .meta { position:absolute; left: 30mm; bottom: 24mm; font-size: 10pt; color: #9da2b3; }
+  .cover .meta b { color:#fff; }
+  .toc { margin-top: 14mm; font-size: 11pt; color:#d9dbe3; columns: 2; column-gap: 10mm; }
+  .toc div { break-inside: avoid; margin-bottom: 3px; }
+  .toc b { color: var(--red); display:inline-block; width: 7mm; }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<div class="cover">
+  <div class="band"></div>
+  <div class="inner">
+    <div class="brand">Netras by Assurex</div>
+    <h1>SpiderNetra<br><span>Deployment Kit</span></h1>
+    <div class="sub"><b style="color:#fff">https://spider.netras.ai</b> — from a Hostinger server to the Chrome Web Store, and on to a user who simply installs, signs in and scans. Step by step, in plain English.</div>
+    <div class="toc">
+      <div><b>0</b>The kit and who does what</div>
+      <div><b>1</b>The three parts</div>
+      <div><b>2</b>The whole journey</div>
+      <div><b>3</b>Hostinger server and DNS</div>
+      <div><b>4</b>Run SpiderNetra on the server</div>
+      <div><b>5</b>Email, payments, AI (optional)</div>
+      <div><b>6</b>Admin portal: user management</div>
+      <div><b>7</b>Publish the extension</div>
+      <div><b>8</b>Two fixes before launch</div>
+      <div><b>9</b>What the user does</div>
+      <div><b>10</b>Firefox users</div>
+      <div><b>11</b>Backups, updates, monitoring</div>
+      <div><b>12</b>Troubleshooting</div>
+      <div><b>13</b>Launch checklist</div>
+    </div>
+  </div>
+  <div class="spider" style="color:#e4344a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="SpiderNetra"><g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><path d="M840 862 Q752 785 706 662 L768 446"/><path d="M1092 862 Q1180 785 1226 662 L1164 446"/><path d="M856 944 Q735 912 632 850 L547 646"/><path d="M1076 944 Q1197 912 1300 850 L1385 646"/><path d="M862 966 Q735 988 614 1052 L526 1268"/><path d="M1070 966 Q1197 988 1318 1052 L1406 1268"/><path d="M843 1028 Q745 1100 684 1208 Q700 1350 746 1482"/><path d="M1089 1028 Q1187 1100 1248 1208 Q1232 1350 1186 1482"/><path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/><ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/><path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg></div>
+  <div class="meta"><b>Version:</b> December 2026 &nbsp;·&nbsp; <b>For:</b> the SpiderNetra project team</div>
+</div>
+
+<!-- ============ 0 ============ -->
+<section class="tight">
+  <div class="sec-head"><div class="sec-num">0</div><div><div class="kicker">Start here</div><h2>What is in the kit, and who does what</h2></div></div>
+  <table>
+    <tr><th style="width:38%">File</th><th>What it is</th></tr>
+    <tr><td><code>README.txt</code></td><td>Where to start — a one-minute note</td></tr>
+    <tr><td><code>SpiderNetra-Deployment-Guide.pdf</code></td><td>This guide — the whole journey, step by step</td></tr>
+    <tr><td><code>env.production.template</code></td><td>The server's settings file, with <code>spider.netras.ai</code> already filled in. It holds <b>no</b> secrets — those are added on the server</td></tr>
+    <tr><td><code>server-commands.txt</code></td><td>Every server command in the right order, ready to copy and paste</td></tr>
+    <tr><td><code>SpiderNetra-User-Guide.pdf</code></td><td>One page to send to end users (install → sign in → scan)</td></tr>
+    <tr><td><code>extension-packages/</code></td><td>Store-ready builds for <code>spider.netras.ai</code>: <code>netras-spider-1.0.0.zip</code> (Chrome, Edge, Opera) and <code>netras-spider-firefox-1.0.2.zip</code> (Firefox)</td></tr>
+    <tr><td><code>source/netras-spider/</code></td><td>The complete source code, including the latest changes. No secrets, no database, no <code>node_modules</code></td></tr>
+  </table>
+
+  <h3>Who does what</h3>
+  <div class="grid2">
+    <div class="card"><h4>🖥️ Server owner</h4><p style="font-size:9.6pt">Hostinger VPS, the DNS record, installing on the server, backups and updates. <b>Sections 3, 4, 5, 11.</b> The only person with the root password.</p></div>
+    <div class="card"><h4>🧩 Extension publisher</h4><p style="font-size:9.6pt">Release builds, uploads to the Chrome, Edge and Firefox stores, store listings and reviews. <b>Sections 7, 10.</b></p></div>
+    <div class="card"><h4>👤 Portal admin</h4><p style="font-size:9.6pt">Team admins, customers, plans, quotas, the audit trail and email settings. <b>Sections 5, 6.</b></p></div>
+    <div class="card"><h4>🛠️ Developer</h4><p style="font-size:9.6pt">The two code fixes needed before launch, and making sure all code is on GitHub before a store build. <b>Section 8.</b></p></div>
+  </div>
+
+  <h3>Not in the kit — hand these over separately and safely</h3>
+  <table>
+    <tr><th style="width:38%">Item</th><th>Who needs it</th></tr>
+    <tr><td>Hostinger login and the VPS root password</td><td>Server owner only</td></tr>
+    <tr><td>GitHub access to <code>MaRk-Evil/netras-spider</code></td><td>Server owner, developer, publisher</td></tr>
+    <tr><td>Gmail app password, Anthropic key, Razorpay keys</td><td>Server owner or portal admin — entered directly on the server or in the portal</td></tr>
+    <tr><td>Chrome Web Store, Edge and Firefox developer accounts</td><td>Extension publisher</td></tr>
+  </table>
+  <div class="box stop"><b class="t">The rule for secrets</b>Never put passwords or keys in chat, email, WhatsApp, GitHub or this kit. Share them through a password manager.</div>
+</section>
+
+<!-- ============ 1 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">1</div><div><div class="kicker">Basics</div><h2>The three parts of SpiderNetra</h2></div></div>
+  <p class="lead">SpiderNetra is a <b>browser extension</b> that tests a website on its own: it presses buttons, fills in forms, runs security checks and produces a PDF report. Getting it to people takes three parts:</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="13">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <rect x="10" y="30" width="200" height="240" rx="14" fill="#f6f7f9" stroke="#e3e5ea"/>
+    <text x="110" y="56" text-anchor="middle" font-weight="700" font-size="14">Users' computers</text>
+    <rect x="28" y="72" width="164" height="70" rx="10" fill="#fff" stroke="#e4344a" stroke-width="2"/>
+    <text x="110" y="100" text-anchor="middle" font-weight="700" fill="#b8243a">② Extension</text>
+    <text x="110" y="120" text-anchor="middle" fill="#5d6170" font-size="11.5">Chrome / Edge / Firefox</text>
+    <rect x="28" y="160" width="164" height="90" rx="10" fill="#fff" stroke="#b45309" stroke-dasharray="5 4" stroke-width="2"/>
+    <text x="110" y="188" text-anchor="middle" font-weight="700" fill="#b45309">③ Bridge</text>
+    <text x="110" y="208" text-anchor="middle" fill="#5d6170" font-size="11.5">a small helper,</text>
+    <text x="110" y="226" text-anchor="middle" fill="#5d6170" font-size="11.5">Firefox users only</text>
+    <rect x="280" y="60" width="200" height="180" rx="14" fill="#16171d"/>
+    <text x="380" y="92" text-anchor="middle" font-weight="700" fill="#fff" font-size="14">① Netras server</text>
+    <text x="380" y="116" text-anchor="middle" fill="#c9ccd6" font-size="11.5">spider.netras.ai</text>
+    <rect x="300" y="132" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="154" text-anchor="middle" fill="#fff" font-size="12">Sign-in · Plans · Limits</text>
+    <rect x="300" y="174" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="196" text-anchor="middle" fill="#fff" font-size="12">Admin portal (/portal)</text>
+    <rect x="550" y="100" width="160" height="100" rx="14" fill="#fff" stroke="#e3e5ea"/>
+    <text x="630" y="135" text-anchor="middle" font-weight="700">Claude AI</text>
+    <text x="630" y="155" text-anchor="middle" fill="#5d6170" font-size="11.5">the smart brain</text>
+    <text x="630" y="175" text-anchor="middle" font-size="10.5" fill="#15803d">(optional)</text>
+    <line x1="194" y1="107" x2="276" y2="140" stroke="#5d6170" stroke-width="2" marker-end="url(#ar)"/>
+    <line x1="485" y1="150" x2="546" y2="150" stroke="#5d6170" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+    <text x="236" y="112" text-anchor="middle" fill="#5d6170" font-size="11">sign-in</text>
+  </svg>
+  <figcaption>You set up the server once. Each user adds the extension to their own browser from a store.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th style="width:22%">Part</th><th>What it does</th><th style="width:24%">Who installs it</th></tr>
+    <tr><td><b>① Netras server</b></td><td>User sign-in, accounts, plans, "scans left", and the admin portal. One small server and one database file.</td><td>You — <b>once</b></td></tr>
+    <tr><td><b>② Extension</b></td><td>The real work: opens the website, tests it, writes the report. The test runs inside the user's own browser.</td><td>Each user — one click in a store</td></tr>
+    <tr><td><b>③ Bridge</b></td><td>Firefox does not let an extension drive the browser, so this small program does that job instead.</td><td>Firefox users only</td></tr>
+  </table>
+
+  <div class="box tip"><b class="t">A simple way to picture it</b>The server is a <b>bank branch</b> (accounts, balances, rules) and the extension is the <b>bank card</b> each customer carries. Customers do the work themselves with the card, but every transaction is checked with the branch.</div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">2</div><div><div class="kicker">Roadmap</div><h2>The whole journey at a glance</h2></div></div>
+  <p class="lead">Six phases. You do the first five once. Every new user does the sixth, and it takes about two minutes.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 430" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial">
+    <path d="M70 60 H650 Q690 60 690 100 V150 Q690 190 650 190 H70 Q30 190 30 230 V270 Q30 310 70 310 H650" fill="none" stroke="#e3e5ea" stroke-width="10" stroke-linecap="round"/>
+    <g font-size="12.5">
+      <circle cx="90" cy="60" r="26" fill="#e4344a"/><text x="90" y="66" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">1</text>
+      <text x="90" y="108" text-anchor="middle" font-weight="700">Server + DNS</text><text x="90" y="125" text-anchor="middle" fill="#5d6170" font-size="11">about 1 hour</text>
+      <circle cx="300" cy="60" r="26" fill="#e4344a"/><text x="300" y="66" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">2</text>
+      <text x="300" y="108" text-anchor="middle" font-weight="700">Run the app</text><text x="300" y="125" text-anchor="middle" fill="#5d6170" font-size="11">about 30 minutes</text>
+      <circle cx="510" cy="60" r="26" fill="#e4344a"/><text x="510" y="66" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">3</text>
+      <text x="510" y="108" text-anchor="middle" font-weight="700">Email · Payments · AI</text><text x="510" y="125" text-anchor="middle" fill="#5d6170" font-size="11">optional, about 1 hour</text>
+      <circle cx="510" cy="190" r="26" fill="#e4344a"/><text x="510" y="196" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">4</text>
+      <text x="510" y="238" text-anchor="middle" font-weight="700">Two fixes before launch</text><text x="510" y="255" text-anchor="middle" fill="#5d6170" font-size="11">code change, about 1 day</text>
+      <circle cx="250" cy="190" r="26" fill="#e4344a"/><text x="250" y="196" text-anchor="middle" fill="#fff" font-weight="800" font-size="17">5</text>
+      <text x="250" y="238" text-anchor="middle" font-weight="700">Store uploads</text><text x="250" y="255" text-anchor="middle" fill="#5d6170" font-size="11">review: a few days</text>
+      <circle cx="330" cy="310" r="30" fill="#15803d"/><text x="330" y="317" text-anchor="middle" fill="#fff" font-weight="800" font-size="18">6</text>
+      <text x="330" y="362" text-anchor="middle" font-weight="700" font-size="14">User: Install → Sign in → Scan</text><text x="330" y="380" text-anchor="middle" fill="#5d6170" font-size="11.5">every user, about 2 minutes</text>
+    </g>
+    <rect x="460" y="290" width="240" height="120" rx="12" fill="#f6f7f9" stroke="#e3e5ea"/>
+    <text x="580" y="318" text-anchor="middle" font-weight="700" font-size="13">Total time, first time</text>
+    <text x="580" y="350" text-anchor="middle" font-weight="800" font-size="24" fill="#e4344a">2–3 days</text>
+    <text x="580" y="374" text-anchor="middle" fill="#5d6170" font-size="11">most of it is waiting</text>
+    <text x="580" y="390" text-anchor="middle" fill="#5d6170" font-size="11">for store review</text>
+  </svg>
+  </figure>
+</section>
+
+<section>
+  <div class="sec-head"><div class="sec-num">✓</div><div><div class="kicker">Shopping list</div><h2>Have these ready before you start</h2></div></div>
+  <p class="lead">With these in place the work goes without interruption. Red items are <b>required</b>; green items can come later.</p>
+  <table>
+    <tr><th>Item</th><th>Why</th><th>Rough cost</th><th></th></tr>
+    <tr><td><b>Domain</b> — <code>netras.ai</code></td><td>The extension must know where the server is. A release cannot be built without an https address.</td><td>Already owned ✓</td><td><span class="pill req">Required</span></td></tr>
+    <tr><td><b>Server (VPS)</b> — Linux, 1 CPU, 1 GB RAM</td><td>Runs the Netras server around the clock. Hostinger VPS (Section 3).</td><td>₹400–1,000 / month</td><td><span class="pill req">Required</span></td></tr>
+    <tr><td><b>Chrome Web Store developer account</b></td><td>To reach Chrome users.</td><td>$5, one time</td><td><span class="pill req">Required</span></td></tr>
+    <tr><td><b>Microsoft Partner Center</b> (Edge Add-ons)</td><td>To reach Edge users.</td><td>Free</td><td><span class="pill opt">Recommended</span></td></tr>
+    <tr><td><b>Firefox Add-ons (AMO) account</b></td><td>To reach Firefox users.</td><td>Free</td><td><span class="pill opt">Optional</span></td></tr>
+    <tr><td><b>Gmail app password</b> (or any SMTP)</td><td>Welcome and password-reset emails.</td><td>Free</td><td><span class="pill opt">Strongly recommended</span></td></tr>
+    <tr><td><b>Anthropic API key</b></td><td>The Claude AI brain. Without it the built-in rules run.</td><td>Pay per use</td><td><span class="pill opt">Optional</span></td></tr>
+    <tr><td><b>Razorpay account</b></td><td>So users can buy plans themselves.</td><td>Per-transaction fee</td><td><span class="pill opt">Optional</span></td></tr>
+    <tr><td><b>Privacy policy page</b></td><td>The stores require one, because the extension reads website data.</td><td>Free (on your site)</td><td><span class="pill req">Required</span></td></tr>
+  </table>
+  <p style="font-size:9pt;color:var(--mute)">Costs are estimates as of December 2026 — confirm on each provider's page.</p>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="tight">
+  <div class="sec-head"><div class="sec-num">3</div><div><div class="kicker">Phase 1</div><h2>Get a server and connect spider.netras.ai</h2></div></div>
+  <p class="lead">The domain <code>netras.ai</code> is already owned and its DNS is managed at <b>Hostinger</b> (nameservers <code>ns1/ns2.dns-parking.com</code>). Take the server from <b>Hostinger VPS</b> too, so everything lives in one account.</p>
+
+  <div class="box tip"><b class="t">1 CPU and 1 GB RAM is enough — admin portal included</b>Scans run in the user's <b>browser</b>; the server only handles sign-in, plans, limits and the portal (about 500 MB in all). Hostinger's smallest plan, <b>KVM 1</b> (4 GB RAM), is plenty. Upgrade only if the CPU stays above 80% — one click in hPanel.</div>
+
+  <h3>A. Buy the Hostinger VPS</h3>
+  <ol class="steps">
+    <li>Sign in at <code>hostinger.com</code> with <b>the same account</b> that holds <code>netras.ai</code> → <b>VPS</b> → <b>KVM 1</b> → choose a period → pay.</li>
+    <li>On the setup screen: <b>Location</b> = India (Mumbai) · <b>Operating system</b> = <b>Plain OS → Ubuntu 24.04</b> (do <b>not</b> pick a control-panel option such as CyberPanel or cPanel) · <b>Root password</b> = a strong password, saved in a password manager.</li>
+    <li>After 5–10 minutes, hPanel → <b>VPS → Overview</b> shows the <b>IPv4 address</b> (for example <code>82.25.xx.xx</code>). Note it down.</li>
+    <li>hPanel → VPS → <b>Security → Firewall</b>: if any rules exist, <b>allow</b> ports <b>22</b> (sign-in), <b>80</b> (certificate) and <b>443</b> (https). If there is no firewall, everything is already open and nothing needs doing.</li>
+    <li>Test from PowerShell on your laptop: <code>ssh root@82.25.xx.xx</code> → type <code>yes</code> → root password. Seeing <code>root@...:~#</code> means you are inside the server.</li>
+  </ol>
+
+  <h3>B. Point spider.netras.ai at the server (DNS)</h3>
+  <ol class="steps">
+    <li>hPanel → <b>Domains</b> → <code>netras.ai</code> → <b>DNS / Nameservers</b> → <b>Manage DNS records</b>.</li>
+    <li>Add a new record:
+      <table style="margin-top:6px"><tr><th>Type</th><th>Name</th><th>Points to</th><th>TTL</th></tr><tr><td>A</td><td><code>spider</code></td><td>the VPS IPv4 address</td><td>300</td></tr></table>
+      <b>Only add this new record.</b> Do not change the existing <code>netras.ai</code> records — the main website depends on them.</li>
+    <li>After 10–30 minutes, check from PowerShell on your laptop:
+<pre>Resolve-DnsName spider.netras.ai      <span class="c"># the answer must show the VPS IP</span></pre></li>
+  </ol>
+
+  <div class="box warn"><b class="t">Watch out</b>Do not start the server <b>before</b> DNS resolves, or the https certificate request fails · run SpiderNetra on <b>one server only</b> · keep the <b>root password</b> with the one or two people who run the server — never in chat, email or WhatsApp.</div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="tight">
+  <div class="sec-head"><div class="sec-num">4</div><div><div class="kicker">Phase 2</div><h2>Run SpiderNetra on the server</h2></div></div>
+  <p class="lead">Sign in to the server (from PowerShell on Windows: <code>ssh root@82.25.xx.xx</code>) and run these commands one at a time. Each one says what it does.</p>
+
+  <h3>Step 1 — Install Docker (once)</h3>
+<pre>curl -fsSL https://get.docker.com | sh       <span class="c"># Docker is the container the app runs in</span></pre>
+
+  <h3>Step 2 — Get the code</h3>
+<pre>git clone -b feat/operations-portal https://github.com/MaRk-Evil/netras-spider.git spidernetra
+cd spidernetra</pre>
+  <p style="font-size:9.6pt">The repository is private, so Git asks for a GitHub username and a <b>personal access token</b> (not the password). Once the branch is merged into <code>main</code>, drop the <code>-b ...</code> part. <b>No GitHub access?</b> Upload the kit's source instead, from PowerShell on your laptop inside the kit folder: <code>scp -r source\netras-spider root@82.25.xx.xx:/root/spidernetra</code>, then <code>cd /root/spidernetra</code> on the server. (Updates then come as a new kit, not <code>git pull</code>.)</p>
+
+  <h3>Step 3 — Create the settings file</h3>
+  <p>The kit's <code>env.production.template</code> already has <code>spider.netras.ai</code> filled in. Send it to the server from PowerShell on your laptop, inside the kit folder:</p>
+<pre>scp env.production.template root@82.25.xx.xx:/root/spidernetra/deploy/.env.production</pre>
+  <p>Then on the server:</p>
+<pre>chmod 600 deploy/.env.production              <span class="c"># only root can read it</span>
+openssl rand -hex 32                          <span class="c"># prints a long secret — put it in SETTINGS_KEY</span>
+nano deploy/.env.production                   <span class="c"># fill ACME_EMAIL and SETTINGS_KEY · Ctrl+O save · Ctrl+X exit</span></pre>
+
+  <table>
+    <tr><th style="width:30%">Setting</th><th style="width:35%">Value</th><th>Meaning</th></tr>
+    <tr><td><code>DOMAIN</code></td><td><code>spider.netras.ai</code></td><td>Server address <span class="pill opt">pre-filled</span></td></tr>
+    <tr><td><code>ACME_EMAIL</code></td><td><code>ops@netras.ai</code></td><td>Certificate expiry notices go here</td></tr>
+    <tr><td><code>PORTAL_ORIGIN</code></td><td><code>https://spider.netras.ai</code></td><td>Exactly the address shown in the browser</td></tr>
+    <tr><td><code>NODE_ENV</code></td><td><code>production</code></td><td>Live mode, safety checks on</td></tr>
+    <tr><td><code>COOKIE_SECURE</code></td><td><code>1</code></td><td>Sign-in cookie only over https</td></tr>
+    <tr><td><code>SETTINGS_KEY</code></td><td>the long secret from above</td><td>Encrypts the email password at rest</td></tr>
+    <tr><td><code>ALLOWED_EXTENSION_IDS</code></td><td><b>leave empty for now</b></td><td>See Section 7</td></tr>
+    <tr><td><code>PAYMENT_PROVIDER</code></td><td><b>leave empty</b> until you have Razorpay keys</td><td>Set to <code>razorpay</code> with empty keys and <b>the server will not start</b></td></tr>
+  </table>
+
+  <h3>Step 4 — Start it</h3>
+<pre>docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d --build</pre>
+  <p>The first start takes 2–5 minutes. It also obtains the https certificate automatically.</p>
+
+  <h3>Step 5 — Check it is running</h3>
+<pre>curl https://spider.netras.ai/health
+<span class="c"># Answer: {"ok":true,"version":"0.1.0","brain":"rules"}   ← "ok":true means all good</span></pre>
+
+  <div style="break-inside:avoid;page-break-inside:avoid">
+  <h3>Step 6 — Create the first admin (you)</h3>
+<pre>docker compose -f deploy/docker-compose.prod.yml exec spider \
+  npm run create-admin -- you@netras.ai "Your Name" super_admin</pre>
+  <div class="box stop"><b class="t">The password is shown only once</b>Copy it straight away. Then open <code>https://spider.netras.ai/portal</code>, sign in, <b>change the password</b>, and create a <b>second admin</b> so that one forgotten password cannot lock you out.</div>
+  </div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">5</div><div><div class="kicker">Phase 3 · Optional</div><h2>Add email, payments and AI</h2></div></div>
+  <p class="lead">All three are optional — SpiderNetra runs without them. For ordinary users, though, <b>email</b> matters a lot: it is how a forgotten password gets reset.</p>
+
+  <div class="grid3">
+    <div class="card"><h4>📧 Email</h4><p style="font-size:9.6pt">Welcome mail, sign-in alerts, password resets.</p><span class="pill opt">Recommended</span></div>
+    <div class="card"><h4>💳 Payments</h4><p style="font-size:9.6pt">Users buy plans themselves (Razorpay).</p><span class="pill">Can wait</span></div>
+    <div class="card"><h4>🧠 Claude AI</h4><p style="font-size:9.6pt">Sharper findings and report summaries.</p><span class="pill">Can wait</span></div>
+  </div>
+
+  <h3>Email — the easy way (in the portal)</h3>
+  <ol class="steps">
+    <li>Turn on <b>2-Step Verification</b> on the Gmail account.</li>
+    <li>Create an <b>app password</b> (16 letters) at <code>myaccount.google.com/apppasswords</code>.</li>
+    <li>Open the portal → <b>Settings → Email</b> → Host <code>smtp.gmail.com</code>, Port <code>465</code>, Security <code>tls</code>, User = the Gmail address, Password = the app password.</li>
+    <li>Press <b>Test connection</b>, then <b>Send a test message</b>. Did it arrive? Done. No server restart needed.</li>
+  </ol>
+
+  <h3>Payments (Razorpay)</h3>
+  <p>In <code>.env.production</code> set <code>PAYMENT_PROVIDER=razorpay</code> and the three keys (<code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, <code>RAZORPAY_WEBHOOK_SECRET</code>). Then set up the webhook in the Razorpay dashboard:</p>
+<pre>URL:    https://spider.netras.ai/api/v1/billing/webhooks/razorpay
+Events: payment.captured, order.paid, payment.failed, refund.processed</pre>
+
+  <h3>Claude AI</h3>
+  <p>Put <code>ANTHROPIC_API_KEY=...</code> in <code>.env.production</code> and restart the server (the Step 4 command). <code>/health</code> should then show <code>"brain":"claude"</code>.</p>
+  <div class="box warn"><b class="t">After every settings change</b>Run the Step 4 <code>docker compose ... up -d</code> command again; only then does the new setting take effect. (Email settings made in the portal are the exception — they apply immediately.)</div>
+  <div class="box stop"><b class="t">Secrets never go on GitHub</b><code>.env.production</code> holds passwords and keys. Never commit or share it. Keep a copy in a password manager.</div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section class="tight">
+  <div class="sec-head"><div class="sec-num">6</div><div><div class="kicker">Admin portal</div><h2>User management in the portal</h2></div></div>
+  <p class="lead">The portal opens at <code>https://spider.netras.ai/portal</code>. It has two worlds: <b>your team</b> (platform admins) and <b>customers</b> (organizations and their members).</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12" style="max-width:86%;margin:0 auto">
+    <rect x="200" y="8" width="320" height="58" rx="12" fill="#16171d"/>
+    <text x="360" y="32" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">Netras team (platform admins)</text>
+    <text x="360" y="52" text-anchor="middle" fill="#ff8a9a" font-size="11">super_admin · operations · billing · auditor</text>
+    <line x1="360" y1="66" x2="360" y2="86" stroke="#5d6170" stroke-width="2"/>
+    <line x1="120" y1="86" x2="600" y2="86" stroke="#5d6170" stroke-width="2"/>
+    <line x1="120" y1="86" x2="120" y2="100" stroke="#5d6170" stroke-width="2"/>
+    <rect x="20" y="100" width="200" height="100" rx="12" fill="#fff" stroke="#e4344a" stroke-width="2"/>
+    <text x="120" y="124" text-anchor="middle" font-weight="700">Customer A (organization)</text>
+    <text x="120" y="146" text-anchor="middle" fill="#5d6170">owner · admin · lead</text>
+    <text x="120" y="164" text-anchor="middle" fill="#5d6170">tester · viewer</text>
+    <text x="120" y="186" text-anchor="middle" fill="#15803d" font-size="11">plan · scans · reports</text>
+    <line x1="360" y1="86" x2="360" y2="100" stroke="#5d6170" stroke-width="2"/>
+    <rect x="260" y="100" width="200" height="100" rx="12" fill="#fff" stroke="#e4344a" stroke-width="2"/>
+    <text x="360" y="124" text-anchor="middle" font-weight="700">Customer B</text>
+    <text x="360" y="146" text-anchor="middle" fill="#5d6170">its own team and plan</text>
+    <text x="360" y="186" text-anchor="middle" fill="#b8243a" font-size="11">B never sees A's data</text>
+    <line x1="600" y1="86" x2="600" y2="100" stroke="#5d6170" stroke-width="2"/>
+    <rect x="500" y="100" width="200" height="100" rx="12" fill="#f6f7f9" stroke="#e3e5ea" stroke-dasharray="5 4"/>
+    <text x="600" y="146" text-anchor="middle" fill="#5d6170">… more customers</text>
+  </svg>
+  </figure>
+
+  <div class="grid2">
+    <div>
+      <h3 style="margin-top:4px">Your team (platform roles)</h3>
+      <table>
+        <tr><th>Role</th><th>Can do</th></tr>
+        <tr><td><b>super_admin</b></td><td>Everything — new admins, plans, settings</td></tr>
+        <tr><td><b>operations_admin</b></td><td>Users, organizations, quotas, settings</td></tr>
+        <tr><td><b>billing_admin</b></td><td>Subscriptions and payments only</td></tr>
+        <tr><td><b>security_auditor</b></td><td>Read only — users, settings, audit</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3 style="margin-top:4px">Inside a customer (organization roles)</h3>
+      <table>
+        <tr><th>Role</th><th>Can do</th></tr>
+        <tr><td><b>owner / admin</b></td><td>Invite and manage members</td></tr>
+        <tr><td><b>lead</b></td><td>Projects, scope, report export</td></tr>
+        <tr><td><b>tester</b></td><td>Run scans</td></tr>
+        <tr><td><b>viewer</b></td><td>View results only</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h3>Everyday tasks</h3>
+  <table>
+    <tr><th style="width:34%">Task</th><th>How</th></tr>
+    <tr><td>A new user</td><td>The user chooses <b>Create account</b> in the extension — nothing for you to do</td></tr>
+    <tr><td>A new team admin</td><td><b>super_admin</b> only, in the portal. (The first admin was created by a server command — Section 4, Step 6)</td></tr>
+    <tr><td>A customer adds their team</td><td>The organization's owner or admin uses <b>Invite</b> in the portal and sends the link themselves (invitation emails are not sent automatically yet)</td></tr>
+    <tr><td>Block a user</td><td>Portal → Users → <b>Disable</b> — they are signed out everywhere at once</td></tr>
+    <tr><td>Give extra scans</td><td>Portal → Organization → <b>Quota override</b></td></tr>
+    <tr><td>Change a plan</td><td>Portal → Subscriptions (billing_admin or super_admin)</td></tr>
+    <tr><td>See who did what</td><td>Portal → <b>Audit</b> — every sign-in and every change is recorded</td></tr>
+  </table>
+  <div class="box tip"><b class="t">Rules already built into the code</b>Nobody can change their own role or disable themselves · admins can grant only roles below their own · start with <b>two super_admins</b> so a lost password cannot lock you out.</div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">7</div><div><div class="kicker">Phase 5</div><h2>Publish the extension in the stores</h2></div></div>
+  <p class="lead">Being in a store means ordinary people can install it in one click, without any "developer mode". One build works in Chrome, Edge and Opera.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12.5">
+    <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <rect x="10" y="70" width="150" height="70" rx="10" fill="#16171d"/><text x="85" y="100" text-anchor="middle" fill="#fff" font-weight="700">npm run release</text><text x="85" y="120" text-anchor="middle" fill="#c9ccd6" font-size="11">server address built in</text>
+    <line x1="165" y1="105" x2="215" y2="105" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <rect x="220" y="80" width="120" height="50" rx="10" fill="#fff" stroke="#e4344a" stroke-width="2"/><text x="280" y="110" text-anchor="middle" font-weight="700">📦 .zip file</text>
+    <line x1="345" y1="98" x2="410" y2="40" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <line x1="345" y1="105" x2="410" y2="105" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <line x1="345" y1="112" x2="410" y2="170" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <rect x="415" y="15" width="170" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="500" y="45" text-anchor="middle" font-weight="700">Chrome Web Store</text>
+    <rect x="415" y="80" width="170" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="500" y="110" text-anchor="middle" font-weight="700">Edge Add-ons</text>
+    <rect x="415" y="145" width="170" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="500" y="175" text-anchor="middle" font-weight="700">Opera Add-ons</text>
+    <line x1="590" y1="105" x2="625" y2="105" stroke="#5d6170" stroke-width="2" marker-end="url(#ar3)"/>
+    <rect x="630" y="70" width="80" height="70" rx="10" fill="#15803d"/><text x="670" y="100" text-anchor="middle" fill="#fff" font-weight="700">Review</text><text x="670" y="120" text-anchor="middle" fill="#fff" font-size="11">→ Live ✓</text>
+  </svg>
+  <figcaption>Firefox gets its own zip (<code>npm run zip:firefox</code>), which goes to addons.mozilla.org.</figcaption>
+  </figure>
+
+  <h3>Step 1 — Build the release (on your computer)</h3>
+  <p style="font-size:9.6pt"><b>For the first upload you can skip this step:</b> the kit's <code>extension-packages/</code> folder already holds ready-made zips for <code>spider.netras.ai</code>. Build again for every later version.</p>
+  <p>First raise <code>"version"</code> in <code>extension/manifest.json</code> (for example 1.0.2 → 1.0.3) — a store will not accept the same version twice. Then in PowerShell:</p>
+<pre>cd netras-spider\extension
+npm install
+$env:SERVICE_URL="https://spider.netras.ai"; npm run release       <span class="c"># Chrome / Edge / Opera zip</span>
+$env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="c"># Firefox zip</span></pre>
+  <p>This builds the server address into the zip and checks that it is not a wrong address (localhost, plain http). If it is wrong, the build stops — which is what you want.</p>
+
+  <h3>Step 2 — Upload to the Chrome Web Store</h3>
+  <ol class="steps">
+    <li>Open <code>chrome.google.com/webstore/devconsole</code> and create a developer account ($5).</li>
+    <li><b>New item</b> → upload the zip.</li>
+    <li>Fill in the <b>store listing</b>: name, short description, 1–5 screenshots at 1280×800, and the 128 px icon (<code>extension/icons/icon-128.png</code>).</li>
+    <li><b>Privacy</b> tab: give a plain reason for each permission (table below) and link the privacy policy.</li>
+    <li><b>Submit for review</b>. Review usually takes a few days; a strong permission such as "debugger" can make it take longer.</li>
+  </ol>
+
+  <table>
+    <tr><th style="width:26%">Permission</th><th>What to tell the reviewer (example)</th></tr>
+    <tr><td><code>debugger</code></td><td>"The extension clicks, types and takes screenshots on the website the user chose to test, only after the user starts a scan."</td></tr>
+    <tr><td><code>sidePanel</code></td><td>"Scan settings and progress are shown in the side panel."</td></tr>
+    <tr><td><code>storage</code></td><td>"The user's settings and reports are saved only in their own browser."</td></tr>
+    <tr><td>Host / tabs access</td><td>"It works only on the website the user puts in scope."</td></tr>
+  </table>
+
+  <h3>Step 3 — Edge and Opera</h3>
+  <p><b>Edge:</b> <code>partner.microsoft.com</code> → Microsoft Edge → new extension → upload <b>the same zip</b>. <b>Opera:</b> the same zip at <code>addons.opera.com/developer</code>. Opera users can also install from the Chrome Web Store.</p>
+
+  <h3>Step 4 — After approval (security lock)</h3>
+  <p>Each store gives your extension an <b>ID</b>. If you are <b>not publishing on Firefox</b>, put these IDs in <code>ALLOWED_EXTENSION_IDS</code>, separated by commas, and restart the server — now only your real extension can talk to the server.</p>
+  <div class="box warn"><b class="t">If you publish on Firefox</b>Firefox gives every installation its own random ID. The moment <code>ALLOWED_EXTENSION_IDS</code> is set, <b>every Firefox user is blocked</b>. If you need Firefox, leave this setting empty — the user's sign-in is the real protection.</div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">8</div><div><div class="kicker">Phase 4 · Required</div><h2>Two things to fix before launch</h2></div></div>
+  <p class="lead">The goal is <b>"users just sign in and everything works."</b> The current code falls short of that in two places. Fix both before a public launch.</p>
+
+  <div class="box stop">
+    <b class="t">Fix 1 — Only 5 new sign-ups per hour, for everyone</b>
+    <p>To stop spam, the server limits sign-ups by address: 5 per hour per address. But <b>Caddy</b> (the https gatekeeper) sits in front of the server, so the server sees <b>Caddy's address for every user</b>. The result: the whole world together gets 5 sign-ups an hour, and the sixth person sees a "too many sign-ups" error. Password resets and email verification are limited the same way.</p>
+    <p><b>Fix:</b> teach the server to read the real address Caddy passes along (<code>X-Forwarded-For</code>) — a small code change. Until then, keep sign-up invitation-only.</p>
+  </div>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 150" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+    <defs><marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <circle cx="40" cy="30" r="16" fill="#fde7ea"/><text x="40" y="35" text-anchor="middle">A</text>
+    <circle cx="40" cy="75" r="16" fill="#fde7ea"/><text x="40" y="80" text-anchor="middle">B</text>
+    <circle cx="40" cy="120" r="16" fill="#fde7ea"/><text x="40" y="125" text-anchor="middle">C</text>
+    <line x1="60" y1="30" x2="215" y2="70" stroke="#5d6170" stroke-width="1.6" marker-end="url(#ar4)"/>
+    <line x1="60" y1="75" x2="215" y2="75" stroke="#5d6170" stroke-width="1.6" marker-end="url(#ar4)"/>
+    <line x1="60" y1="120" x2="215" y2="80" stroke="#5d6170" stroke-width="1.6" marker-end="url(#ar4)"/>
+    <rect x="220" y="50" width="130" height="50" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="285" y="80" text-anchor="middle" font-weight="700">Caddy</text>
+    <line x1="355" y1="75" x2="455" y2="75" stroke="#5d6170" stroke-width="2" marker-end="url(#ar4)"/>
+    <text x="405" y="40" text-anchor="middle" fill="#b8243a" font-size="10.5">everyone looks</text><text x="405" y="54" text-anchor="middle" fill="#b8243a" font-size="10.5">the same</text>
+    <rect x="460" y="50" width="250" height="50" rx="10" fill="#16171d"/><text x="585" y="72" text-anchor="middle" fill="#fff" font-weight="700">Server: "That's 5 — stop!"</text><text x="585" y="90" text-anchor="middle" fill="#ff8a9a" font-size="11">A, B and C all blocked</text>
+  </svg>
+  </figure>
+
+  <div class="box stop">
+    <b class="t">Fix 2 — Signing in alone does not turn on the AI</b>
+    <p>Today, signing in to the extension is enough to <b>run a scan</b> (the server checks the plan and limits). But the Claude AI brain runs only if the user enters a <b>licence key</b> (<code>ns_live_…</code>) or their own <b>Anthropic key</b> in Settings. Signed in only → the built-in rules brain. Ordinary users will not understand these keys.</p>
+    <p><b>Fix:</b> let the extension use the server's AI with the sign-in token alone, so nothing else is needed after signing in — also a code change.</p>
+  </div>
+</section>
+
+<!-- ============ 9 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">9</div><div><div class="kicker">Phase 6</div><h2>What the user does — Install, Sign in, Scan</h2></div></div>
+  <p class="lead">You can send this page to your users. In Chrome and Edge it is only four steps — nothing technical.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
+    <defs><marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9ccd6"/></marker></defs>
+    <g transform="translate(5,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <rect width="165" height="26" rx="12" fill="#f1f2f5"/><circle cx="14" cy="13" r="4" fill="#e4344a"/><circle cx="26" cy="13" r="4" fill="#f5b400"/><circle cx="38" cy="13" r="4" fill="#15803d"/>
+      <rect x="18" y="45" width="50" height="50" rx="10" fill="#fde7ea"/><text x="43" y="78" text-anchor="middle" font-size="24">🕷</text>
+      <text x="78" y="64" font-weight="700" font-size="12">SpiderNetra</text><text x="78" y="82" fill="#5d6170" font-size="10">Netras by Assurex</text>
+      <text x="18" y="118" fill="#5d6170" font-size="10">QA &amp; Security testing</text>
+      <rect x="18" y="140" width="129" height="34" rx="17" fill="#1d4ed8"/><text x="82" y="162" text-anchor="middle" fill="#fff" font-weight="700">Add to Chrome</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">1. Add from store</text>
+    </g>
+    <line x1="175" y1="125" x2="183" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <g transform="translate(187,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <rect width="165" height="40" rx="12" fill="#f1f2f5"/>
+      <rect x="95" y="9" width="22" height="22" rx="5" fill="#fff" stroke="#c9ccd6"/><text x="106" y="25" text-anchor="middle" font-size="13">🧩</text>
+      <rect x="124" y="7" width="28" height="26" rx="6" fill="#fde7ea" stroke="#e4344a" stroke-width="2"/><text x="138" y="25" text-anchor="middle" font-size="14">🕷</text>
+      <text x="20" y="80" fill="#5d6170" font-size="11">Click the puzzle 🧩</text>
+      <text x="20" y="100" fill="#5d6170" font-size="11">icon, then the 📌 pin</text>
+      <text x="20" y="120" fill="#5d6170" font-size="11">next to SpiderNetra.</text>
+      <text x="20" y="150" fill="#5d6170" font-size="11">The red spider icon</text>
+      <text x="20" y="170" fill="#5d6170" font-size="11">now stays visible.</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">2. Pin the icon</text>
+    </g>
+    <line x1="357" y1="125" x2="365" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <g transform="translate(369,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <text x="20" y="34" font-weight="700">Sign in</text><text x="80" y="34" fill="#5d6170">Create account</text>
+      <line x1="20" y1="42" x2="62" y2="42" stroke="#e4344a" stroke-width="2"/>
+      <text x="20" y="66" fill="#5d6170" font-size="10">Email</text><rect x="20" y="72" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="88" font-size="10">you@company.com</text>
+      <text x="20" y="114" fill="#5d6170" font-size="10">Password</text><rect x="20" y="120" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="137" font-size="10">••••••••••••</text>
+      <rect x="20" y="156" width="125" height="28" rx="8" fill="#e4344a"/><text x="82" y="175" text-anchor="middle" fill="#fff" font-weight="700">Sign in</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">3. Sign in / Sign up</text>
+    </g>
+    <line x1="539" y1="125" x2="547" y2="125" stroke="#c9ccd6" stroke-width="2" marker-end="url(#ar5)"/>
+    <g transform="translate(551,10)">
+      <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
+      <text x="20" y="34" fill="#5d6170" font-size="10">Website</text><rect x="20" y="40" width="125" height="24" rx="6" fill="#fff" stroke="#c9ccd6"/><text x="28" y="56" font-size="10">https://my-site.com</text>
+      <text x="20" y="84" fill="#5d6170" font-size="10">✓ Functional ✓ Security</text>
+      <text x="20" y="102" fill="#5d6170" font-size="10">⏱ 15 minutes</text>
+      <rect x="20" y="114" width="125" height="28" rx="8" fill="#15803d"/><text x="82" y="133" text-anchor="middle" fill="#fff" font-weight="700">▶ Start scan</text>
+      <rect x="20" y="152" width="125" height="28" rx="8" fill="#fff" stroke="#16171d"/><text x="82" y="171" text-anchor="middle" font-weight="700">⬇ Download PDF</text>
+      <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">4. Scan → Report</text>
+    </g>
+    <text x="360" y="285" text-anchor="middle" fill="#5d6170" font-size="12">First time: about 2 minutes. After that: click the icon and scan.</text>
+  </svg>
+  </figure>
+
+  <h3>Instructions for users (copy and send)</h3>
+  <div class="box">
+    <ol class="steps" style="margin:0">
+      <li><b>Install:</b> open "SpiderNetra" in the Chrome Web Store (or Edge Add-ons) → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
+      <li><b>Pin it:</b> click the puzzle 🧩 icon at the top of the browser → the 📌 next to SpiderNetra. The red spider icon now stays in the toolbar.</li>
+      <li><b>Account:</b> click the spider icon → the side panel opens → <b>Create account</b> (name, email, a password of 12+ characters) or <b>Sign in</b>.</li>
+      <li><b>Scan:</b> enter the address of the website to test, tick what to test, choose a time (15 minutes to 3 hours) and press <b>Start</b>.</li>
+      <li><b>Report:</b> when the scan finishes, press <b>Download PDF</b> — each problem is shown inside a red box.</li>
+    </ol>
+  </div>
+  <div class="box warn"><b class="t">Only test websites you are allowed to test</b>Scan only websites you have <b>permission</b> to test, such as your own company's. Running a security scan on someone else's site can be wrong and illegal. The extension asks you to confirm this before each scan.</div>
+  <div class="box tip"><b class="t">Forgot your password?</b>On the sign-in screen press <b>Forgot password?</b> → a reset link arrives by email. Any other problem? Contact your SpiderNetra admin.</div>
+</section>
+
+<!-- ============ 10 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">10</div><div><div class="kicker">Firefox</div><h2>Firefox users</h2></div></div>
+  <p class="lead">Firefox needs one extra step, because Firefox does not let an extension drive the browser itself. The user must install the <b>SpiderNetra Bridge</b>.</p>
+
+  <figure class="fig">
+  <svg viewBox="0 0 720 120" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12.5">
+    <defs><marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d6170"/></marker></defs>
+    <rect x="10" y="30" width="170" height="60" rx="10" fill="#fff" stroke="#e4344a" stroke-width="2"/><text x="95" y="65" text-anchor="middle" font-weight="700">Firefox extension</text>
+    <line x1="185" y1="60" x2="265" y2="60" stroke="#5d6170" stroke-width="2" marker-end="url(#ar6)"/>
+    <rect x="270" y="30" width="170" height="60" rx="10" fill="#fff8ec" stroke="#b45309" stroke-width="2"/><text x="355" y="57" text-anchor="middle" font-weight="700">Bridge</text><text x="355" y="76" text-anchor="middle" fill="#5d6170" font-size="11">on the user's computer</text>
+    <line x1="445" y1="60" x2="525" y2="60" stroke="#5d6170" stroke-width="2" marker-end="url(#ar6)"/>
+    <rect x="530" y="30" width="180" height="60" rx="10" fill="#f6f7f9" stroke="#e3e5ea"/><text x="620" y="57" text-anchor="middle" font-weight="700">Separate Firefox window</text><text x="620" y="76" text-anchor="middle" fill="#5d6170" font-size="11">where the scan runs</text>
+  </svg>
+  </figure>
+
+  <h3>What the publisher does</h3>
+  <ol class="steps">
+    <li>Create an account at <code>addons.mozilla.org/developers</code> (free).</li>
+    <li><b>Submit a New Add-on</b> → "On this site" → upload the Firefox zip (made by <code>npm run zip:firefox</code>).</li>
+    <li>Mozilla may ask for the <b>source code</b> too (the code is bundled) — give them a zip of the repository.</li>
+    <li>Once approved, Firefox users can install it with "Add to Firefox".</li>
+  </ol>
+
+  <h3>What the Firefox user does</h3>
+  <ol class="steps">
+    <li>Install the add-on (Add to Firefox).</li>
+    <li>Install <b>Node.js 24 or newer</b> from <code>nodejs.org</code>.</li>
+    <li>Open PowerShell in the Bridge folder and run: <code>powershell -ExecutionPolicy Bypass -File install.ps1</code></li>
+    <li>Close Firefox <b>completely</b> and open it again. Then sign in and scan.</li>
+  </ol>
+
+  <div class="box warn"><b class="t">To be straightforward</b>The Firefox route is <b>not effortless</b> for ordinary users — Node.js and a PowerShell command will feel hard. Recommendation: <b>launch on Chrome and Edge first</b>, where most users are. Add Firefox later, ideally with a simple one-click <b>.exe installer</b> for the Bridge.</div>
+</section>
+
+<!-- ============ 11 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">11</div><div><div class="kicker">Maintenance</div><h2>Everyday care: backups, updates, monitoring</h2></div></div>
+
+  <div class="grid2">
+    <div class="card"><h4>💾 Backups (most important)</h4><p style="font-size:9.6pt">All data lives in <b>one file</b>: <code>/data/netras.db</code>. If the server dies with no backup, every user, plan and history is gone. Back up <b>daily</b>, keep copies <b>off</b> the server, and <b>test a restore</b> once a month.</p></div>
+    <div class="card"><h4>🔄 Updates</h4><p style="font-size:9.6pt">New code? Back up first, then:<br><code>git pull</code> and the Step 4 <code>docker compose ... up -d --build</code>. Expect a few seconds of downtime.</p></div>
+    <div class="card"><h4>❤️ Health check</h4><p style="font-size:9.6pt">Have a service such as UptimeRobot (free) check <code>https://spider.netras.ai/health</code> every 5 minutes. You get an email if it goes down.</p></div>
+    <div class="card"><h4>👀 Keep an eye on the portal</h4><p style="font-size:9.6pt">The <b>Audit</b> page: who signed in and when, which scans were stopped. The delivery log under <b>Settings → Email</b>: whether mail is going out.</p></div>
+  </div>
+
+  <h3>The backup command</h3>
+<pre>docker compose -f deploy/docker-compose.prod.yml exec spider node -e '
+  const { DatabaseSync } = require("node:sqlite");
+  const out = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`;
+  const db = new DatabaseSync("/data/netras.db", { readOnly: true });
+  db.exec(`VACUUM INTO &#39;"&#39;"&#39;${out}&#39;"&#39;"&#39;`); db.close(); console.log(out);'</pre>
+  <div class="box warn"><b class="t">Never copy the database the ordinary way</b>Copying <code>netras.db</code> directly while the server runs gives a broken, half-written file. Always back up with the command above.</div>
+
+  <h3>Shipping a new extension version</h3>
+  <ol class="steps">
+    <li>Raise the version in <code>manifest.json</code> (and <code>manifest.firefox.json</code> for Firefox).</li>
+    <li>Run <code>npm run release</code> / <code>npm run zip:firefox</code> again.</li>
+    <li>Upload the new zip in each store's dashboard → review → users' browsers <b>update automatically</b>. Users do nothing.</li>
+  </ol>
+</section>
+
+<!-- ============ 12 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">12</div><div><div class="kicker">Help</div><h2>Troubleshooting</h2></div></div>
+  <table>
+    <tr><th style="width:32%">What you see</th><th style="width:34%">Why</th><th>What to do</th></tr>
+    <tr><td>Extension: <b>"403 origin not allowed"</b></td><td>This extension's ID is not in <code>ALLOWED_EXTENSION_IDS</code> (on Firefox it never can be)</td><td>Add the ID, or empty the setting if you need Firefox</td></tr>
+    <tr><td><b>"Too many sign-ups"</b> with few users</td><td>Behind Caddy, everyone has the same address</td><td>Section 8, Fix 1</td></tr>
+    <tr><td>No https certificate</td><td>DNS not resolving yet, or port 80 closed</td><td>Check with <code>Resolve-DnsName spider.netras.ai</code>, open port 80, restart</td></tr>
+    <tr><td>Site does not open, blank</td><td><code>--env-file</code> left out of the start command</td><td>Run the full Step 4 command again</td></tr>
+    <tr><td>Server stops at start: "PAYMENT_PROVIDER=razorpay needs…"</td><td><code>razorpay</code> set without keys</td><td>Empty <code>PAYMENT_PROVIDER</code>, or add the keys</td></tr>
+    <tr><td>Portal sign-in works, every save gives <b>403</b></td><td><code>PORTAL_ORIGIN</code> does not match the browser's address</td><td>Set exactly <code>https://spider.netras.ai</code>, restart</td></tr>
+    <tr><td>Signed out on every page</td><td>No https, or the cookie setting</td><td>Use https, <code>COOKIE_SECURE=1</code></td></tr>
+    <tr><td><code>/health</code> shows <code>"brain":"rules"</code></td><td>The AI key did not reach the server</td><td>Put the key in <code>.env.production</code>, restart</td></tr>
+    <tr><td>Email does not arrive</td><td>SMTP not set, or Gmail refused it</td><td>Portal → Settings → Email → Test connection; read the delivery log</td></tr>
+    <tr><td>Extension: <b>402</b> / "no scans left"</td><td>The user's plan is out of scans</td><td>Raise the plan in the portal</td></tr>
+    <tr><td>"Another scan is still running"</td><td>An earlier scan broke off midway</td><td>Clears itself, or cancel it in the portal</td></tr>
+    <tr><td>Firefox: "needs the SpiderNetra Bridge"</td><td>Bridge not installed, or Firefox not restarted</td><td>Run <code>install.ps1</code>, close Firefox completely and reopen</td></tr>
+    <tr><td>Store rejected the extension</td><td>Usually a missing permission reason or privacy policy</td><td>Read the rejection email, write reasons as in the Section 7 table, resubmit</td></tr>
+  </table>
+  <div class="box tip"><b class="t">Reading the logs</b><code>docker compose -f deploy/docker-compose.prod.yml logs -f --tail=100 spider</code> — the first line lists every setting (brain, email, payments). If a setting did not land, you will see it here.</div>
+</section>
+
+<!-- ============ 13 ============ -->
+<section>
+  <div class="sec-head"><div class="sec-num">13</div><div><div class="kicker">Go-live</div><h2>Launch checklist</h2></div></div>
+  <p class="lead">Everything ticked? Then you are ready to launch.</p>
+
+  <div class="grid2">
+    <div class="card"><h4>Server</h4><ul class="check">
+      <li><code>https://spider.netras.ai/health</code> shows <code>"ok":true</code> with a padlock 🔒</li>
+      <li><code>NODE_ENV=production</code> is set</li>
+      <li><code>PORTAL_ORIGIN</code> is the exact https address</li>
+      <li><code>SETTINGS_KEY</code> is set and copied somewhere safe</li>
+      <li><code>.env.production</code> is not on GitHub and is backed up</li>
+      <li>Two admins exist and the first password was changed</li>
+    </ul></div>
+    <div class="card"><h4>For users</h4><ul class="check">
+      <li>A test email arrived (welcome / reset)</li>
+      <li>The sign-up limit fix is done (Section 8)</li>
+      <li>The sign-in-only AI fix is done (Section 8)</li>
+      <li>You tried install → sign up → scan → PDF yourself with a fresh account</li>
+      <li>The privacy policy page is live</li>
+    </ul></div>
+    <div class="card"><h4>Stores</h4><ul class="check">
+      <li>Approved on the Chrome Web Store, link in hand</li>
+      <li>Approved on Edge Add-ons</li>
+      <li>(Optional) Approved on Firefox AMO</li>
+      <li><code>ALLOWED_EXTENSION_IDS</code> decided based on the store IDs</li>
+    </ul></div>
+    <div class="card"><h4>Safety</h4><ul class="check">
+      <li>A daily automatic backup is running</li>
+      <li>A restore from backup has been tried once</li>
+      <li>An uptime monitor watches <code>/health</code></li>
+      <li>The payment webhook was tested once (if using Razorpay)</li>
+    </ul></div>
+  </div>
+
+  <figure class="fig" style="margin-top:16px">
+  <svg viewBox="0 0 720 90" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial">
+    <rect x="0" y="0" width="720" height="90" rx="14" fill="#16171d"/>
+    <text x="360" y="40" text-anchor="middle" fill="#fff" font-size="20" font-weight="800">Install → Sign in → Scan → Report</text>
+    <text x="360" y="66" text-anchor="middle" fill="#ff8a9a" font-size="13">That is all your users ever do. The server handles the rest.</text>
+  </svg>
+  </figure>
+  <p style="font-size:9pt;color:var(--mute);margin-top:12px">Full technical details and every setting: <code>DEPLOYMENT.md</code> in the repository. Firefox Bridge: <code>bridge/README.md</code>.</p>
+</section>
+
+</body>
+</html>

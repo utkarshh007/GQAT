@@ -201,7 +201,7 @@ test("an Anthropic key saved in the licence field is moved to its own field", ()
   assert.equal(normalizeSettings({ licenceKey: "ns_live_abc12345" }).licenceKey, "ns_live_abc12345");
   assert.equal(normalizeSettings({ licenceKey: KEY, anthropicKey: "sk-ant-api03-other" + "y".repeat(30) }).anthropicKey, "sk-ant-api03-other" + "y".repeat(30));
   assert.equal(looksLikeAnthropicKey(KEY), true);
-  assert.equal(looksLikeAnthropicKey("ns_live_pxR5NmGrK7lf7ajKzW2TDIwQYqltkOj2"), false);
+  assert.equal(looksLikeAnthropicKey("ns_live_EXAMPLEexampleEXAMPLEexample0000"), false);
 });
 
 test("the report names the brain and model", () => {

@@ -280,12 +280,15 @@ export type PanelMessage =
   | { type: "status"; tabId?: number }
   | { type: "screenshot"; tabId?: number; findingId: string }
   | { type: "pdf"; tabId?: number; reportId: string }
-  | { type: "runs"; tabId?: number };
+  | { type: "runs"; tabId?: number }
+  /** Firefox: the print page (print.html) has the report on screen and ready to save as PDF. */
+  | { type: "print-ready"; tabId?: number; reportId: string; ok: boolean };
 
 /** A scan running in this browser, in any tab (the answer to "runs"). `scanId` is its id on the SpiderNetra server. */
 export type ActiveRun = { tabId: number; title: string; url: string; state: RunStatus["state"]; scanId: string; startedAt: string };
 
-export type PdfReply = { ok: true; data: string } | { ok: false; error: string };
+/** `data`: the PDF itself (Chrome). `saved`: Firefox saved it through its own Save dialog; `false` if cancelled. */
+export type PdfReply = { ok: true; data: string } | { ok: true; saved: boolean } | { ok: false; error: string };
 
 export type BackgroundBroadcast = { type: "update"; status: RunStatus; tabId: number };
 
