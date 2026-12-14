@@ -32,12 +32,12 @@ export function isPressable(c: RawControl, pageUrl: string): boolean {
 
 export async function runExplore(s: Session, deadline: number): Promise<void> {
   const first = canonicalUrl(s.currentUrl);
-  await explorePage(s, first, undefined, deadline);
+  await explorePage(s, first, s.currentUrl, undefined, deadline);
   while (Date.now() < deadline && s.pages.size < MAX_PAGES) {
     const next = s.queue.shift();
     if (!next) break;
-    if (s.pages.has(next.url) && next.url !== first) continue;
-    await explorePage(s, next.url, next.from, deadline);
+    if (s.pages.has(next.key) && next.key !== first) continue;
+    await explorePage(s, next.key, next.url, next.from, deadline);
   }
   // Goal-directed phase: let the brain (Netras service or local rules) pick actions while time remains. It moves on
   // step by step: a control is pressed once per page for the whole run (whatever the brain's short history says), and
@@ -98,7 +98,7 @@ const GOAL_STALE_LIMIT = 12;
 function nextUnvisited(s: Session): string | undefined {
   while (s.queue.length) {
     const next = s.queue.shift()!;
-    if (!s.pages.has(next.url) && inScope(next.url, s.cfg.scope)) return next.url;
+    if (!s.pages.has(next.key) && inScope(next.key, s.cfg.scope)) return next.url;
   }
   return undefined;
 }
@@ -113,13 +113,14 @@ function alreadyPressed(a: Action, info: PageInfo, done: Set<string> | undefined
 /** Pages already explored in this run (by the URL the browser really showed, after redirects). */
 const exploredBy = new WeakMap<Session, Set<string>>();
 
-async function explorePage(s: Session, url: string, from: { page: string; text: string } | undefined, deadline: number): Promise<void> {
+/** `url` identifies the page (canonical); `navTo` is the address actually opened, as the site wrote it. */
+async function explorePage(s: Session, url: string, navTo: string, from: { page: string; text: string } | undefined, deadline: number): Promise<void> {
   s.check();
   const explored = exploredBy.get(s) ?? new Set<string>();
   exploredBy.set(s, explored);
-  const steps = from ? [`Open ${from.page}`, `Click the link "${from.text}"`] : [`Open ${url}`];
+  const steps = from ? [`Open ${from.page}`, `Click the link "${from.text}"`] : [`Open ${navTo}`];
   if (canonicalUrl(s.currentUrl) !== url || from) {
-    if (!(await s.navigate(url, steps))) return;
+    if (!(await s.navigate(navTo, steps))) return;
   } else s.trail = steps;
   if (!inScope(s.currentUrl, s.cfg.scope)) return;
   // A link that redirects (e.g. /go?next=/gallery.html) lands on another page: work on that page, once.
@@ -217,15 +218,19 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
     if (again.result && (again.w.navigated || after2 !== after || again.w.requests > 0 || again.w.dialogs.length > 0 || again.w.popups.length > 0 || (await s.evaluate<number>("window.__netrasNative || 0").catch(() => 0)) > 0)) quiet = false;
   }
   const fivexx = w.statuses.filter((x) => x >= 500);
-  if (w.exceptions.length || fivexx.length) {
+  // Only the site's own new exceptions mean the button failed. A tag manager or chat widget throwing while the
+  // button was pressed is not the button's doing, and blaming it reports every button on the page as broken.
+  const broke = w.ownExceptions;
+  if (broke.length || fivexx.length) {
     s.recordButton(url, label, "error");
-    const what = w.exceptions.length ? `a JavaScript error: ${w.exceptions[0]}` : `a server error (HTTP ${fivexx[0]})`;
+    const what = broke.length ? `a JavaScript error: ${broke[0]}` : `a server error (HTTP ${fivexx[0]})`;
     s.addFinding({
       severity: "major",
       kind: "button-error",
-      title: `${capital(label)} on ${shortUrl(url)} fails with ${w.exceptions.length ? "a JavaScript error" : `HTTP ${fivexx[0]}`}`,
-      detail: `Pressing the ${label} on ${shortUrl(url)} caused ${what}.${w.exceptions.length > 1 ? ` (${w.exceptions.length} errors in total.)` : ""}`,
-      expectation: w.exceptions.length ? `Observe the error "${w.exceptions[0]!.slice(0, 120)}" in DevTools > Console.` : `Observe the failed request (HTTP ${fivexx[0]}) in DevTools > Network.`,
+      title: `${capital(label)} on ${shortUrl(url)} fails with ${broke.length ? "a JavaScript error" : `HTTP ${fivexx[0]}`}`,
+      detail: `Pressing the ${label} on ${shortUrl(url)} caused ${what}.${broke.length > 1 ? ` (${broke.length} errors in total.)` : ""}`,
+      focus: `[data-netras-id="${c.id}"]`,
+      expectation: broke.length ? `Observe the error "${broke[0]!.slice(0, 120)}" in DevTools > Console.` : `Observe the failed request (HTTP ${fivexx[0]}) in DevTools > Network.`,
     });
   } else if (quiet) {
     s.recordButton(url, label, "no-effect");
@@ -234,6 +239,7 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
       kind: "dead-control",
       title: `${capital(label)} does nothing`,
       detail: `Pressing the ${label} on ${shortUrl(url)} caused no visible change, no navigation, no network request and no message. Either it is broken or it gives the user no feedback.`,
+      focus: `[data-netras-id="${c.id}"]`,
       expectation: "Observe that nothing happens: the page does not change, nothing loads and no message appears.",
     });
   } else s.recordButton(url, label, "worked");

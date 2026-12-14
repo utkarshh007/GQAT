@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit",
     "issue-licence": "node scripts/issue-licence.ts",
     "revoke-licence": "node scripts/revoke-licence.ts",
-    "create-admin": "node scripts/create-admin.ts"
+    "create-admin": "node scripts/create-admin.ts",
+    "setup-local-testing": "node scripts/setup-local-testing.ts",
+    "create-test-account": "node scripts/create-test-account.ts"
   },
   "dependencies": {
     "zod": "^4.1.0"

@@ -302,10 +302,13 @@ async function serviceCheck(panel: Page, tabId: number): Promise<void> {
   const me = async () => (await fetch(`${base}/v1/me`, { headers: { Authorization: `Bearer ${key}` } })).json();
   const before = await me();
   await panel.eval(`chrome.storage.local.set({ settings: { serviceUrl: ${JSON.stringify(base)}, licenceKey: ${JSON.stringify(key)}, offline: false } })`);
-  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore"], minutes: 1, safety: "safe", accounts: [], seed: 1, authorized: true };
+  // Security too: with an AI brain it first lets the brain lead the spider to pages that take input.
+  const cfg: RunConfig = { scope: [ORIGIN], modes: ["explore", "security"], minutes: 2, safety: "safe", accounts: [], seed: 1, authorized: true };
   const r = await panel.eval<{ ok: boolean; error?: string }>(`chrome.runtime.sendMessage(${JSON.stringify({ type: "start", config: cfg, tabId })})`);
   check(r.ok, "a run with the Netras service starts");
-  const s = await waitDone(panel, tabId, 4 * 60_000);
+  const s = await waitDone(panel, tabId, 5 * 60_000);
+  const discovery = s.log.find((l) => /Security: the AI brain led the spider to \d+ more page/.test(l));
+  check(!!discovery, `security mode let the AI brain look for pages to test first${discovery ? ` (${discovery.replace(/^.*Security: /, "")})` : ""}`);
   const after = await me();
   const serviceErrors = s.log.filter((l) => /Netras service .* failed|rate limit/.test(l));
   console.log(`  usage before ${JSON.stringify(before.usage)}, after ${JSON.stringify(after.usage)}`);

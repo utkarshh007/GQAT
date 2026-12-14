@@ -1,6 +1,7 @@
 // Background service worker: toolbar toggle, one run per tab, chrome.debugger (CDP) control of the tested tab,
 // keeps runs alive when the panel is closed, stores finished reports.
 import { LocalBrain, RemoteBrain, type Brain } from "./engine/brain.ts";
+import { ClaudeBrain } from "./engine/claude.ts";
 import { inScope, normalizeScope, parseScopeEntry, scopeRoot } from "./engine/scope.ts";
 import { accountApi, BLOCK_REASONS, getAccount, setAccount } from "./shared/account.ts";
 import { Session, type CdpTransport } from "./engine/session.ts";
@@ -8,7 +9,7 @@ import type { ActiveRun, BackgroundBroadcast, PanelMessage, PdfReply, ReportInde
 import { buildHtmlReport } from "./engine/report.ts";
 import { trustedSender } from "./shared/trust.ts";
 import { BridgeMissingError, bridgeTransport } from "./bridge-transport.ts";
-import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "./shared/types.ts";
+import { ALL_MODES, normalizeSettings, SEVERITIES } from "./shared/types.ts";
 
 const runs = new Map<number, Session>();
 const finished = new Map<number, RunStatus>();
@@ -121,13 +122,14 @@ function debuggerTransport(tabId: number): CdpTransport {
 
 async function getSettings(): Promise<Settings> {
   const v = await chrome.storage.local.get("settings");
-  return { ...DEFAULT_SETTINGS, ...(v.settings ?? {}) };
+  return normalizeSettings(v.settings);
 }
 
 function validConfig(c: RunConfig): string | null {
   if (!c || !Array.isArray(c.scope) || !normalizeScope(c.scope).length) return "Set at least one valid http(s) origin in the scope.";
   if (!Array.isArray(c.modes) || !c.modes.length || c.modes.some((m) => !ALL_MODES.includes(m))) return "Choose at least one test mode.";
-  if (!(c.minutes > 0 && c.minutes <= 240)) return "The time budget must be between 1 and 240 minutes.";
+  // The panel asks for 15 minutes to 3 hours. Shorter runs stay possible for the automated end-to-end test.
+  if (!(c.minutes > 0 && c.minutes <= 180)) return "The time budget must be at most 3 hours (180 minutes).";
   if (!["safe", "standard", "full"].includes(c.safety)) return "Unknown safety level.";
   return null;
 }
@@ -208,7 +210,15 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
   const local = new LocalBrain();
   let session: Session;
   const warn = (m: string) => session?.say(m);
-  const brain: Brain = settings.licenceKey && !settings.offline ? new RemoteBrain(settings.serviceUrl, settings.licenceKey, local, warn) : local;
+  // The tester's own Anthropic key first (Claude, called from this browser), then the service's AI brain (licence
+  // key), else the built-in rules. Offline mode uses the built-in rules whatever is set.
+  const brain: Brain = settings.offline
+    ? local
+    : settings.anthropicKey
+      ? new ClaudeBrain(settings.anthropicKey, settings.anthropicModel, local, warn)
+      : settings.licenceKey
+        ? new RemoteBrain(settings.serviceUrl, settings.licenceKey, local, warn)
+        : local;
   let lastProgress = Date.now();
   let progressN = 0;
   session = new Session(config, transport, brain, {
@@ -297,7 +307,9 @@ const PDF_OPTIONS = {
   marginRight: 0.4,
   displayHeaderFooter: true,
   headerTemplate: "<span></span>",
-  footerTemplate: '<div style="width:100%;font-size:8px;color:#6b7280;text-align:center">SpiderNetra report · page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+  footerTemplate: '<div style="width:100%;font-size:8px;color:#6b7280;padding:0 13mm;display:flex;justify-content:space-between"><span>Netras by Assurex · Autonomous QA &amp; Security Report</span><span>STRICTLY CONFIDENTIAL</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
+  // The report sets its own A4 margins (none on the cover page).
+  preferCSSPageSize: true,
 };
 
 /** The PDF report: the HTML report printed by the browser itself in a background tab that is closed afterwards. */

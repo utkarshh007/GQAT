@@ -27,6 +27,16 @@ export const CATEGORIES = [
   "layout",
   "api",
   "ai-review",
+  // The WSTG deep-security areas (v1.2), which all roll up under "vapt" in the 16-check summary. Without them the
+  // service refused the report of any run that found a security issue in one of these areas.
+  "injection",
+  "client-side",
+  "session",
+  "authn",
+  "authz",
+  "logic",
+  "crypto",
+  "error-handling",
 ] as const;
 export const SEVERITIES = ["critical", "major", "minor", "info"] as const;
 export const SAFETY_LEVELS = ["safe", "standard", "full"] as const;

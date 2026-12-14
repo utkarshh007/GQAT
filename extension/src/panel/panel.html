@@ -102,13 +102,18 @@
 
         <div class="row">
           <div class="field">
-            <label for="minutes">Time budget (minutes)</label>
-            <input id="minutes" type="number" min="1" max="240" value="10" required>
+            <label for="minutes">Time budget (minutes) <small>15 to 180 (3 hours)</small></label>
+            <input id="minutes" type="number" min="15" max="180" step="1" value="15" required>
           </div>
           <div class="field">
-            <label for="seed">Monkey seed</label>
+            <label for="seed">Monkey seed <small>replays the same random test; leave as is</small></label>
             <input id="seed" type="number" min="0" max="2147483647">
           </div>
+        </div>
+
+        <div class="field">
+          <label for="prepared-for">Report prepared for <small>(optional: the client or team named on the report; the site if empty)</small></label>
+          <input id="prepared-for" type="text" maxlength="120" placeholder="e.g. Mega Foods Ltd">
         </div>
 
         <fieldset class="field">
@@ -192,6 +197,23 @@
       </div>
       <form id="settings-form" novalidate>
         <div class="field">
+          <label for="anthropic-key">Anthropic API key <span class="hint">optional, your own Claude</span></label>
+          <div class="inline">
+            <input id="anthropic-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-api03-…">
+            <button type="button" id="show-anthropic-key" class="btn btn-ghost" aria-pressed="false">Show</button>
+          </div>
+          <p class="hint small">With a key here, scans use Claude directly from this browser, billed to your Anthropic account. Stored only in this browser (chrome.storage.local) and sent only to api.anthropic.com. Get one at console.anthropic.com → API Keys.</p>
+        </div>
+        <div class="field">
+          <label for="anthropic-model">Claude model</label>
+          <select id="anthropic-model"></select>
+        </div>
+        <div class="actions">
+          <button type="button" id="test-anthropic" class="btn btn-ghost">Test key</button>
+          <button type="button" id="clear-anthropic" class="btn btn-ghost">Remove key</button>
+        </div>
+        <hr class="sep">
+        <div class="field">
           <label for="service-url">AI service URL <span class="hint">optional, for the AI brain</span></label>
           <input id="service-url" type="url" spellcheck="false" placeholder="https://api.netras.example">
         </div>
@@ -201,9 +223,9 @@
             <input id="licence" type="password" autocomplete="off" spellcheck="false" placeholder="ns_live_…">
             <button type="button" id="show-licence" class="btn btn-ghost" aria-pressed="false">Show</button>
           </div>
-          <p class="hint small">Stored only in this browser (chrome.storage.local). Sent only to the service URL above.</p>
+          <p class="hint small">A SpiderNetra licence key (ns_live_…) from your administrator, not an Anthropic key. Not needed when an Anthropic key is set above. Stored only in this browser (chrome.storage.local). Sent only to the service URL above.</p>
         </div>
-        <label class="check"><input type="checkbox" id="offline"><span><b>Offline mode</b><small>Use the built-in rule brain and never contact the service. Used automatically when no licence key is set.</small></span></label>
+        <label class="check"><input type="checkbox" id="offline"><span><b>Offline mode</b><small>Use the built-in rule brain and never contact Anthropic or the service. Used automatically when neither key is set.</small></span></label>
         <div class="actions">
           <button type="submit" class="btn btn-primary">Save</button>
           <button type="button" id="test-connection" class="btn btn-ghost">Test connection</button>

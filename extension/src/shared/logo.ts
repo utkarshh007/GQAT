@@ -1,7 +1,8 @@
 // The SpiderNetra logo as SVG text: a red cartoon spider at the centre of a black ring, over a network of red and
-// black nodes standing for the web it crawls. One source for the toolbar icons (scripts/make-icons.mjs), the panel
-// header and the HTML report. `small` drops the node network and thickens the ring and legs so 16-32 px icons stay
-// legible — at that size the fine web turns to mush, so only the spider and the ring survive.
+// black nodes standing for the web it crawls. Used for the panel header and the operations portal (written to
+// icons/logo.svg by scripts/make-icons.mjs). The toolbar icons and the report cover use the line-art spider below.
+// `small` drops the node network and thickens the ring and legs so 16-32 px icons stay legible — at that size the
+// fine web turns to mush, so only the spider and the ring survive.
 
 type Pt = [number, number];
 
@@ -85,4 +86,31 @@ ${eye(300)}
 ${small ? "" : `<path d="M240 356q16 14 32 0" fill="none" stroke="#1a1a1a" stroke-width="7" stroke-linecap="round"/>`}
 </g>
 </svg>`;
+}
+
+// ---------- the line-art spider ----------
+// The spider of the toolbar icon (icons/toolbar-source.webp) redrawn as vector lines, so it stays sharp at any size
+// (the report cover prints it 14 cm wide). Coordinates are those of the original 1932px artwork; the drawing is
+// symmetric about x = 966, so only the left legs are listed. Lines use currentColor: the page sets the colour.
+
+type LegPath = (p: (pt: Pt) => string) => string;
+const LINE_MID = 966;
+const LINE_LEGS: LegPath[] = [
+  (p) => `M${p([840, 862])} Q${p([752, 785])} ${p([706, 662])} L${p([768, 446])}`,
+  (p) => `M${p([856, 944])} Q${p([735, 912])} ${p([632, 850])} L${p([547, 646])}`,
+  (p) => `M${p([862, 966])} Q${p([735, 988])} ${p([614, 1052])} L${p([526, 1268])}`,
+  (p) => `M${p([843, 1028])} Q${p([745, 1100])} ${p([684, 1208])} Q${p([700, 1350])} ${p([746, 1482])}`,
+];
+
+export function spiderLineLogo(label = "Netras spider"): string {
+  const left = (pt: Pt) => `${pt[0]} ${pt[1]}`;
+  const right = (pt: Pt) => `${2 * LINE_MID - pt[0]} ${pt[1]}`;
+  const legs = LINE_LEGS.map((d) => `<path d="${d(left)}"/><path d="${d(right)}"/>`).join("");
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="${label}">` +
+    `<g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">${legs}` +
+    `<path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/>` +
+    `<ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/>` +
+    `<path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg>`
+  );
 }

@@ -85,11 +85,34 @@ export function isProductionLike(scope: string[]): boolean {
 }
 
 /** A URL with the fragment removed; used as the identity of a page. */
+/**
+ * Query parameters that identify a campaign or a click, never the page. Stripping them keeps one page from being
+ * crawled and counted once per advertisement that links to it.
+ */
+const TRACKING_PARAM =
+  /^(utm_[a-z_]+|gclid|gclsrc|gbraid|wbraid|dclid|fbclid|msclkid|yclid|twclid|ttclid|li_fat_id|igshid|mc_cid|mc_eid|_hsenc|_hsmi|hsctatracking|vero_id|oly_enc_id|oly_anon_id|pk_campaign|pk_kwd|piwik_campaign|matomo_campaign|s_kwcid|epik|_branch_match_id|_gl)$/i;
+
+/**
+ * The identity of a page, so the same page is visited and counted once however it was linked. Normalizes the parts
+ * of a URL that never change which page is served: the fragment, tracking parameters, the order of the remaining
+ * parameters, an empty query, and a trailing slash.
+ *
+ * It is deliberately conservative about everything else. The scheme, the host and the case of the path are left
+ * alone: `http://` and `https://`, `www` and bare, `/About` and `/about` can all be genuinely different responses,
+ * and the audit checks some of those differences on purpose.
+ *
+ * This is an identity key, not an address to open — see Session.enqueue, which keeps the original URL to navigate
+ * to. Some servers answer `/about/` and 404 on `/about`, so opening the normalized form would invent dead links.
+ */
 export function canonicalUrl(url: string): string {
   try {
     const u = new URL(url);
     u.hash = "";
-    return u.toString();
+    for (const name of [...u.searchParams.keys()]) if (TRACKING_PARAM.test(name)) u.searchParams.delete(name);
+    u.searchParams.sort();
+    if (u.pathname.length > 1 && u.pathname.endsWith("/")) u.pathname = u.pathname.replace(/\/+$/, "") || "/";
+    const s = u.toString();
+    return s.endsWith("?") ? s.slice(0, -1) : s;
   } catch {
     return url;
   }

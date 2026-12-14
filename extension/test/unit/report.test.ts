@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildChecks, CATEGORY_GROUPS, CATEGORY_ORDER, enrichFinding, KNOWLEDGE } from "../../src/engine/knowledge.ts";
-import { buildHtmlReport, buildStats, checksOf, escapeHtml, localSummary, modeName, orderedFindings, reportFileName, richText } from "../../src/engine/report.ts";
+import { buildHtmlReport, buildStats, checksOf, clientName, escapeHtml, findingCodes, localSummary, modeName, orderedFindings, readinessScore, reportFileName, reportReference, richText, standardsOf } from "../../src/engine/report.ts";
+import { cvssBaseScore, TYPICAL_VECTORS, typicalCvss } from "../../src/engine/cvss.ts";
 import type { Finding, RunRecord } from "../../src/shared/types.ts";
 
 // Old-style findings: no category or explanations (as stored before v1.1).
@@ -106,29 +107,68 @@ test("HTML report is self-contained, escaped and complete", () => {
   assert.ok(html.includes("API &lt;script&gt; returned 500"));
   assert.ok(html.includes("Bad &amp; broken"));
   assert.ok(html.includes('src="data:image/jpeg;base64,AAAA"'));
-  for (const s of ["Executive summary", "Steps to reproduce", "Pages visited", "API endpoints exercised", "Findings by test mode", "Skipped for safety"]) assert.ok(html.includes(s), s);
+  for (const s of ["Executive Summary", "Steps to reproduce", "Pages visited", "API endpoints exercised", "Multi-Modal Test Execution Summary", "Skipped for safety", "Document Control"]) assert.ok(html.includes(s), s);
   assert.ok(html.includes("qa@a.test"));
   assert.ok(!/<link|<script|src="http/.test(html), "no external resources");
 });
 
-test("HTML report has an index with working anchors and a findings index", () => {
+test("the report follows the Netras template: cover, document control, sections 01-10, appendices", () => {
   const html = buildHtmlReport(newRecord());
   assertAnchors(html);
-  assert.ok(html.indexOf('id="index"') < html.indexOf('id="summary"'), "index comes first");
-  for (const s of ["1. Executive summary", "2. Results at a glance", "3. The 16 checks", "4. Findings by category", "5. Appendices", "A. Button coverage", "B. Pages visited", "C. Endpoints", "D. How to read this report", "Findings index"]) assert.ok(html.includes(s), s);
-  for (const id of ["summary", "glance", "checks", "findings", "appendices", "app-buttons", "app-pages", "app-endpoints", "app-reading", "cat-https-headers", "cat-favicon", "cat-buttons", "cat-vapt"]) {
-    assert.ok(html.includes(`href="#${id}"`), `index links to #${id}`);
-  }
-  // Findings index: one row per finding, each linking to the card.
-  for (let i = 1; i <= newFindings.length; i++) assert.ok(html.includes(`href="#f-${i}"`), `finding ${i} linked`);
-  // Category order follows the groups: security (most severe first: vapt, then headers), functionality, site health.
-  const pos = ["cat-vapt", "cat-https-headers", "cat-buttons", "cat-favicon"].map((id) => html.indexOf(`id="${id}"`));
-  assert.deepEqual([...pos].sort((a, b) => a - b), pos);
+  assert.match(html, /<p class="word">NETRAS<\/p>/);
+  assert.ok(html.includes("Autonomous Quality Assurance, Resilience &amp; Security Intelligence"));
+  for (const s of ["Prepared For", "Prepared By", "Report Reference ID", "Assessment Window", "Delivery Date", "Document Version", "STRICTLY CONFIDENTIAL — CLIENT &amp; ASSUREX EYES ONLY"]) assert.ok(html.includes(s), s);
+  assert.ok(html.includes('<span class="chip">NTR-2026-0101-AT</span>'), "reference ID from the date and the client's initials");
+  const titles = ["Executive Summary", "Exploratory QA", "Functional Testing", "UI/UX &amp; Cross-Viewport Audit", "Monkey Testing (Seeded Chaos)", "Component + API Fuzzing", "Site Audit", "Security Assessment", "Prioritized Remediation Roadmap", "Formal Attestation &amp; Sign-Off"];
+  const pos = titles.map((t, i) => html.indexOf(`<h2><span class="n">${String(i + 1).padStart(2, "0")}</span> ${t}</h2>`));
+  assert.ok(pos.every((p) => p > 0), "every numbered section is present");
+  assert.deepEqual([...pos].sort((a, b) => a - b), pos, "in order");
+  assert.ok(html.indexOf('id="control"') < html.indexOf('id="sec-01"'), "document control and contents come first");
+  for (const id of ["sec-01", "sec-02", "sec-07", "sec-08", "sec-09", "sec-10", "app-checks", "app-details", "app-buttons", "app-pages", "app-reading"]) assert.ok(html.includes(`href="#${id}"`), `contents link to #${id}`);
+  assert.match(html, /Overall Release Readiness Score: <b>\d+<\/b> \/ 100/);
+  // Unselected modes say so; selected ones have a Scope line.
+  const fnc = html.slice(html.indexOf('id="sec-03"'), html.indexOf('id="sec-04"'));
+  assert.ok(fnc.includes("Not selected for this assessment."));
+  assert.match(html.slice(html.indexOf('id="sec-02"'), html.indexOf('id="sec-03"')), /<b>Scope:<\/b>/);
+});
+
+test("findings get section IDs: security categories go to section 08 whichever mode found them", () => {
+  const html = buildHtmlReport(newRecord());
+  const { code } = findingCodes(newRecord());
+  const ids = Object.fromEntries([...code].map(([f, c]) => [f.id, c]));
+  assert.deepEqual(ids, { n1: "SEC-001", n2: "SEC-002", n3: "AUD-01", n4: "EXP-01" }, "critical XSS first, HSTS (found by the audit) second");
+  const sec = html.slice(html.indexOf('id="sec-08"'), html.indexOf('id="sec-09"'));
+  for (const label of ["Severity &amp; CVSS v3.1", "Standards Mapping", "Affected Endpoint", "Remediation Status", "Business Impact", "Proof of Concept", "Recommended Remediation"]) assert.ok(sec.includes(label), label);
+  assert.ok(sec.includes("<h3>SEC-001 — Query parameter q is reflected as markup</h3>"));
+  assert.ok(sec.includes("<b>6.1</b> (Medium) <code>CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N</code>"), "typical CVSS of reflected XSS");
+  assert.match(sec, /CWE-79/);
+  assert.match(sec, /<pre class="poc"># SEC-001 · reflected-xss\nTarget: {3}https:\/\/a\.test\/search\?q=x/);
+  // The mode tables: ID | Observation & Affected Route | Severity | Recommended Fix, with the template's grades.
+  const exp = html.slice(html.indexOf('id="sec-02"'), html.indexOf('id="sec-03"'));
+  assert.ok(exp.includes("<th>Observation &amp; Affected Route</th>") && exp.includes('href="#EXP-01"') && exp.includes("<code>/settings</code>"));
+  assert.ok(exp.includes('<span class="grade g-major">HIGH</span>'));
+  // The executive table's statuses: explore has a major finding, security a critical one, functional did not run.
+  const exec = html.slice(html.indexOf("Multi-Modal Test Execution Summary"), html.indexOf('id="sec-02"'));
+  assert.match(exec, /Exploratory QA.*?HIGH RISK/s);
+  assert.match(exec, /Functional Testing.*?NOT RUN/s);
+  assert.match(exec, /Security Assessment.*?CRITICAL/s);
+  // Roadmap: phase 1 holds the critical finding.
+  const road = html.slice(html.indexOf('id="sec-09"'), html.indexOf('id="sec-10"'));
+  assert.match(road, /Phase 1.*?Days 1–2.*?href="#SEC-001"/s);
+  assert.match(road, /Phase 3.*?href="#AUD-01"/s);
+});
+
+test("the site audit groups the checks into the template's four categories", () => {
+  const html = buildHtmlReport(newRecord());
+  const audit = html.slice(html.indexOf('id="sec-07"'), html.indexOf('id="sec-08"'));
+  for (const g of ["Headers &amp; Crawlers", "Brand &amp; Metadata", "Policies &amp; Consent", "Navigation &amp; Browsers"]) assert.ok(audit.includes(`<b>${g}</b>`), g);
+  assert.match(audit, /Headers &amp; Crawlers.*?ISSUES.*?href="#SEC-002"/s, "the HSTS finding is listed as the action, linked to its security card");
+  assert.match(audit, /Policies &amp; Consent.*?NOT RUN/s);
 });
 
 test("the 16 checks table shows a text status for every check", () => {
   const html = buildHtmlReport(newRecord());
-  const table = html.slice(html.indexOf('id="checks"'), html.indexOf('id="findings"'));
+  const table = html.slice(html.indexOf('id="app-checks"'), html.indexOf('id="app-details"'));
   assert.equal((table.match(/<tr class="st-/g) ?? []).length, 16);
   assert.ok(table.includes("✓ Passed") && table.includes("⚠ Issues found") && table.includes("– Not run"));
   assert.ok(table.includes("robots.txt found"), "notes are shown");
@@ -136,9 +176,14 @@ test("the 16 checks table shows a text status for every check", () => {
 
 test("every finding shows what it means, impact, how to fix and references", () => {
   const html = buildHtmlReport(newRecord());
-  const cards = html.split('<article class="finding"').slice(1);
-  assert.equal(cards.length, newFindings.length);
-  for (const c of cards) for (const label of ["What we found", "What this means", "Impact", "How to fix", "Steps to reproduce", "References"]) assert.ok(c.includes(`<h4>${label}</h4>`), label);
+  // Non-security findings: a detail card in appendix B.
+  const cards = html.split('<article class="finding').slice(1);
+  assert.equal(cards.length, 2);
+  for (const c of cards) for (const label of ["What we found", "What this means", "Impact", "How to fix", "Steps to reproduce"]) assert.ok(c.includes(`<h4>${label}</h4>`), label);
+  // Security findings: the section 08 card.
+  const secs = html.split('<article class="sec"').slice(1);
+  assert.equal(secs.length, 2);
+  for (const c of secs) for (const label of ["Observation", "Business Impact", "Recommended Remediation", "References"]) assert.ok(c.includes(`<h4>${label}</h4>`), label);
   // Remediation code spans and line breaks; escaping inside them.
   assert.ok(html.includes("<code>Strict-Transport-Security: max-age=31536000; includeSubDomains</code>"));
   assert.ok(html.includes("Marker nsp&lt;&quot;&#39;&gt; came back unescaped<br>on /search"));
@@ -150,6 +195,52 @@ test("every finding shows what it means, impact, how to fix and references", () 
   assert.ok(html.includes("&lt;b&gt;Delete&lt;/b&gt;"));
   assert.ok(html.includes("Nothing happened") && html.includes("Skipped for safety"));
   assert.ok(!/<script/i.test(html));
+});
+
+test("the readiness score falls with severity, never lets minor issues outweigh a critical one, and bands the result", () => {
+  const z = { critical: 0, major: 0, minor: 0, info: 0 };
+  assert.deepEqual(readinessScore(z), { score: 100, band: "Pass", verdict: "Release ready" });
+  assert.ok(readinessScore({ ...z, minor: 200 }).score > readinessScore({ ...z, critical: 2 }).score, "200 minor issues still score better than 2 critical");
+  assert.ok(readinessScore({ ...z, major: 3 }).score < readinessScore({ ...z, major: 2 }).score);
+  assert.equal(readinessScore({ ...z, critical: 1 }).band, "Conditional Pass", "one critical blocks a Pass");
+  assert.equal(readinessScore({ critical: 1000, major: 1000, minor: 1000, info: 1000 }).score, 15, "the floor is 100 minus every cap");
+  assert.equal(readinessScore({ critical: 1000, major: 1000, minor: 1000, info: 1000 }).band, "Fail");
+});
+
+test("CVSS v3.1 base scores match the specification's reference values", () => {
+  assert.equal(cvssBaseScore("AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"), 9.8);
+  assert.equal(cvssBaseScore("CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"), 6.1);
+  assert.equal(cvssBaseScore("AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"), 8.8);
+  assert.equal(cvssBaseScore("AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"), 7.4);
+  assert.equal(cvssBaseScore("AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N"), 0);
+  assert.equal(cvssBaseScore("AV:X/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"), null);
+  assert.equal(typicalCvss("sql-injection")!.rating, "Critical");
+  assert.equal(typicalCvss("missing-permissions-policy"), null, "informational items are not scored");
+  for (const [kind, v] of Object.entries(TYPICAL_VECTORS)) {
+    assert.ok(KNOWLEDGE[kind], `${kind} is a known finding kind`);
+    assert.ok(cvssBaseScore(v) !== null, `${kind} has a valid vector`);
+  }
+});
+
+test("standards come from the references, else from the category's OWASP entry", () => {
+  const xss = enrichFinding({ ...newFindings[0]!, references: undefined, category: undefined });
+  assert.ok(standardsOf(xss).includes("CWE-79"));
+  assert.deepEqual(standardsOf({ ...xss, references: [] }), ["OWASP A03:2021 – Injection"]);
+  assert.deepEqual(standardsOf({ ...xss, references: ["https://owasp.org/Top10/A01_2021-Broken_Access_Control/", "https://cwe.mitre.org/data/definitions/639.html"] }), ["CWE-639", "OWASP A01:2021 – Broken Access Control"]);
+});
+
+test("the report is prepared for the name given at the start, else the site", () => {
+  assert.equal(clientName(newRecord()), "a.test");
+  const named = { ...newRecord(), config: { ...newRecord().config, preparedFor: "Mega Foods Ltd" } };
+  assert.equal(clientName(named), "Mega Foods Ltd");
+  assert.equal(reportReference(named), "NTR-2026-0101-MF");
+  assert.ok(buildHtmlReport(named).includes("<p class=\"client\">Mega Foods Ltd</p>"));
+});
+
+test("per-mode activity appears in the executive table and the section's scope", () => {
+  const html = buildHtmlReport({ ...newRecord(), modeActivity: { explore: { actions: 42, pages: 7, seconds: 125 } } });
+  assert.match(html, /42 actions · 7 pages/);
+  assert.match(html, /Netras spent 2 minutes in this mode, took 42 actions and visited 7 pages\./);
 });
 
 test("old records without checks or explanations still render fully", () => {
@@ -198,7 +289,7 @@ test("the HTML report shows partly-done checks as such, not as passed", () => {
   const checks = buildChecks([], ["vapt"], { vapt: "Ran out of time before the session management tests." }, ["vapt"]);
   const html = buildHtmlReport({ ...newRecord(), findings: [], checks });
   assert.match(html, /◐ Partly done/);
-  assert.match(html, /1 partly done/);
+  assert.match(html, /Ran out of time before the session management tests\./);
 });
 
 test("every category belongs to exactly one report group", () => {
@@ -207,20 +298,11 @@ test("every category belongs to exactly one report group", () => {
   for (const c of CATEGORY_ORDER) assert.ok(seen.includes(c), `${c} is in a group`);
 });
 
-test("findings are grouped (security first) and numbered in the same sequence as the index", () => {
+test("findings are ordered security first, most severe first", () => {
   const { findings, groups } = orderedFindings(newRecord());
   assert.deepEqual(groups.map((g) => g.id), ["security", "functionality", "site-health"]);
   assert.deepEqual(findings.map((f) => f.id), ["n1", "n2", "n4", "n3"], "critical security first, then HSTS, then the button, then the favicon");
-  // Within a group, the category with the most severe findings comes first.
   assert.deepEqual(groups[0]!.cats, ["vapt", "https-headers"]);
-  const html = buildHtmlReport(newRecord());
-  assertAnchors(html);
-  for (const [no, label] of [["4.1", "Security"], ["4.1.1", "Security"], ["4.1.2", "HTTPS and security headers"], ["4.2", "Functionality and stability"], ["4.3", "Site health and compliance"]] as const) {
-    assert.match(html, new RegExp(`<td class="no">${no.replace(/\./g, "\.")}</td><td><a href="#[^"]+">${label}`), `${no} ${label}`);
-  }
-  assert.match(html, /findings 1–2/, "the security group covers findings 1 and 2");
-  const order = [...html.matchAll(/<h3>(\d+)\. /g)].map((m) => Number(m[1]));
-  assert.deepEqual(order, [1, 2, 3, 4], "finding cards appear in numeric order");
   assert.match(buildHtmlReport({ ...newRecord(), log: ["a", "b"] }), /2 entries/);
 });
 

@@ -23,8 +23,15 @@ const explained: Finding = {
 describe("v1.1 schema", () => {
   it("knows the new modes and every category", () => {
     assert.ok(MODES.includes("audit") && MODES.includes("security"));
-    assert.equal(CATEGORIES.length, 21);
+    assert.equal(CATEGORIES.length, 29);
     for (const c of ["https-headers", "vapt", "input-validation", "stability", "accessibility", "layout", "api", "ai-review"]) assert.ok((CATEGORIES as readonly string[]).includes(c), c);
+  });
+
+  it("accepts findings in the WSTG deep-security categories (a run that found one used to lose its summary)", () => {
+    for (const category of ["injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling"]) {
+      assert.ok(FindingSchema.safeParse({ ...base, category }).success, category);
+      assert.equal(isSecurityFinding({ mode: "explore", category } as never), true, `${category} counts as security`);
+    }
   });
 
   it("accepts findings with and without the explanation fields", () => {

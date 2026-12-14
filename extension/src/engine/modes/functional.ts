@@ -7,7 +7,7 @@ import { login } from "../login.ts";
 import { classifyOutcome } from "../outcome.ts";
 import { canSubmitForm } from "../risky.ts";
 import { canonicalUrl } from "../scope.ts";
-import { fieldName, type Session, shortUrl } from "../session.ts";
+import { fieldName, fieldTargets, type Session, shortUrl } from "../session.ts";
 import { bodyText, knownPages } from "./common.ts";
 
 const MAX_ATTEMPTS_PER_FORM = 12;
@@ -143,22 +143,26 @@ async function runAttempt(s: Session, job: FormJob, attempt: Attempt): Promise<v
     beforeErrors: info.raw.errors,
     nativeInvalid,
     statuses: w.statuses,
-    exceptions: w.exceptions.length,
+    exceptions: w.ownExceptions.length,
+    exceptionText: w.ownExceptions[0],
     urlChanged: canonicalUrl(urlBefore) !== canonicalUrl(s.currentUrl),
   });
   if (w.blocked.length && verdict.outcome !== "crashed") return; // the safety net stopped the submission
   const what = attempt.variant && attempt.field ? `${attempt.variant.name} in the ${fieldName(attempt.field)}` : "valid data";
   s.say(`Form "${name}" with ${what}: ${verdict.outcome} (${verdict.why}).`);
+  // The red box goes round the field that got the bad value, or else the form (when the page still shows it).
+  const formBox = [`form[data-netras-id="${form.id}"]`, ...(form.heading ? [`text:${form.heading}`] : [])];
   if (!attempt.variant) {
-    if (verdict.outcome === "crashed") s.addFinding({ severity: "critical", kind: "form-crash", title: `Form "${name}" fails with valid data`, detail: `Submitting the form on ${shortUrl(page)} with valid data failed: ${verdict.why}.`, expectation: `Observe the failure: ${verdict.why}.` });
-    else if (verdict.outcome === "refused") s.addFinding({ severity: "major", kind: "form-rejects-valid", title: `Form "${name}" rejects valid data`, detail: `Submitting the form on ${shortUrl(page)} with valid data was refused: ${verdict.why}.`, expectation: `Observe the refusal: ${verdict.why}.` });
+    if (verdict.outcome === "crashed") s.addFinding({ focus: formBox, severity: "critical", kind: "form-crash", title: `Form "${name}" fails with valid data`, detail: `Submitting the form on ${shortUrl(page)} with valid data failed: ${verdict.why}.`, expectation: `Observe the failure: ${verdict.why}.` });
+    else if (verdict.outcome === "refused") s.addFinding({ focus: formBox, severity: "major", kind: "form-rejects-valid", title: `Form "${name}" rejects valid data`, detail: `Submitting the form on ${shortUrl(page)} with valid data was refused: ${verdict.why}.`, expectation: `Observe the refusal: ${verdict.why}.` });
     return;
   }
   const field = attempt.field!;
+  const fieldBox = [...fieldTargets(field), ...formBox];
   if (verdict.outcome === "crashed") {
-    s.addFinding({ severity: "critical", kind: "form-crash", title: `Form "${name}" crashes on ${attempt.variant.name} in the ${fieldName(field)}`, detail: `Entering ${attempt.variant.name} in the ${fieldName(field)} and submitting makes the application fail: ${verdict.why}. It should refuse the input with a clear message instead.`, expectation: `Observe the failure: ${verdict.why}.` });
+    s.addFinding({ focus: fieldBox, severity: "critical", kind: "form-crash", title: `Form "${name}" crashes on ${attempt.variant.name} in the ${fieldName(field)}`, detail: `Entering ${attempt.variant.name} in the ${fieldName(field)} and submitting makes the application fail: ${verdict.why}. It should refuse the input with a clear message instead.`, expectation: `Observe the failure: ${verdict.why}.` });
   } else if (verdict.outcome === "accepted" && attempt.variant.expect === "refuse") {
-    s.addFinding({ severity: attempt.variant.severity, kind: "form-accepts-invalid", title: `Form "${name}" accepts ${attempt.variant.name} in the ${fieldName(field)}`, detail: `The form on ${shortUrl(page)} accepted ${attempt.variant.name} ("${attempt.variant.value.slice(0, 40)}") without any validation message: ${verdict.why}.`, expectation: `Observe that the form is accepted (${verdict.why}) instead of showing a validation error.` });
+    s.addFinding({ focus: fieldBox, severity: attempt.variant.severity, kind: "form-accepts-invalid", title: `Form "${name}" accepts ${attempt.variant.name} in the ${fieldName(field)}`, detail: `The form on ${shortUrl(page)} accepted ${attempt.variant.name} ("${attempt.variant.value.slice(0, 40)}") without any validation message: ${verdict.why}.`, expectation: `Observe that the form is accepted (${verdict.why}) instead of showing a validation error.` });
   }
 }
 

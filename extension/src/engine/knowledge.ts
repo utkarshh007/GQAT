@@ -783,9 +783,9 @@ export const KNOWLEDGE: Record<string, Knowledge> = {
   ),
   "slow-page": k(
     "stability",
-    "The page took a long time to load or respond (more than a few seconds).",
+    "The page was still loading seconds after it was opened. The timing is the browser's own: from requesting the address to the page finishing everything on it. The finding splits the server's answer from the rest, because the two have different causes. It is wall-clock time on the computer that ran the scan, so that machine's connection and empty cache are in the number too.",
     "Visitors get impatient and leave: each extra second of loading measurably reduces sign-ups and sales. Search engines also rank slow pages lower.",
-    "Measure with Lighthouse or PageSpeed Insights, then fix the biggest causes: compress and resize images, cache static files, reduce JavaScript, speed up slow database queries and API calls, and use a CDN.",
+    "Confirm it with Lighthouse or PageSpeed Insights first, which measure on a defined connection and device, so the figure does not depend on whoever ran the scan. Then fix the larger half: if the server was slow to answer, look at database queries, API calls and caching on the back end; if the server was quick but the page was not, cut its weight — compress and resize images, serve modern image formats, defer JavaScript, cache static files and put them on a CDN.",
     ["https://web.dev/articles/lcp", "https://web.dev/articles/ttfb", google("appearance/page-experience")],
   ),
   "login-failed": k(

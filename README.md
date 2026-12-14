@@ -34,6 +34,7 @@ think with (though a rule-based fallback keeps it working when the service is un
 
 [ARCHITECTURE.md](ARCHITECTURE.md) is the contract between the extension and the service: message shapes, test
 modes, safety rules and finding types. Read it before changing either side.
+[DEPLOYMENT.md](DEPLOYMENT.md) is how to put it in production.
 
 ## Try it in five minutes
 
@@ -118,8 +119,10 @@ SERVICE_URL=https://api.yourdomain.com npm run zip:firefox   # Firefox zip
 extension looks for the service on the user's own machine. `npm run release` refuses localhost, private
 addresses and plain `http`, then checks the address really landed in the built code.
 
-Deploying the service needs a domain, a small always-on host, and the environment variables listed in
-[server/README.md](server/README.md). The files in [`deploy/`](deploy/) handle the container and the certificate.
+[DEPLOYMENT.md](DEPLOYMENT.md) is the full path from an empty server to users running scans: the service behind
+HTTPS, both store uploads, the Firefox Bridge, backups and upgrades, and the traps worth knowing before you
+launch. In short you need a domain, a small always-on host, and the environment variables listed in
+[server/README.md](server/README.md); the files in [`deploy/`](deploy/) handle the container and the certificate.
 
 ## Licence
 

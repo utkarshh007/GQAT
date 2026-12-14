@@ -17,6 +17,7 @@ export async function knownPages(s: Session, want: number, deadline: number): Pr
     while (s.pages.size < want && Date.now() < budgetEnd) {
       const next = s.queue.shift();
       if (!next) break;
+      if (s.pages.has(next.key)) continue;
       if (!(await s.navigate(next.url, next.from ? [`Open ${next.from.page}`, `Click the link "${next.from.text}"`] : undefined))) continue;
       const info = await s.read();
       for (const l of info.raw.links) s.enqueue(l.href, { page: next.url, text: l.text });

@@ -1,8 +1,9 @@
 // A test run against one tab: owns the CDP connection, listens to the page (exceptions, console, network), performs
 // real input through CDP, keeps the steps-to-reproduce trail, records findings and coverage, and runs the modes.
 import type { Action, ActionSummary, ButtonResult, CheckId, Finding, Mode, PageDigest, RunConfig, RunRecord, RunStatus, Severity } from "../shared/types.ts";
-import { ALL_MODES } from "../shared/types.ts";
-import { summarizeAction, type Brain } from "./brain.ts";
+import { ALL_MODES, brainLabel } from "../shared/types.ts";
+import { isSecurityFinding, summarizeAction, type Brain } from "./brain.ts";
+import { MAX_REVIEWED } from "./claude.ts";
 import { FindingStore } from "./dedupe.ts";
 import { buildDigest, describeControl, PAGE_READER, sanitizeDigest, type PageInfo, type RawControl } from "./digest.ts";
 import { buildStats, localSummary } from "./report.ts";
@@ -40,6 +41,13 @@ export class StopError extends Error {
 
 export type CaptureWindow = {
   exceptions: string[];
+  /**
+   * The subset of `exceptions` that is evidence the action broke *this site*: thrown from the site's own code, and
+   * not already seen on this page before the window opened. Analytics, tag managers and chat widgets throw on their
+   * own schedule, and a page that throws at rest throws during a test too; counting those makes every button and
+   * every form submit look broken. Judge an action with this list; report the page's overall health with the other.
+   */
+  ownExceptions: string[];
   statuses: number[];
   requests: number;
   failures: string[];
@@ -77,6 +85,13 @@ export type ProbeOptions = {
 };
 
 type Watch = { status?: number; error?: string; done: boolean; headers?: HeaderMap };
+
+/**
+ * One page's load measurement. `load` and `ttfb` come from the browser's Navigation Timing; `requests` and `bytes`
+ * from Resource Timing. `bytes` is short whenever a third-party host does not send Timing-Allow-Origin, so `sized`
+ * records how many of the requests actually reported their size — the weight is only quoted when most of them did.
+ */
+type PageTiming = { url: string; load: number; ttfb: number; requests: number; bytes: number; sized: number };
 
 type Waiter = { method: string; pred?: (p: any) => boolean; resolve: (p: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> };
 
@@ -142,7 +157,12 @@ export class Session {
   private signingIn = false;
   private relogins = 0;
   /** Discovered in-scope pages not yet visited, with how to reach them. */
-  readonly queue: { url: string; from?: { page: string; text: string } }[] = [];
+  /**
+   * Pages waiting to be explored. `url` is the address as the site wrote it, which is what gets opened; `key` is
+   * its canonical form, which is what decides "have we been here already". The two are kept apart because
+   * normalizing an address can change what a server returns (a trailing slash, above all).
+   */
+  readonly queue: { url: string; key: string; from?: { page: string; text: string } }[] = [];
   readonly seenUrls = new Set<string>();
   /** In-scope URLs whose hash route carries query parameters ("#/search?q=…"); canonical URLs drop the hash. */
   readonly hashRoutes = new Set<string>();
@@ -163,6 +183,8 @@ export class Session {
   readonly redirects = new Map<string, { status: number; location: string }>();
   /** Checks that executed, and notes on how (for record.checks). */
   readonly checksRun = new Set<CheckId>();
+  /** What each test mode did: actions, distinct pages and seconds, for the report's per-mode table. */
+  readonly modeActivity: Partial<Record<Mode, { actions: number; pages: Set<string>; seconds: number }>> = {};
   readonly checkNotes: Partial<Record<CheckId, string>> = {};
   /** Checks that ran but did not finish, so the report never shows them as passed. */
   readonly checksPartial = new Set<CheckId>();
@@ -191,9 +213,21 @@ export class Session {
   /** Evidence screenshots are serialised through this chain so a burst (end of the security mode) never saturates
    * the debugger; ordinary findings' screenshots stay independent so they don't slow the engine. */
   private evidenceChain: Promise<unknown> = Promise.resolve();
+  /** Shots that scroll to an element take turns too: two of them at once would each scroll the page away from the other. */
+  private focusChain: Promise<unknown> = Promise.resolve();
+  /** The control the spider last clicked, typed into or submitted: what a finding raised just after it is about. */
+  private lastTarget?: { id: string; url: string; at: number };
   /** Every screenshot capture still in flight; awaited before detach so late findings keep their evidence shot. */
   private readonly pendingShots = new Set<Promise<unknown>>();
   private timedPages = new Set<string>();
+  /**
+   * One load measurement per page, judged together at the end of the run (see reportSlowPages). Judging a page the
+   * moment it is measured cannot tell "this page is slow" from "this connection is slow", because the only baseline
+   * is the rest of the same scan.
+   */
+  private pageTimings: PageTiming[] = [];
+  /** Exception texts already seen on each page, so one that was throwing before an action is not blamed on it. */
+  private readonly exceptionsSeen = new Map<string, Set<string>>();
   private judgedPages = new Set<string>();
   private pullingBack = false;
   private startMs = 0;
@@ -213,7 +247,7 @@ export class Session {
 
   constructor(cfg: RunConfig, cdp: CdpTransport, brain: Brain, hooks: SessionHooks = {}) {
     const scope = normalizeScope(cfg.scope);
-    this.cfg = { ...cfg, scope, modes: MODE_ORDER.filter((m) => cfg.modes.includes(m)), minutes: Math.max(0.5, Math.min(240, cfg.minutes || 5)) };
+    this.cfg = { ...cfg, scope, modes: MODE_ORDER.filter((m) => cfg.modes.includes(m)), minutes: Math.max(0.5, Math.min(180, cfg.minutes || 15)) };
     this.runId = "run-" + new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 7);
     this.cdp = cdp;
     this.brain = brain;
@@ -268,7 +302,13 @@ export class Session {
     const end = this.startMs + this.cfg.minutes * 60_000;
     // The time budget is a hard limit: stop wherever the engine is.
     const watchdog = setTimeout(() => this.stop("time"), end - Date.now() + 1000);
-    this.say(`Run ${this.runId} started: scope ${this.cfg.scope.join(", ")}; modes ${this.cfg.modes.join(", ")}; ${this.cfg.minutes} min; safety ${this.cfg.safety}; brain ${this.brain.name === "netras" ? "Netras service" : "built-in rules"}.`);
+    this.say(`Run ${this.runId} started: scope ${this.cfg.scope.join(", ")}; modes ${this.cfg.modes.join(", ")}; ${this.cfg.minutes} min; safety ${this.cfg.safety}; brain ${brainLabel(this.brain.name, this.brain.model)}.`);
+    // Only Exploratory QA (actions, page reviews) and Security (finding pages to test, reviewing findings) ask the
+    // brain during the scan; the other modes run built-in checks. Say so, or a tester watching their AI bill sees
+    // nothing happen and reasonably thinks the brain is not being used.
+    if (this.brain.name !== "local" && !this.cfg.modes.includes("explore") && !this.cfg.modes.includes("security")) {
+      this.say("The AI brain works during a scan only in Exploratory QA and Security, and neither is selected: the selected modes run built-in checks, and the AI writes the summary at the end.");
+    }
     try {
       await this.init();
       const start = inScope(this.currentUrl, this.cfg.scope) ? this.currentUrl : scopeRoot(this.cfg.scope);
@@ -297,6 +337,8 @@ export class Session {
           continue;
         }
         this.currentMode = mode;
+        const activity = (this.modeActivity[mode] ??= { actions: 0, pages: new Set<string>(), seconds: 0 });
+        const [actionsBefore, modeStart] = [this.actions, Date.now()];
         this.trailPrefix = this.signInSteps();
         for (const c of MODE_CHECKS[mode] ?? []) this.checksRun.add(c);
         this.say(`Mode ${mode} started (${Math.round((deadline - Date.now()) / 1000)} s).`);
@@ -312,6 +354,9 @@ export class Session {
         } catch (e) {
           if (e instanceof StopError || this.stopped) throw new StopError();
           this.say(`Mode ${mode} hit an internal problem and moved on: ${(e as Error).message}`);
+        } finally {
+          activity.actions += this.actions - actionsBefore;
+          activity.seconds += Math.round((Date.now() - modeStart) / 1000);
         }
         await this.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
         this.allowNavOnce.clear();
@@ -330,15 +375,47 @@ export class Session {
     return this.finish();
   }
 
+  /** True when an AI brain (Claude with the tester's key, or the Netras service) is answering, not the built-in rules. */
+  get usesAi(): boolean {
+    return this.brain.name !== "local";
+  }
+
+  /**
+   * Asks the AI brain for a second opinion on each security finding, from the evidence the run recorded, and labels
+   * the finding with it. Nothing is added, removed or re-graded: a "doubtful" finding stays in the report, labelled,
+   * for a person to check. Runs after the scan, so it takes none of the modes' time.
+   */
+  private async reviewSecurityFindings(): Promise<void> {
+    if (!this.brain.review) return;
+    const security = this.store.list.filter(isSecurityFinding);
+    if (!security.length) return;
+    const n = Math.min(security.length, MAX_REVIEWED);
+    this.say(`Asking the AI brain to review ${n} security finding${n === 1 ? "" : "s"} against their evidence…`);
+    try {
+      const reviews = await withTimeout(this.brain.review(this.runId, security), 60_000, "security review");
+      for (const f of security) {
+        const r = reviews.get(f.id);
+        if (r) f.aiReview = r;
+      }
+      if (!reviews.size) return void this.say("The AI review of the security findings returned nothing usable; they are reported without it.");
+      const count = (v: string) => [...reviews.values()].filter((r) => r.verdict === v).length;
+      this.say(`AI review of security findings: ${count("confirmed")} confirmed by their evidence, ${count("likely")} likely, ${count("doubtful")} doubtful (labelled in the report: check those by hand).`);
+    } catch (e) {
+      this.say(`The AI review of the security findings did not finish (${(e as Error).message}); they are reported without it.`);
+    }
+  }
+
   private async finish(): Promise<RunRecord> {
     this.state = "stopping";
     this.reportOutages();
+    this.reportSlowPages();
     this.unsub();
     // Let in-flight evidence screenshots finish before the CDP session goes away, so late findings keep their shot.
     if (this.pendingShots.size) await withTimeout(Promise.allSettled([...this.pendingShots]), 45000, "screenshots").catch(() => {});
     this.stopped = true;
     await this.cdp.detach().catch(() => {});
     const endedAt = new Date().toISOString();
+    await this.reviewSecurityFindings();
     const findings = this.store.final();
     let checks: RunRecord["checks"] = [];
     try {
@@ -348,11 +425,22 @@ export class Session {
     }
     const stats = buildStats(findings, { actions: this.actions, pages: this.pages.size, endpoints: this.endpoints.size, durationSeconds: (Date.now() - this.startMs) / 1000 });
     let summary = "";
+    // Claude writing a summary of many findings can take longer than the service does: give it the time, and say
+    // when the built-in summary had to stand in, rather than swap it in silently.
+    const summaryMs = this.brain.name === "claude" ? 75_000 : 20_000;
     try {
-      summary = (await withTimeout(this.brain.report(this.runId, findings, stats, this.cfg.scope), 20000)).summary;
+      summary = (await withTimeout(this.brain.report(this.runId, findings, stats, this.cfg.scope), summaryMs)).summary;
     } catch {
       summary = localSummary(findings, stats, this.cfg.scope);
+      if (this.brain.name !== "local") this.say(`The AI brain did not write the summary within ${summaryMs / 1000} s, so the built-in summary is used.`);
     }
+    const served = this.brain.served;
+    if (served) {
+      const reviewed = served.review ? `, the security review` : "";
+      this.say(`AI brain used: ${served.decide} action decision(s), ${served.judge} page review(s)${reviewed}, ${served.report ? "and the summary" : "not the summary"}.`);
+    }
+    const usage = this.brain.usageReport?.();
+    if (usage) this.say(usage);
     const record: RunRecord = {
       id: this.runId,
       tool: "SpiderNetra",
@@ -361,10 +449,12 @@ export class Session {
       endedAt,
       config: { ...this.cfg, accounts: this.cfg.accounts.map((a) => ({ role: a.role, loginUrl: a.loginUrl, username: a.username })) },
       brain: this.brain.name,
+      ...(this.brain.model ? { brainModel: this.brain.model } : {}),
       summary,
       stats,
       coverage: { pages: [...this.pages], endpoints: [...this.endpoints.keys()], externalLinks: [...this.externalLinks], skippedRisky: [...this.skippedRisky], buttons: [...this.buttons.values()] },
       checks,
+      modeActivity: Object.fromEntries(Object.entries(this.modeActivity).map(([m, a]) => [m, { actions: a!.actions, pages: a!.pages.size, seconds: a!.seconds }])),
       findings,
       log: [...this.log],
       stoppedBy: this.stopReason,
@@ -682,17 +772,32 @@ export class Session {
     const d = p.exceptionDetails;
     const desc: string = d.exception?.description || d.exception?.value || d.text || "Uncaught exception";
     const head = firstLine(desc.startsWith("Uncaught") ? desc : desc);
-    for (const w of this.windows) w.exceptions.push(head);
+    // Whose code threw: the reported script, or failing that the first script in the stack (a tag manager's inline
+    // code reports no url of its own, but its stack names it).
+    const source = /^https?:\/\//.test(d.url ?? "") ? (d.url as string) : (/(https?:\/\/[^\s)]+)/.exec(desc)?.[1] ?? this.currentUrl);
+    const own = inScope(source, this.cfg.scope);
+    const page = canonicalUrl(this.currentUrl);
+    let seen = this.exceptionsSeen.get(page);
+    if (!seen) this.exceptionsSeen.set(page, (seen = new Set()));
+    const repeat = seen.has(head);
+    seen.add(head);
+    for (const w of this.windows) {
+      w.exceptions.push(head);
+      if (own && !repeat) w.ownExceptions.push(head);
+    }
     // Rejections caused by the safety net blocking a write are expected, not defects.
     if (/Failed to fetch|NetworkError|ERR_BLOCKED_BY_CLIENT/i.test(desc) && [...this.windows].some((w) => w.blocked.length)) return;
     const where = d.url ? ` at ${shortUrl(d.url)}:${(d.lineNumber ?? 0) + 1}:${(d.columnNumber ?? 0) + 1}` : "";
     const stack = desc.split("\n").slice(1, 4).join(" ").trim();
+    // A third party's script failing is worth knowing, but it is not a defect in the page's own code and must not
+    // outrank the site's real bugs: the title says whose it is and the severity steps down.
+    const thirdParty = !own ? ` (third-party script: ${new URL(source).host})` : "";
     this.addFinding({
       mode: this.currentMode,
-      severity: "major",
+      severity: own ? "major" : "minor",
       kind: "js-exception",
-      title: `Uncaught exception: ${head}`,
-      detail: `The page threw an uncaught JavaScript exception${where}: ${head}.${stack ? " Stack: " + stack.slice(0, 300) : ""}`,
+      title: `Uncaught exception${thirdParty}: ${head}`,
+      detail: `The page threw an uncaught JavaScript exception${where}: ${head}.${stack ? " Stack: " + stack.slice(0, 300) : ""}${own ? "" : ` The failing code is served by ${new URL(source).host}, not by this site: fix it where that script is configured (a tag manager, an analytics or chat provider), or stop loading it.`}`,
       expectation: `Observe the uncaught ${head.split(":")[0]} in the browser console (DevTools > Console).`,
     });
   }
@@ -740,6 +845,12 @@ export class Session {
       // A URL the spider built with test input (a probe marker or payload) is not a link on the site: refusing it with
       // a 4xx is the right answer. A 5xx from it is still a server fault.
       if (status < 500 && this.isCrafted(url)) return;
+      // 405 Method Not Allowed to anything but a GET is a form posting where the server wants a different method:
+      // the address itself is fine, and calling it a broken link is wrong. (A GET that gets 405 is still reported.)
+      if (status === 405 && method !== "GET") return;
+      // The spider has already opened this address and got a page: whatever this response is, the link is not dead.
+      // Without this, one rejected form post turns the home page into a "broken link".
+      if (status < 500 && this.pages.has(canonicalUrl(url))) return;
       if (status >= 500) this.addFinding({ mode: this.currentMode, severity: "critical", kind: "server-error-page", title: `Page ${path} fails with HTTP ${status}`, detail: `Opening ${url} returns HTTP ${status} (${r.statusText || "server error"}).`, url, expectation: `Observe the server error page (HTTP ${status}).` });
       else this.addFinding({ mode: this.currentMode, severity: status === 404 || status === 410 ? "major" : "minor", kind: "dead-link", title: `Broken link: ${path} returns ${status}`, detail: `Navigating to ${url} returns HTTP ${status}${status === 404 ? " (Not Found)" : ""}. Users following this link reach an error page.`, url, expectation: `Observe the HTTP ${status} page.` });
       return;
@@ -825,6 +936,73 @@ export class Session {
     });
   }
 
+  /**
+   * Load times, judged once at the end against the rest of the same scan.
+   *
+   * A single page's wall-clock load time is not a property of the site alone: it also carries the connection, the
+   * machine and the empty cache of whatever computer ran the scan, plus a little of the scanner itself (every
+   * request is paused and resumed through the debugger). The one baseline that cancels all of that is the other
+   * pages measured in the same run on the same connection. So:
+   *   - when every page is slow, that is one finding about the site (or about the tester's line), not forty;
+   *   - when one page is far slower than its neighbours, that is a real outlier and worth reporting.
+   * Under five measured pages there is no usable baseline, and the absolute 3 s target is used as before.
+   */
+  private reportSlowPages(): void {
+    const timings = this.pageTimings;
+    if (!timings.length) return;
+    const sec = (ms: number) => (Math.max(0, ms) / 1000).toFixed(1);
+    const mb = (bytes: number) => (bytes / 1_048_576).toFixed(1);
+    const sorted = [...timings].sort((a, b) => a.load - b.load);
+    const mid = (xs: number[]) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+    const median = mid(timings.map((t) => t.load));
+    const n = timings.length;
+    const baseline = n >= 5;
+    // How much of the page weight the browser was allowed to see (cross-origin responses without
+    // Timing-Allow-Origin report no size), so a figure is only quoted when most of it was visible.
+    const weight = (t: PageTiming) =>
+      `${t.requests} request${t.requests === 1 ? "" : "s"}${t.sized >= t.requests * 0.6 && t.bytes > 0 ? ` and ${mb(t.bytes)} MB` : ""}`;
+    const measuredHow =
+      "Measured on the computer that ran the scan, over its connection, with an empty cache and the scanner attached to the browser (which adds a little to every request). A visitor on a faster line, or returning with the page already cached, will see less. Confirm with Lighthouse or PageSpeed Insights before handing this to a developer.";
+
+    // The whole site is slow: one finding, and say plainly that a slow connection looks exactly like this.
+    // The bar is higher than the 3 s target for a single page: a claim about the whole site, made from one
+    // machine on one connection, has to be clearly beyond doubt before it is worth a reader's time.
+    if (baseline && median > 5000) {
+      const slowest = sorted.slice(-3).reverse();
+      this.addFinding({
+        severity: median > 8000 ? "major" : "minor",
+        kind: "slow-page",
+        title: `The whole site is slow: the middle page of ${n} took ${sec(median)} s to load`,
+        detail: `Every page measured in this scan was slow, rather than one in particular. The middle page finished in ${sec(median)} s (fastest ${sec(sorted[0]!.load)} s, slowest ${sec(sorted[sorted.length - 1]!.load)} s), and the server typically started answering in ${sec(mid(timings.map((t) => t.ttfb)))} s. Because they are all slow together, the connection of the computer that ran the scan would produce the same result: re-run from another network, or check two or three of these pages with Lighthouse, before treating it as a defect of the site. ${measuredHow}`,
+        url: slowest[0]!.url,
+        steps: [`Open ${slowest[0]!.url}`, `Observe that loading takes about ${sec(slowest[0]!.load)} s (DevTools > Network shows the timing).`, `The same is true of the other pages, for example ${slowest.slice(1).map((t) => shortUrl(t.url)).join(" and ") || "the rest of the site"}.`],
+        screenshot: false,
+      });
+      return;
+    }
+
+    // Otherwise: the pages that stand out against their neighbours.
+    const outliers = sorted
+      .filter((t) => t.load > 3000 && (!baseline || t.load > median * 1.6))
+      .reverse();
+    for (const t of outliers.slice(0, 10)) {
+      const major = t.load > 8000 && (!baseline || t.load > median * 2.2);
+      const comparison = baseline
+        ? `Other pages in this scan finished in ${sec(median)} s (middle of ${n}), so this one takes about ${(t.load / median).toFixed(1)} times as long as the rest of the site.`
+        : `Only ${n} page${n === 1 ? "" : "s"} could be timed in this scan, which is too few to compare against, so this is measured against the usual 3 s target rather than against the site itself.`;
+      this.addFinding({
+        severity: major ? "major" : "minor",
+        kind: "slow-page",
+        title: `Slow page: ${shortUrl(t.url)} took ${sec(t.load)} s to load`,
+        detail: `The server started answering in ${sec(t.ttfb)} s; everything else on the page then took ${sec(t.load - t.ttfb)} s to arrive and render, ${sec(t.load)} s in all, across ${weight(t)}. ${comparison} ${measuredHow}`,
+        url: t.url,
+        steps: [`Open ${t.url}`, `Observe that loading takes about ${sec(t.load)} s (DevTools > Network shows the timing).`],
+        screenshot: false,
+      });
+    }
+    if (outliers.length > 10) this.say(`${outliers.length - 10} more pages were slower than the rest of the site; the ten slowest are reported.`);
+  }
+
   private onLoadingFailed(p: any): void {
     const info = this.requestInfo.get(p.requestId);
     if (!info || info.replay || p.canceled || p.blockedReason) return;
@@ -868,7 +1046,7 @@ export class Session {
   // ---------- capture, settle, findings ----------
 
   async capture<T>(fn: () => Promise<T>): Promise<{ result: T; w: CaptureWindow }> {
-    const w: CaptureWindow = { exceptions: [], statuses: [], requests: 0, failures: [], dialogs: [], navigated: false, popups: [], blocked: [], urls: [], writes: [] };
+    const w: CaptureWindow = { exceptions: [], ownExceptions: [], statuses: [], requests: 0, failures: [], dialogs: [], navigated: false, popups: [], blocked: [], urls: [], writes: [] };
     this.windows.add(w);
     try {
       const result = await fn();
@@ -903,7 +1081,7 @@ export class Session {
     }
   }
 
-  addFinding(f: { mode?: Mode; severity: Severity; kind: string; title: string; detail: string; url?: string; steps?: string[]; expectation?: string; screenshot?: boolean; evidence?: boolean }): void {
+  addFinding(f: { mode?: Mode; severity: Severity; kind: string; title: string; detail: string; url?: string; steps?: string[]; expectation?: string; screenshot?: boolean; evidence?: boolean; focus?: string | string[]; label?: string }): void {
     if (this.state === "done") return;
     const steps = f.steps ?? [...this.trailPrefix, ...this.trail, ...(f.expectation ? [f.expectation] : [])];
     // The knowledge base adds category, explanation, impact, remediation and references (engine/knowledge.ts).
@@ -930,10 +1108,15 @@ export class Session {
     const cap = f.evidence ? MAX_EVIDENCE_SHOTS : MAX_SCREENSHOTS;
     if ((f.evidence || (f.screenshot !== false && finding.severity !== "info")) && this.screenshots < cap && !this.stopped) {
       this.screenshots++;
+      // What to box in red. Without a target of its own, a finding raised right after the spider used a control on
+      // this page (an error on clicking, a form that crashed) is about that control.
+      const recent = this.lastTarget && this.lastTarget.url === this.currentUrl && Date.now() - this.lastTarget.at < 8000 ? this.lastTarget.id : undefined;
+      const focus = f.focus ? [f.focus].flat() : recent ? [`[data-netras-id="${recent}"]`] : [];
+      const label = (f.label ?? focusLabel(finding.kind, finding.title)).slice(0, 90);
       const take = async () => {
         if (this.stopped) return;
         try {
-          const s = await withTimeout(this.screenshot(), 8000, "screenshot");
+          const s = await withTimeout(this.screenshot(800, focus, label), 8000, "screenshot");
           if (s) {
             finding.screenshot = s;
             this.update();
@@ -948,6 +1131,9 @@ export class Session {
       if (f.evidence) {
         shot = this.evidenceChain.catch(() => {}).then(take);
         this.evidenceChain = shot;
+      } else if (focus.length) {
+        shot = this.focusChain.catch(() => {}).then(take);
+        this.focusChain = shot;
       } else {
         shot = take();
       }
@@ -957,7 +1143,41 @@ export class Session {
     }
   }
 
-  async screenshot(maxWidth = 800): Promise<string | undefined> {
+  /**
+   * A boxed screenshot measures where its element is, then captures: if the spider moved on in between (opened the
+   * next page, clicked, typed) the box would be drawn on a half-loaded page and land in the wrong place. So the spider
+   * finishes those shots (a second or so each) before it changes the page.
+   */
+  private async boxedShotsTaken(): Promise<void> {
+    await withTimeout(this.focusChain, 9000, "screenshots").catch(() => {});
+  }
+
+  /** Waits (up to `ms`) for the screenshots already asked for, so the page can be changed without spoiling them. */
+  async shotsTaken(ms = 10000): Promise<void> {
+    if (this.pendingShots.size) await withTimeout(Promise.allSettled([...this.pendingShots]), ms, "screenshots").catch(() => {});
+  }
+
+  /**
+   * A JPEG of what is on screen. With `focus` (where the problem is: CSS selectors, or "text:" plus words shown on the
+   * page, tried in order) the first match is scrolled to the middle of the screen and every match in view gets a red
+   * box, the first with `label` written on it in plain words, so anyone can see what is wrong and where. Afterwards
+   * the boxes go and the page scrolls back to where it was.
+   */
+  async screenshot(maxWidth = 800, focus: string[] = [], label = ""): Promise<string | undefined> {
+    const marked = focus.length ? await this.markForShot(focus, label) : false;
+    try {
+      return await this.captureView(maxWidth);
+    } finally {
+      if (marked) await this.cdp.send("Runtime.evaluate", { expression: UNMARK_FOR_SHOT }).catch(() => {});
+    }
+  }
+
+  private async markForShot(focus: string[], label: string): Promise<boolean> {
+    const r = await this.send<any>("Runtime.evaluate", { expression: `(${MARK_FOR_SHOT})(${JSON.stringify(focus)}, ${JSON.stringify(label)})`, awaitPromise: true, returnByValue: true }).catch(() => null);
+    return r?.result?.value === true;
+  }
+
+  private async captureView(maxWidth: number): Promise<string | undefined> {
     const m = await this.send<any>("Page.getLayoutMetrics");
     const vv = m.cssVisualViewport ?? m.visualViewport;
     const width = Math.max(1, Math.round(vv.clientWidth));
@@ -1026,7 +1246,7 @@ export class Session {
       this.skippedRisky.add(`link "${from?.text || shortUrl(url)}" to ${shortUrl(url)} (signout, kept signed in)`);
       return;
     }
-    this.queue.push({ url: c, from });
+    this.queue.push({ url, key: c, from });
   }
 
   /** True (and recorded as skipped) when a link's text or URL is risky at this safety level. */
@@ -1044,31 +1264,29 @@ export class Session {
     this.update();
     if (!inScope(url, this.cfg.scope)) return;
     if (hashParamNames(this.currentUrl).length && this.hashRoutes.size < 200 && !/data-nsp|nsp[0-9a-z]{6}/i.test(this.currentUrl)) this.hashRoutes.add(this.currentUrl);
-    const isNew = !this.pages.has(url);
-    this.pages.add(url);
+    // A URL the spider built with test input (a probe payload, a monkey value) is not a page of the site: it is
+    // still remembered as seen, so it is never queued or re-probed, but it must not count towards the pages
+    // covered. Without this a security run reports one "page" per payload it tried.
+    const crafted = this.isCrafted(this.currentUrl);
+    const isNew = !crafted && !this.pages.has(url);
+    if (!crafted) {
+      this.pages.add(url);
+      if (this.currentMode) this.modeActivity[this.currentMode]?.pages.add(url);
+    }
     this.seenUrls.add(url);
     // Load time is measured once per path, on pages the site links to (not on URLs the spider built with test input).
     const timingKey = new URL(url).origin + new URL(url).pathname;
-    if (!this.timedPages.has(timingKey) && !this.isCrafted(this.currentUrl)) {
+    if (!this.timedPages.has(timingKey) && !crafted) {
       this.timedPages.add(timingKey);
       try {
         // Only a finished load of this very document counts. In a single-page app the navigation entry belongs to the
         // first page the tab loaded, and "now" would measure how long the spider has been in the app.
-        const t = await this.evaluate<{ load: number; ttfb: number } | null>(
-          `(() => { const n = performance.getEntriesByType('navigation')[0]; if (!n || !n.loadEventEnd) return null; const a = new URL(n.name), b = new URL(location.href); if (a.origin + a.pathname !== b.origin + b.pathname) return null; return { load: Math.round(n.loadEventEnd - n.startTime), ttfb: Math.round(n.responseStart - n.requestStart) }; })()`,
+        // Request count and weight come from Resource Timing; a cross-origin response without Timing-Allow-Origin
+        // reports transferSize 0, so `sized` says how much of the weight could actually be seen.
+        const t = await this.evaluate<Omit<PageTiming, "url"> | null>(
+          `(() => { const n = performance.getEntriesByType('navigation')[0]; if (!n || !n.loadEventEnd) return null; const a = new URL(n.name), b = new URL(location.href); if (a.origin + a.pathname !== b.origin + b.pathname) return null; const rs = performance.getEntriesByType('resource'); let bytes = n.transferSize || 0, sized = n.transferSize ? 1 : 0; for (const r of rs) { if (r.transferSize) { bytes += r.transferSize; sized++; } } return { load: Math.round(n.loadEventEnd - n.startTime), ttfb: Math.round(n.responseStart - n.requestStart), requests: rs.length + 1, bytes, sized }; })()`,
         );
-        if (t && t.load > 3000) {
-          this.addFinding({
-            mode: this.currentMode,
-            severity: t.load > 8000 ? "major" : "minor",
-            kind: "slow-page",
-            title: `Slow page: ${shortUrl(url)} took ${(t.load / 1000).toFixed(1)} s to load`,
-            detail: `The page took ${(t.load / 1000).toFixed(1)} s to finish loading (the server took ${(t.ttfb / 1000).toFixed(1)} s to start answering). Pages should load in under 3 s.`,
-            url,
-            steps: [`Open ${url}`, `Observe that loading takes about ${(t.load / 1000).toFixed(1)} s (DevTools > Network shows the timing).`],
-            screenshot: false,
-          });
-        }
+        if (t) this.pageTimings.push({ url, ...t });
       } catch {
         /* not ready */
       }
@@ -1084,10 +1302,10 @@ export class Session {
     if (this.judgedPages.has(url)) return;
     this.judgedPages.add(url);
     let shot: string | undefined;
-    if (this.brain.name === "netras") shot = (await this.screenshot(1280).catch(() => undefined))?.replace(/^data:image\/jpeg;base64,/, "");
+    if (this.brain.name !== "local") shot = (await this.screenshot(1280).catch(() => undefined))?.replace(/^data:image\/jpeg;base64,/, "");
     const r = await this.brain.judge({ runId: this.runId, page: this.safeDigest(info.digest), screenshot: shot });
     for (const i of r.issues.slice(0, 5)) {
-      this.addFinding({ mode: this.currentMode, severity: i.severity, kind: "judge", title: `${i.title} (${shortUrl(url)})`, detail: i.detail, url, expectation: `Observe: ${i.detail}` });
+      this.addFinding({ mode: this.currentMode, severity: i.severity, kind: "judge", title: `${i.title} (${shortUrl(url)})`, detail: i.detail, url, expectation: `Observe: ${i.detail}`, ...(i.where ? { focus: `text:${i.where}`, label: i.title } : {}) });
     }
   }
 
@@ -1098,6 +1316,8 @@ export class Session {
 
   noteAction(action: Action, outcome: string, label?: string): void {
     this.actions++;
+    const target = "target" in action ? action.target : "formId" in action ? action.formId : undefined;
+    if (target) this.lastTarget = { id: target, url: this.currentUrl, at: Date.now() };
     this.history.push({ action: summarizeAction(action, label), url: this.currentUrl, outcome: outcome.slice(0, 200), at: new Date().toISOString() });
     if (this.history.length > 200) this.history.splice(0, this.history.length - 200);
     this.update();
@@ -1113,6 +1333,7 @@ export class Session {
   /** Opens an in-scope URL and waits for it to load. Steps restart from "Open". */
   async navigate(url: string, steps?: string[]): Promise<boolean> {
     this.check();
+    await this.boxedShotsTaken();
     if (!inScope(url, this.cfg.scope)) {
       this.externalLinks.add(url);
       return false;
@@ -1246,6 +1467,7 @@ export class Session {
   /** Clicks a control with real mouse events. Refuses risky controls. Returns false if it could not be clicked. */
   async click(c: RawControl, risky: boolean, opts: { double?: boolean } = {}): Promise<boolean> {
     this.check();
+    await this.boxedShotsTaken();
     if (risky) {
       this.skippedRisky.add(`${describeControl(c)} on ${shortUrl(this.currentUrl)}`);
       return false;
@@ -1253,6 +1475,8 @@ export class Session {
     const pos = await this.locate(c.id);
     if ("error" in pos) return false;
     this.step(`${opts.double ? "Double-click" : "Click"} the ${describeControl(c)}`);
+    // Set before pressing: an error the press causes is reported while the press is still under way.
+    this.lastTarget = { id: c.id, url: this.currentUrl, at: Date.now() };
     await this.mouseClick(pos.x, pos.y, opts.double ? 2 : 1, pos.rect);
     this.noteAction({ kind: "click", target: c.id }, "ok", c.text || c.ariaLabel);
     return true;
@@ -1266,6 +1490,7 @@ export class Session {
    */
   async type(c: { id: string; type: string; label: string; tag?: string }, text: string, stepText?: string): Promise<boolean> {
     this.check();
+    await this.boxedShotsTaken();
     if (c.type === "password" && !this.allowWrites) return false;
     const mode = await this.evaluate<string | null>(`(() => {
       const el = document.querySelector('[data-netras-id="${c.id}"]');
@@ -1617,6 +1842,24 @@ const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
   End: { code: "End", keyCode: 35 },
 };
 
+/**
+ * Where a form field is, for its finding's red box, best first. The spider's own id goes when the page re-renders or
+ * reloads after a submit, so the field's name, placeholder and label text (stable across reloads) back it up.
+ */
+export function fieldTargets(f: { id: string; name?: string; placeholder?: string; label?: string }): string[] {
+  const q = (v: string) => JSON.stringify(v);
+  const field = ":is(input, textarea, select)";
+  // The spider's ids are handed out afresh each time it reads the page, so after a re-render an old id can name a
+  // different element: the field's own attributes come first, and an id only counts while it is still on a field.
+  return [
+    ...(f.name ? [`${field}[name=${q(f.name)}]`] : []),
+    ...(f.placeholder ? [`${field}[placeholder=${q(f.placeholder)}]`] : []),
+    ...(f.label && f.label.length >= 3 ? [`${field}[aria-label=${q(f.label)}]`] : []),
+    `${field}[data-netras-id="${f.id}"]`,
+    ...(f.label && f.label.length >= 3 ? [`text:${f.label}`] : []),
+  ];
+}
+
 export function fieldName(c: { label: string; type: string; tag?: string }): string {
   const kind = c.tag === "textarea" || c.type === "textarea" ? "text area" : c.type === "select" || c.tag === "select" ? "dropdown" : "field";
   return c.label ? `${kind} "${c.label.slice(0, 50)}"` : `unlabelled ${c.type || "text"} ${kind}`;
@@ -1630,6 +1873,123 @@ export function shortUrl(url: string): string {
   } catch {
     return url.slice(0, 90);
   }
+}
+
+/**
+ * Runs in the page. `focus` lists where the problem is, best first: CSS selectors, or "text:" and words shown on the
+ * page (the smallest visible element containing them). The first entry that matches something visible wins: its
+ * first match is scrolled to the middle of the screen, and every match in view (up to eight) gets a red box drawn
+ * over the page (an overlay: the page's own styles are untouched). The first box carries `label`, a short caption in
+ * plain words. Remembers the scroll position for UNMARK_FOR_SHOT and resolves after two frames, so lazy images near
+ * the element can paint. False when nothing could be found.
+ */
+const MARK_FOR_SHOT = `(focus, label) => {
+  const shown = (e) => {
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    const cs = getComputedStyle(e);
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05;
+  };
+  const byText = (words) => {
+    const norm = (t) => (t || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const want = norm(words);
+    if (want.length < 3) return [];
+    let best = null, size = Infinity;
+    for (const e of document.body.querySelectorAll('*')) {
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|svg)$/i.test(e.tagName)) continue;
+      const t = e.textContent || '';
+      if (t.length >= size || t.length < want.length || !norm(t).includes(want)) continue;
+      if (!shown(e) || !norm(e.innerText).includes(want)) continue;
+      best = e; size = t.length;
+    }
+    if (!best) return [];
+    // The box hugs the words themselves when they sit in one piece of text, not the whole (maybe page-wide) block.
+    const raw = words.trim().toLowerCase();
+    const walk = document.createTreeWalker(best, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const i = (n.textContent || '').toLowerCase().indexOf(raw);
+      if (i < 0) continue;
+      const range = document.createRange();
+      range.setStart(n, i);
+      range.setEnd(n, i + raw.length);
+      return [{ scroll: best, box: range }];
+    }
+    return [{ scroll: best, box: best }];
+  };
+  let els = [];
+  for (const f of focus) {
+    try {
+      els = f.startsWith('text:') ? byText(f.slice(5)) : Array.from(document.querySelectorAll(f)).filter(shown).map((e) => ({ scroll: e, box: e }));
+    } catch (e) { els = []; }
+    if (els.length) break;
+  }
+  if (!els.length) return false;
+  window.__netrasShotScroll = [scrollX, scrollY];
+  els[0].scroll.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  const layer = document.createElement('div');
+  layer.id = '__netras_shot_mark';
+  layer.setAttribute('aria-hidden', 'true');
+  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+  const pad = 4, W = innerWidth, H = innerHeight;
+  let first = null;
+  for (const e of els.slice(0, 8)) {
+    const r = e.box.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > H || r.right < 0 || r.left > W) continue;
+    const l = Math.max(2, r.left - pad), t = Math.max(2, r.top - pad);
+    const w = Math.max(10, Math.min(r.right + pad, W - 2) - l), h = Math.max(10, Math.min(r.bottom + pad, H - 2) - t);
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;box-sizing:border-box;border:3px solid #e11d48;border-radius:4px;box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(225,29,72,.3);'
+      + 'left:' + l + 'px;top:' + t + 'px;width:' + w + 'px;height:' + h + 'px;';
+    layer.appendChild(box);
+    first = first || { l, t, w, h };
+  }
+  if (!first) return false;
+  if (label) {
+    const tag = document.createElement('div');
+    tag.textContent = label;
+    tag.style.cssText = 'position:absolute;max-width:' + Math.min(420, W - 16) + 'px;background:#e11d48;color:#fff;font:600 13px/1.35 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;'
+      + 'padding:4px 9px;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.35);white-space:normal;letter-spacing:0;text-align:left;';
+    layer.appendChild(tag);
+    document.documentElement.appendChild(layer);
+    const th = tag.offsetHeight, tw = tag.offsetWidth;
+    const above = first.t - th - 6;
+    const top = above >= 2 ? above : first.t + first.h + 6 + th <= H ? first.t + first.h + 6 : Math.max(2, first.t + 4);
+    tag.style.top = top + 'px';
+    tag.style.left = Math.max(8, Math.min(first.l, W - tw - 8)) + 'px';
+  } else document.documentElement.appendChild(layer);
+  return new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(true))));
+}`;
+
+const UNMARK_FOR_SHOT = `(() => {
+  const b = document.getElementById('__netras_shot_mark'); if (b) b.remove();
+  const p = window.__netrasShotScroll; if (p) { window.scrollTo({ left: p[0], top: p[1], behavior: 'instant' }); delete window.__netrasShotScroll; }
+})()`;
+
+/** The caption on a finding's red box: what is wrong, in words anyone understands. Kinds not listed use the title. */
+const FOCUS_LABELS: Record<string, string> = {
+  "horizontal-overflow": "This sticks out past the edge of the screen",
+  "clipped-text": "The text here is cut off",
+  "small-tap-target": "Too small to tap with a finger",
+  overlap: "These controls sit on top of each other",
+  "img-no-alt": "This image has no description for blind users",
+  "unlabelled-field": "This field has no label saying what to enter",
+  "unnamed-control": "This button has no name screen readers can read",
+  "low-contrast": "This text is too faint to read easily",
+  "dead-control": "Pressing this does nothing",
+  "button-error": "Pressing this causes an error",
+  "js-exception": "Using this caused a JavaScript error",
+  "server-error": "Using this made the server fail",
+  "form-crash": "Submitting with this input breaks the form",
+  "form-rejects-valid": "This form refuses correct information",
+  "form-accepts-invalid": "This field accepts wrong input without a warning",
+  "input-reflected-unescaped": "Typed input runs as code here (security hole)",
+  "input-server-error": "This input makes the server fail",
+  "no-length-limit": "This field accepts unlimited text",
+  "login-failed": "Signing in fails here",
+};
+
+function focusLabel(kind: string, title: string): string {
+  return FOCUS_LABELS[kind] ?? title.replace(/\s*[(:]\s*https?:\/\/\S+\)?$/, "").replace(/: \/\S*$/, "");
 }
 
 function firstLine(s: string): string {

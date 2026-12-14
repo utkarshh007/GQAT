@@ -2,13 +2,17 @@
 import { SpiderStage } from "./spiderstage.ts";
 import { initAccount, refreshAccount, showUpgrade, signOut } from "./accountview.ts";
 import { explainServiceError, getMe, serviceRequest } from "../engine/brain.ts";
+import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODEL, explainAnthropicError, looksLikeAnthropicKey, testAnthropicKey } from "../engine/claude.ts";
 import { CATEGORY_NAMES, categoryOf, knowledgeFor } from "../engine/knowledge.ts";
 import { buildHtmlReport, modeName, reportFileName, richText } from "../engine/report.ts";
 import { isProductionLike, normalizeScope, parseScopeEntry, permissionPatterns } from "../engine/scope.ts";
 import type { Account, ActiveRun, BackgroundBroadcast, Finding, Mode, PanelMessage, PdfReply, ReportIndexEntry, RunConfig, RunRecord, RunStatus, SafetyLevel, Settings, StartReply } from "../shared/types.ts";
-import { ALL_MODES, DEFAULT_SETTINGS, SEVERITIES } from "../shared/types.ts";
+import { ALL_MODES, DEFAULT_SETTINGS, normalizeSettings, SEVERITIES } from "../shared/types.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+/** The time budget a tester can choose: 15 minutes to 3 hours. */
+const MIN_MINUTES = 15;
+const MAX_MINUTES = 180;
 /**
  * Puts markup built from escaped values (esc) into an element: parsed by DOMParser into inert nodes, so it never runs
  * scripts, and without assigning innerHTML (which add-on stores flag for any dynamic value).
@@ -81,14 +85,16 @@ function readConfig(): RunConfig {
     }))
     .filter((a) => a.username && a.loginUrl);
   const seedRaw = ($("seed") as HTMLInputElement).value;
+  const preparedFor = ($("prepared-for") as HTMLInputElement).value.trim().slice(0, 120);
   return {
     scope,
     modes,
-    minutes: Number(($("minutes") as HTMLInputElement).value) || 10,
+    minutes: Number(($("minutes") as HTMLInputElement).value) || MIN_MINUTES,
     safety,
     accounts,
     seed: seedRaw ? Number(seedRaw) : Math.floor(Math.random() * 1e6),
     showSpider: ($("show-spider") as HTMLInputElement).checked,
+    ...(preparedFor ? { preparedFor } : {}),
   };
 }
 
@@ -114,7 +120,7 @@ $("run-form").addEventListener("submit", async (e) => {
   const cfg = readConfig();
   if (!cfg.scope.length) return runError("Enter at least one valid origin, for example https://staging.example.com.");
   if (!cfg.modes.length) return runError("Choose at least one test mode.");
-  if (cfg.minutes < 1 || cfg.minutes > 240) return runError("The time budget must be between 1 and 240 minutes.");
+  if (!(cfg.minutes >= MIN_MINUTES && cfg.minutes <= MAX_MINUTES)) return runError(`The time budget must be between ${MIN_MINUTES} minutes and 3 hours (${MAX_MINUTES} minutes).`);
   if (cfg.safety === "full" && ($("full-confirm-input") as HTMLInputElement).value.trim() !== cfg.scope[0]) {
     return runError(`Type ${cfg.scope[0]} exactly to confirm the full safety level.`);
   }
@@ -177,12 +183,14 @@ async function loadLastConfig(): Promise<void> {
   const sameSite = lastConfig && tabOrigin && lastConfig.scope.some((s) => s.includes(new URL(tabOrigin).host));
   ($("scope") as HTMLTextAreaElement).value = sameSite ? lastConfig!.scope.join("\n") : tabOrigin;
   ($("seed") as HTMLInputElement).value = String(lastConfig?.seed ?? Math.floor(Math.random() * 1e6));
+  ($("prepared-for") as HTMLInputElement).value = sameSite ? (lastConfig!.preparedFor ?? "") : "";
   if (lastConfig) {
     const known = new Set<string>(lastConfig.knownModes ?? ["explore", "functional", "ui", "monkey", "api"]);
     document.querySelectorAll<HTMLInputElement>('input[name="mode"]').forEach((i) => {
       if (known.has(i.value)) i.checked = lastConfig.modes.includes(i.value as Mode);
     });
-    ($("minutes") as HTMLInputElement).value = String(lastConfig.minutes);
+    // A budget saved before the 15-minute minimum came in is brought into range.
+    ($("minutes") as HTMLInputElement).value = String(Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Math.round(lastConfig.minutes) || MIN_MINUTES)));
     ($("show-spider") as HTMLInputElement).checked = lastConfig.showSpider !== false;
     const s = document.querySelector<HTMLInputElement>(`input[name="safety"][value="${lastConfig.safety === "full" ? "safe" : lastConfig.safety}"]`);
     if (s) s.checked = true;
@@ -462,10 +470,20 @@ $("delete-all-reports").addEventListener("click", async () => {
 
 async function loadSettings(): Promise<Settings> {
   const v = await chrome.storage.local.get("settings");
-  const s: Settings = { ...DEFAULT_SETTINGS, ...(v.settings ?? {}) };
+  const s = normalizeSettings(v.settings);
+  // An Anthropic key that had been saved as the licence: store it where it now belongs.
+  if (v.settings && s.licenceKey !== (v.settings as Settings).licenceKey) await chrome.storage.local.set({ settings: s });
   ($("service-url") as HTMLInputElement).value = s.serviceUrl;
   ($("licence") as HTMLInputElement).value = s.licenceKey;
   ($("offline") as HTMLInputElement).checked = s.offline;
+  ($("anthropic-key") as HTMLInputElement).value = s.anthropicKey;
+  const model = $("anthropic-model") as HTMLSelectElement;
+  if (!model.options.length) {
+    for (const m of CLAUDE_MODELS) model.append(new Option(m.label, m.id));
+  }
+  // A model saved earlier that is no longer listed is kept, so the setting is not silently changed.
+  if (s.anthropicModel && !CLAUDE_MODELS.some((m) => m.id === s.anthropicModel)) model.append(new Option(s.anthropicModel, s.anthropicModel));
+  model.value = s.anthropicModel || DEFAULT_CLAUDE_MODEL;
   return s;
 }
 
@@ -474,7 +492,25 @@ function readSettings(): Settings {
     serviceUrl: ($("service-url") as HTMLInputElement).value.trim() || DEFAULT_SETTINGS.serviceUrl,
     licenceKey: ($("licence") as HTMLInputElement).value.trim(),
     offline: ($("offline") as HTMLInputElement).checked,
+    anthropicKey: ($("anthropic-key") as HTMLInputElement).value.trim(),
+    anthropicModel: ($("anthropic-model") as HTMLSelectElement).value || DEFAULT_CLAUDE_MODEL,
   };
+}
+
+/** Which brain the next scan will use, in words. */
+function brainInWords(s: Settings): string {
+  if (s.offline) return "the built-in rule brain (offline mode is on)";
+  if (s.anthropicKey) return `Claude (${CLAUDE_MODELS.find((m) => m.id === s.anthropicModel)?.label.split(" — ")[0] ?? s.anthropicModel}) with your Anthropic key`;
+  if (s.licenceKey) return "the Netras service";
+  return "the built-in rule brain";
+}
+
+/** A key pasted into the wrong box: an Anthropic key as the licence, or a licence as the Anthropic key. */
+function misplacedKey(s: Settings): string | null {
+  if (s.licenceKey && looksLikeAnthropicKey(s.licenceKey)) return "That is an Anthropic key, not a SpiderNetra licence key. Put it in the Anthropic API key field at the top, and leave the licence key empty.";
+  if (s.anthropicKey && /^ns_(live|test)_/.test(s.anthropicKey)) return "That is a SpiderNetra licence key, not an Anthropic key. Put it in the Licence key field.";
+  if (s.anthropicKey && !s.anthropicKey.startsWith("sk-ant-")) return "That does not look like an Anthropic API key: they start with sk-ant-. Copy it again from console.anthropic.com → API Keys.";
+  return null;
 }
 
 function settingsMsg(text: string, kind: "ok" | "bad" | "" = ""): void {
@@ -491,23 +527,55 @@ $("settings-form").addEventListener("submit", async (e) => {
   } catch {
     return settingsMsg("The service URL is not a valid URL.", "bad");
   }
+  const wrong = misplacedKey(s);
+  if (wrong) return settingsMsg(wrong, "bad");
   await chrome.storage.local.set({ settings: s });
-  settingsMsg(s.offline || !s.licenceKey ? "Saved. Runs use the built-in rule brain (offline)." : "Saved. Runs use the Netras service.", "ok");
+  settingsMsg(`Saved. Scans use ${brainInWords(s)}.`, "ok");
 });
 
-$("show-licence").addEventListener("click", () => {
-  const i = $("licence") as HTMLInputElement;
+function toggleShow(inputId: string, buttonId: string): void {
+  const i = $(inputId) as HTMLInputElement;
   const show = i.type === "password";
   i.type = show ? "text" : "password";
-  $("show-licence").textContent = show ? "Hide" : "Show";
-  $("show-licence").setAttribute("aria-pressed", String(show));
+  $(buttonId).textContent = show ? "Hide" : "Show";
+  $(buttonId).setAttribute("aria-pressed", String(show));
+}
+$("show-licence").addEventListener("click", () => toggleShow("licence", "show-licence"));
+$("show-anthropic-key").addEventListener("click", () => toggleShow("anthropic-key", "show-anthropic-key"));
+
+$("test-anthropic").addEventListener("click", async () => {
+  const s = readSettings();
+  $("me").hidden = true;
+  if (!s.anthropicKey) return settingsMsg("Paste your Anthropic API key first.", "bad");
+  const wrong = misplacedKey(s);
+  if (wrong) return settingsMsg(wrong, "bad");
+  const btn = $("test-anthropic") as HTMLButtonElement;
+  btn.disabled = true;
+  settingsMsg("Checking the key with Anthropic…");
+  try {
+    const name = await testAnthropicKey(s.anthropicKey, s.anthropicModel);
+    settingsMsg(`The key works, and can use ${name}. Press Save to use it for scans.`, "ok");
+  } catch (err) {
+    settingsMsg(explainAnthropicError(err), "bad");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("clear-anthropic").addEventListener("click", async () => {
+  ($("anthropic-key") as HTMLInputElement).value = "";
+  const v = await chrome.storage.local.get("settings");
+  const s: Settings = { ...normalizeSettings(v.settings), anthropicKey: "" };
+  await chrome.storage.local.set({ settings: s });
+  settingsMsg(`Anthropic key removed from this browser. Scans use ${brainInWords(s)}.`, "ok");
 });
 
 $("test-connection").addEventListener("click", async () => {
   const s = readSettings();
   const me = $("me");
   me.hidden = true;
-  if (!s.licenceKey) return settingsMsg("Enter a licence key first. Without one the spider runs offline.", "bad");
+  if (!s.licenceKey) return settingsMsg(s.anthropicKey ? "No licence key is needed: scans use your Anthropic key. Use Test key to check it." : "Enter a licence key first. Without one the spider runs offline.", "bad");
+  if (looksLikeAnthropicKey(s.licenceKey)) return settingsMsg(misplacedKey(s)!, "bad");
   let origin: string;
   try {
     origin = new URL(s.serviceUrl).origin;

@@ -68,7 +68,7 @@ Scanning needs a SpiderNetra account (the same account as the Ops Portal; see `s
      other origins. `https://*.example.com` covers subdomains; `https://example.com/app` limits it to a path.
    - **Test modes**: Exploratory QA, Functional, UI/UX, Monkey, Component + API, Site audit and Security
      (see below). Site audit and Security are on by default.
-   - **Time budget** in minutes, and the **monkey seed** (the same seed replays the same chaos).
+   - **Time budget** in minutes, from 15 to 180 (3 hours), and the **monkey seed** (the same seed replays the same chaos).
    - **Safety level** (see Safety).
    - **Test accounts** (optional): role, login page URL, username and password. The run signs in with the first
      account before any mode starts, so every mode tests the pages behind the login, and signs in again if the
@@ -177,8 +177,22 @@ Always on, whatever the brain suggests:
 The spider's "brain" chooses the next action when exploring freely, judges whether a page looks broken and writes the
 report's executive summary.
 
-- **Offline (default without a licence)**: a built-in rule brain does all three locally. Nothing leaves the browser.
-  Tick **Offline mode** in Settings to force it even with a licence key.
+- **Offline (default without a key)**: a built-in rule brain does all three locally. Nothing leaves the browser.
+  Tick **Offline mode** in Settings to force it even with a key set.
+- **Your own Anthropic key**: in **Settings**, paste an Anthropic API key (`sk-ant-…`, from console.anthropic.com →
+  API Keys), choose a Claude model, press **Test key** (it looks the model up, spending no tokens), then **Save**. The
+  extension then calls the Anthropic Messages API itself, from this browser: the key and the page never pass through
+  the Netras service, and usage is billed to that Anthropic account. It uses the service's prompts and safety checks,
+  and removes secrets from page content before sending it (`engine/privacy.ts`). This takes priority over a licence
+  key. A key Anthropic refuses, or an account out of credit, puts the rest of the run on the built-in rules, and the
+  log says why.
+
+What an AI brain (your key or the service) does in a scan: in **Exploratory QA** it reviews every page and chooses
+actions; in **Security** it first leads the spider to pages that take input (following links and opening in-scope
+addresses only; the probes do all typing and submitting), so the probes test more of the site; with your own key it
+also gives each security finding a second opinion after the scan — *Confirmed*, *Likely* or *Doubtful — check by
+hand* — judged from the recorded evidence and shown on the finding in the report. The review never adds, removes or
+re-grades a finding. It always writes the executive summary. The other modes run built-in checks.
 - **Netras service**: in **Settings**, set the service URL (default `https://api.netras.example`) and your licence key,
   then **Save**. **Test connection** calls `GET /v1/me` and shows your plan, this month's usage and limits. The key
   is stored only in this browser (`chrome.storage.local`) and is sent only to that URL as `Authorization: Bearer …`.

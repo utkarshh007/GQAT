@@ -173,7 +173,20 @@ export function PAGE_READER(): RawPage {
       if (clean(t)) return clean(t);
     }
     const input = el as HTMLInputElement;
-    if (input.labels && input.labels.length) return clean(Array.from(input.labels).map((l) => l.textContent).join(" "));
+    // A field often has the same label twice over (a visible one and a floating or error copy). Joining them gives
+    // "Mobile Number Mobile Number Mobile Number", which then reads back in every title and reproduction step.
+    if (input.labels && input.labels.length) {
+      const seen = new Set<string>();
+      const texts: string[] = [];
+      for (const l of Array.from(input.labels)) {
+        const t = clean(l.textContent);
+        const k = t.toLowerCase();
+        if (!t || seen.has(k)) continue;
+        seen.add(k);
+        texts.push(t);
+      }
+      if (texts.length) return clean(texts.join(" "));
+    }
     return clean(el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("name") || "");
   };
   const ctxOf = (el: Element) => {

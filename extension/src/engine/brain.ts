@@ -1,17 +1,33 @@
 // The brain: decides the next action, judges whether a page looks broken and writes the executive summary.
-// RemoteBrain calls the Netras service (licence key); LocalBrain is the built-in rule brain used offline and as the
-// fallback whenever the service is unreachable or refuses (401/402/403/413/429).
-import type { Action, ActionSummary, DecideRequest, DecideResponse, Finding, JudgeRequest, JudgeResponse, MeResponse, ReportRequest, ReportResponse, RunStats } from "../shared/types.ts";
+// RemoteBrain calls the Netras service (licence key); ClaudeBrain (claude.ts) calls Claude directly with the
+// tester's own Anthropic key; LocalBrain is the built-in rule brain used offline and as the fallback whenever either
+// is unreachable or refuses.
+import type { Action, ActionSummary, DecideRequest, DecideResponse, Finding, FindingReview, JudgeRequest, JudgeResponse, MeResponse, ReportRequest, ReportResponse, RunStats } from "../shared/types.ts";
 import { localSummary } from "./report.ts";
 import { errorScreen } from "./outcome.ts";
 import { canonicalUrl, inScope } from "./scope.ts";
 
 export interface Brain {
-  readonly name: "netras" | "local";
+  readonly name: "netras" | "local" | "claude";
+  /** The model, when the brain is Claude called with the tester's own key. */
+  readonly model?: string;
+  /** Calls the AI answered itself (not the built-in fallback); absent for the built-in rules. */
+  readonly served?: { decide: number; judge: number; report: number; review?: number };
+  /** Tokens and estimated cost by kind of call, for the run log; only a brain that pays per token has one. */
+  usageReport?(): string | null;
   decide(req: DecideRequest): Promise<DecideResponse>;
   judge(req: JudgeRequest): Promise<JudgeResponse>;
   report(runId: string, findings: Finding[], stats: RunStats, scope: string[]): Promise<ReportResponse>;
+  /**
+   * A second opinion on security findings, judged from their recorded evidence: one review per finding id it could
+   * judge. Only an AI brain has one; it never adds, removes or re-grades a finding.
+   */
+  review?(runId: string, findings: Finding[]): Promise<Map<string, FindingReview>>;
 }
+
+/** Findings the AI review looks at: everything security mode found, and the security categories other modes feed. */
+const SECURITY_CATEGORIES = new Set(["vapt", "https-headers", "injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling"]);
+export const isSecurityFinding = (f: Pick<Finding, "mode" | "category">): boolean => f.mode === "security" || SECURITY_CATEGORIES.has(f.category ?? "");
 
 /** The service's ActionSummary.action string, e.g. `click n4 “Pricing”`, `navigate https://…`, `type n7 “Email”`. */
 export function summarizeAction(a: Action, label?: string): string {

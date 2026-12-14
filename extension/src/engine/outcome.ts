@@ -28,7 +28,14 @@ export type Signals = {
   nativeInvalid: boolean;
   /** HTTP statuses of requests the action caused. */
   statuses: number[];
+  /**
+   * Uncaught exceptions the action is answerable for: thrown by the site's own code and not already happening on
+   * this page. Third-party and pre-existing exceptions are deliberately excluded by the caller — otherwise a page
+   * whose analytics throws makes every submission look like a crash.
+   */
   exceptions: number;
+  /** The first of those exceptions, so the finding can name the evidence instead of asserting a crash. */
+  exceptionText?: string;
   urlChanged: boolean;
 };
 
@@ -37,7 +44,10 @@ export type Outcome = "crashed" | "refused" | "accepted" | "unclear";
 /** Whether a form submission crashed, was refused with a visible message, or was accepted. */
 export function classifyOutcome(s: Signals): { outcome: Outcome; why: string } {
   const added = newText(s.beforeText, s.afterText);
-  if (s.exceptions > 0) return { outcome: "crashed", why: "an uncaught JavaScript exception was thrown" };
+  if (s.exceptions > 0) {
+    const named = s.exceptionText ? `the page's own code threw an uncaught exception: ${s.exceptionText.slice(0, 160)}` : "an uncaught JavaScript exception was thrown by the page's own code";
+    return { outcome: "crashed", why: named };
+  }
   const fivexx = s.statuses.find((x) => x >= 500);
   if (fivexx) return { outcome: "crashed", why: `the server answered ${fivexx}` };
   if (ERROR_SCREEN.test(added) && /server error|went wrong|unhandled|exception|traceback|cannot read/i.test(added)) return { outcome: "crashed", why: `an error screen appeared: "${firstLine(added, ERROR_SCREEN)}"` };

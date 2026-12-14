@@ -6,7 +6,11 @@ import { SIZES } from "../inputs.ts";
 import { type Session, shortUrl } from "../session.ts";
 import { knownPages } from "./common.ts";
 
-export type UiIssue = { kind: string; severity: Severity; title: string; detail: string; examples: string[] };
+/** `mark`: the issue's first example carries data-netras-mark="… <mark> …" in the page, so its screenshot can show it. */
+export type UiIssue = { kind: string; severity: Severity; title: string; detail: string; examples: string[]; mark?: string };
+
+/** The CSS selector for the element an issue marked (see UI_AUDIT). */
+export const markSelector = (mark: string) => `[data-netras-mark~="${mark}"]`;
 
 type SizeName = keyof typeof SIZES;
 
@@ -14,6 +18,16 @@ type SizeName = keyof typeof SIZES;
 export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
   const out: UiIssue[] = [];
   const W = innerWidth;
+  // Marks from an earlier pass (another window size) would point a screenshot at the wrong element.
+  for (const e of Array.from(document.querySelectorAll("[data-netras-mark]"))) e.removeAttribute("data-netras-mark");
+  const push = (issue: UiIssue, el?: Element | null) => {
+    if (el) {
+      const marks = (el.getAttribute("data-netras-mark") || "").split(" ").filter(Boolean);
+      el.setAttribute("data-netras-mark", [...marks, issue.kind].join(" "));
+      issue.mark = issue.kind;
+    }
+    out.push(issue);
+  };
   const vis = (e: Element) => {
     const r = e.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
@@ -40,7 +54,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
   if (sw > W + 1) {
     const wide = all.filter((e) => vis(e) && e.getBoundingClientRect().right > W + 1 && !inScroller(e));
     const roots = wide.filter((e) => !wide.some((o) => o !== e && o.contains(e) && o.getBoundingClientRect().right >= e.getBoundingClientRect().right)).slice(0, 3);
-    out.push({ kind: "horizontal-overflow", severity: size === "desktop" ? "minor" : "major", title: `Page is wider than the screen at ${size} size (${sw}px content in a ${W}px window)`, detail: `The page scrolls sideways at ${W}px wide: content is ${sw}px wide. Users must scroll horizontally to see it.`, examples: roots.map((e) => `${desc(e)} ends at ${Math.round(e.getBoundingClientRect().right)}px`) });
+    push({ kind: "horizontal-overflow", severity: size === "desktop" ? "minor" : "major", title: `Page is wider than the screen at ${size} size (${sw}px content in a ${W}px window)`, detail: `The page scrolls sideways at ${W}px wide: content is ${sw}px wide. Users must scroll horizontally to see it.`, examples: roots.map((e) => `${desc(e)} ends at ${Math.round(e.getBoundingClientRect().right)}px`) }, roots[0]);
   }
   // Text hidden on purpose for screen readers ("sr-only", "visually-hidden": a 1px box clipped to nothing), itself or
   // through an ancestor. A focusable skip link is like this until it gets focus.
@@ -66,7 +80,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     const he = e as HTMLElement;
     return he.scrollWidth > he.clientWidth + 2 && he.children.length === 0;
   });
-  if (clipped.length) out.push({ kind: "clipped-text", severity: "minor", title: `Text is cut off at ${size} size`, detail: `${clipped.length} element(s) hide part of their text.`, examples: clipped.slice(0, 3).map(desc) });
+  if (clipped.length) push({ kind: "clipped-text", severity: "minor", title: `Text is cut off at ${size} size`, detail: `${clipped.length} element(s) hide part of their text.`, examples: clipped.slice(0, 3).map(desc) }, clipped[0]);
   // Small tap targets on touch sizes.
   const interactive = Array.from(document.querySelectorAll("a[href], button, input:not([type=hidden]), select, textarea, [role=button], [onclick]")).filter(vis);
   if (size === "phone") {
@@ -85,7 +99,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
         return Math.hypot(dx, dy) < 12;
       });
     });
-    if (small.length) out.push({ kind: "small-tap-target", severity: "minor", title: "Tap targets smaller than 24×24 px on phones", detail: `${small.length} control(s) are too small to tap reliably (WCAG 2.2 target size).`, examples: small.slice(0, 4).map((e) => `${desc(e)} ${Math.round(e.getBoundingClientRect().width)}×${Math.round(e.getBoundingClientRect().height)}`) });
+    if (small.length) push({ kind: "small-tap-target", severity: "minor", title: "Tap targets smaller than 24×24 px on phones", detail: `${small.length} control(s) are too small to tap reliably (WCAG 2.2 target size).`, examples: small.slice(0, 4).map((e) => `${desc(e)} ${Math.round(e.getBoundingClientRect().width)}×${Math.round(e.getBoundingClientRect().height)}`) }, small[0]);
   }
   // Overlapping controls. Only what the user can see counts: a control's box is cut by every ancestor that clips
   // (a sidebar's scroll area hides the items scrolled out of it), and floating controls (fixed or sticky, like a chat
@@ -121,6 +135,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     .map((e) => ({ e, r: shown(e) }))
     .filter((x): x is { e: Element; r: Box } => !!x.r);
   const overlaps: string[] = [];
+  let firstOverlap: Element | null = null;
   for (let i = 0; i < boxes.length && overlaps.length < 3; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i]!, b = boxes[j]!;
@@ -135,24 +150,25 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
         if (!top || !(a.e.contains(top) || b.e.contains(top))) continue;
       }
       overlaps.push(`${desc(a.e)} overlaps ${desc(b.e)}`);
+      firstOverlap ??= a.e;
       break;
     }
   }
-  if (overlaps.length) out.push({ kind: "overlap", severity: "minor", title: `Controls overlap at ${size} size`, detail: "Some controls sit on top of each other, so one hides or steals clicks from the other.", examples: overlaps });
+  if (overlaps.length) push({ kind: "overlap", severity: "minor", title: `Controls overlap at ${size} size`, detail: "Some controls sit on top of each other, so one hides or steals clicks from the other.", examples: overlaps }, firstOverlap);
   if (!full) return out;
   // Images without alt text.
   const noAlt = Array.from(document.querySelectorAll("img")).filter((i) => !i.hasAttribute("alt") && i.getAttribute("role") !== "presentation" && i.getAttribute("aria-hidden") !== "true");
-  if (noAlt.length) out.push({ kind: "img-no-alt", severity: "minor", title: `${noAlt.length} image(s) without alt text`, detail: "Images need an alt attribute (empty for decorative images) so screen-reader users know what they show.", examples: noAlt.slice(0, 4).map((i) => i.getAttribute("src") || desc(i)) });
+  if (noAlt.length) push({ kind: "img-no-alt", severity: "minor", title: `${noAlt.length} image(s) without alt text`, detail: "Images need an alt attribute (empty for decorative images) so screen-reader users know what they show.", examples: noAlt.slice(0, 4).map((i) => i.getAttribute("src") || desc(i)) }, noAlt.find(vis));
   // Unlabelled fields.
   const unl = Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]), select, textarea")).filter((i) => {
     if (!vis(i) && (i as HTMLInputElement).type !== "checkbox") return false;
     const inp = i as HTMLInputElement;
     return !(i.getAttribute("aria-label") || i.getAttribute("aria-labelledby") || (inp.labels && inp.labels.length && Array.from(inp.labels).some((l) => (l.textContent || "").trim())) || i.getAttribute("title"));
   });
-  if (unl.length) out.push({ kind: "unlabelled-field", severity: "minor", title: `${unl.length} form field(s) without a label`, detail: "Fields need a visible <label> (or aria-label) so everyone, including screen-reader users, knows what to enter. A placeholder is not a label.", examples: unl.slice(0, 4).map((i) => `${i.tagName.toLowerCase()}[type=${(i as HTMLInputElement).type || ""}]${i.getAttribute("name") ? `[name=${i.getAttribute("name")}]` : ""}${i.getAttribute("placeholder") ? ` placeholder "${i.getAttribute("placeholder")}"` : ""}`) });
+  if (unl.length) push({ kind: "unlabelled-field", severity: "minor", title: `${unl.length} form field(s) without a label`, detail: "Fields need a visible <label> (or aria-label) so everyone, including screen-reader users, knows what to enter. A placeholder is not a label.", examples: unl.slice(0, 4).map((i) => `${i.tagName.toLowerCase()}[type=${(i as HTMLInputElement).type || ""}]${i.getAttribute("name") ? `[name=${i.getAttribute("name")}]` : ""}${i.getAttribute("placeholder") ? ` placeholder "${i.getAttribute("placeholder")}"` : ""}`) }, unl.find(vis));
   // Buttons and links without an accessible name.
   const unnamed = interactive.filter((e) => /^(A|BUTTON)$/.test(e.tagName) || e.getAttribute("role") === "button").filter((e) => !((e as HTMLElement).innerText || "").trim() && !e.getAttribute("aria-label") && !e.getAttribute("aria-labelledby") && !e.getAttribute("title") && !e.querySelector("img[alt]:not([alt='']),svg[aria-label],title"));
-  if (unnamed.length) out.push({ kind: "unnamed-control", severity: "minor", title: `${unnamed.length} button(s) or link(s) without an accessible name`, detail: "Controls need text or an aria-label so screen readers can announce them.", examples: unnamed.slice(0, 4).map((e) => e.outerHTML.slice(0, 100)) });
+  if (unnamed.length) push({ kind: "unnamed-control", severity: "minor", title: `${unnamed.length} button(s) or link(s) without an accessible name`, detail: "Controls need text or an aria-label so screen readers can announce them.", examples: unnamed.slice(0, 4).map((e) => e.outerHTML.slice(0, 100)) }, unnamed[0]);
   // Contrast.
   const parse = (c: string) => {
     const m = c.match(/rgba?\(([^)]+)\)/);
@@ -177,6 +193,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     return { r: 255, g: 255, b: 255, a: 1 };
   };
   const low: string[] = [];
+  let firstLow: Element | null = null;
   let checked = 0;
   for (const e of all) {
     if (checked > 400 || low.length >= 4) break;
@@ -191,9 +208,12 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
     const l1 = lum(fg), l2 = lum(bg);
     const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     const large = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && Number(cs.fontWeight) >= 700);
-    if (ratio < (large ? 3 : 4.5)) low.push(`${desc(e)} contrast ${ratio.toFixed(2)}:1`);
+    if (ratio < (large ? 3 : 4.5)) {
+      low.push(`${desc(e)} contrast ${ratio.toFixed(2)}:1`);
+      firstLow ??= e;
+    }
   }
-  if (low.length) out.push({ kind: "low-contrast", severity: "minor", title: "Text with low colour contrast", detail: "Some text does not meet WCAG AA contrast (4.5:1, or 3:1 for large text), which makes it hard to read.", examples: low });
+  if (low.length) push({ kind: "low-contrast", severity: "minor", title: "Text with low colour contrast", detail: "Some text does not meet WCAG AA contrast (4.5:1, or 3:1 for large text), which makes it hard to read.", examples: low }, firstLow);
   // Headings.
   const hs = Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).filter(vis).map((h) => Number(h.tagName[1]));
   if (!hs.includes(1)) out.push({ kind: "heading-order", severity: "minor", title: "Page has no top-level heading (h1)", detail: "Every page should have one h1 that says what the page is.", examples: [] });
@@ -239,9 +259,12 @@ export async function runUi(s: Session, deadline: number): Promise<void> {
           detail: `${i.detail}${i.examples.length ? " Examples: " + i.examples.join("; ") + "." : ""}`,
           url: page,
           steps: [`Open ${page}`, ...(size === "desktop" && i.kind !== "horizontal-overflow" ? [] : [`Resize the browser window to ${d.width}×${d.height} (${size})`]), `Observe: ${i.detail}${i.examples[0] ? ` For example ${i.examples[0]}.` : ""}`],
-          screenshot: i.severity !== "minor" || i.kind === "horizontal-overflow",
+          screenshot: i.severity !== "minor" || i.kind === "horizontal-overflow" || !!i.mark,
+          ...(i.mark ? { focus: markSelector(i.mark) } : {}),
         });
       }
+      // The shots scroll to the elements they show: let them finish before the page is tabbed through or resized.
+      await s.shotsTaken();
       if (size === "desktop") await focusCheck(s, page);
     }
     await s.send("Emulation.clearDeviceMetricsOverride").catch(() => {});

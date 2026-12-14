@@ -12,9 +12,10 @@ import { looksLikeSignIn, servesData } from "./api.ts";
 import { AUDIT_SNAPSHOT, type PageSnap } from "../pagesnap.ts";
 import { corsVerdict, formPayloads, humanSize, isSoft404, JWT_VALUE, LISTING_DIRS, LISTING_SIGNATURE, NUMBER_PAYLOADS, paramNames, redactUrl, REDIRECT_PARAM, SENSITIVE_FILES, sensitiveParams, sqlErrorIn, STORAGE_KEY, traceEchoes, withParam, xssMarker } from "../probes.ts";
 import { canonicalUrl, inScope, scopeRoot } from "../scope.ts";
+import { validateAction } from "../brain.ts";
 import { SecCtx } from "../security/context.ts";
 import { runSecTests } from "../security/run.ts";
-import { fieldName, type Session, shortUrl, StopError } from "../session.ts";
+import { fieldName, fieldTargets, type Session, shortUrl, StopError } from "../session.ts";
 import { listUrls } from "../siteaudit.ts";
 import { bodyText, knownPages } from "./common.ts";
 import { login } from "../login.ts";
@@ -34,8 +35,12 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   const signedIn = await signIn(s);
   // The full level is for the owner's own test environments, so it looks at more of the site.
   const deep = s.cfg.safety === "full";
-  const pages = await knownPages(s, deep ? 40 : 10, start + span * 0.1);
-  const snaps = await snapshots(s, pages, start + span * 0.25, deep ? 40 : 15);
+  // With an AI brain, let it lead the spider to the pages that take input first, so the probes have more to test.
+  if (s.usesAi) await aiDiscover(s, start + span * 0.12);
+  const crawled = Date.now();
+  const pages = await knownPages(s, deep ? 40 : 10, crawled + span * 0.1);
+  // The snapshots keep their share of the time even when discovery ran first.
+  const snaps = await snapshots(s, pages, Math.max(start + span * 0.25, crawled + span * 0.13), deep ? 40 : 15);
   const c: Ctx = { s, root, snaps };
   // Reserve a share of the mode's budget for the WSTG deep-security suite (security/tests/*); the built-in v1.1
   // VAPT checks and form payloads run before it, up to `builtinDeadline`.
@@ -95,6 +100,56 @@ export async function runSecurity(s: Session, deadline: number): Promise<void> {
   }
   s.trailPrefix = [];
   await s.ensureInScope();
+}
+
+const DISCOVER_GOAL =
+  "Security mode, discovery only: reach the in-scope pages that take input and are worth probing (search boxes, forms, " +
+  "pages with query parameters, login, sign-up, password reset, account, profile, admin, upload and API-backed pages). " +
+  "Follow links or navigate; do not type, select or submit anything: the probes do that afterwards. Return done when " +
+  "no unvisited page of that kind is left.";
+/** At most this many brain-chosen steps: discovery is a head start for the probes, not a crawl. */
+const DISCOVER_STEPS = 15;
+
+/**
+ * Lets the AI brain steer the spider to input-bearing pages before the probes run, so they test more of the site
+ * than a plain link crawl reaches. Only moves around: following a link, opening an in-scope address, going back.
+ * Typing and submitting stay with the probes, which are paced and stop at proof; every step the brain proposes is
+ * checked against the scope and the safety rules first.
+ */
+async function aiDiscover(s: Session, until: number): Promise<void> {
+  const before = s.pages.size;
+  const seen = new Set<string>(s.pages);
+  let idle = 0;
+  for (let step = 0; step < DISCOVER_STEPS && idle < 3 && Date.now() < until - 2000; step++) {
+    s.check();
+    await s.ensureInScope();
+    const info = await s.read();
+    const d = await s.decide(info, DISCOVER_GOAL, until);
+    const a = d.action;
+    if (a.kind === "done") break;
+    const link = a.kind === "click" ? info.digest.controls.find((c) => c.id === a.target) : undefined;
+    // Moving only: a click must be on a link (a button may submit a form), and nothing is typed or submitted.
+    const moves = a.kind === "navigate" || a.kind === "back" || (a.kind === "click" && !!link?.href && !/^javascript:/i.test(link.href));
+    const invalid = moves ? validateAction(a, info.digest, s.cfg.scope) : `${a.kind} is left to the probes`;
+    if (invalid) {
+      idle++;
+      continue;
+    }
+    s.trail = [`Open ${s.currentUrl}`];
+    const outcome = await s.perform(a, info);
+    await s.settle(1500);
+    if (!inScope(s.currentUrl, s.cfg.scope)) await s.ensureInScope();
+    else await s.arrive();
+    const now = canonicalUrl(s.currentUrl);
+    if (seen.has(now)) idle++;
+    else {
+      idle = 0;
+      seen.add(now);
+    }
+    s.say(`Security (AI): ${d.reason} → ${outcome}`);
+  }
+  const found = s.pages.size - before;
+  s.say(`Security: the AI brain led the spider to ${found} more page${found === 1 ? "" : "s"} to test.`);
 }
 
 /**
@@ -575,21 +630,21 @@ async function attempt(s: Session, job: FormJob, round: number): Promise<void> {
   const after = await bodyText(s);
   const what = `${payload.name} in the ${filled.map((f) => fieldName(f)).slice(0, 2).join(" and ")}`;
   if (live) {
-    s.addFinding({ severity: "major", kind: "input-reflected-unescaped", title: `Form "${job.name}" shows typed input as live HTML (${fieldName(filled[0]!)})`, detail: `After submitting ${what} on ${shortUrl(job.page)}, the page contains the marker element <b data-nsp="${id}">: the input was inserted as HTML without escaping (cross-site scripting).`, expectation: `Observe the word "nsp" in bold on the page: DevTools → Elements shows <b data-nsp="${id}">.` });
+    s.addFinding({ focus: [`[data-nsp="${id}"]`, ...fieldTargets(filled[0]!)], label: "Typed text was run as page code here (security hole)", severity: "major", kind: "input-reflected-unescaped", title: `Form "${job.name}" shows typed input as live HTML (${fieldName(filled[0]!)})`, detail: `After submitting ${what} on ${shortUrl(job.page)}, the page contains the marker element <b data-nsp="${id}">: the input was inserted as HTML without escaping (cross-site scripting).`, expectation: `Observe the word "nsp" in bold on the page: DevTools → Elements shows <b data-nsp="${id}">.` });
   }
   const fivexx = w.statuses.find((x) => x >= 500);
   const sql = sqlErrorIn(after);
   if (fivexx || sql) {
-    s.addFinding({ severity: "major", kind: "input-server-error", title: `Form "${job.name}" causes a server error on ${payload.name}`, detail: `Submitting ${what} on ${shortUrl(job.page)} ${fivexx ? `made the server answer HTTP ${fivexx}` : ""}${fivexx && sql ? " and " : ""}${sql ? `showed a database error ("${sql}")` : ""}. The input should be rejected with a clear message instead.`, expectation: fivexx ? `Observe the HTTP ${fivexx} response in DevTools → Network.` : `Observe the error text "${sql}".` });
+    s.addFinding({ focus: [...fieldTargets(filled[0]!), formSel], severity: "major", kind: "input-server-error", title: `Form "${job.name}" causes a server error on ${payload.name}`, detail: `Submitting ${what} on ${shortUrl(job.page)} ${fivexx ? `made the server answer HTTP ${fivexx}` : ""}${fivexx && sql ? " and " : ""}${sql ? `showed a database error ("${sql}")` : ""}. The input should be rejected with a clear message instead.`, expectation: fivexx ? `Observe the HTTP ${fivexx} response in DevTools → Network.` : `Observe the error text "${sql}".` });
   }
   if (payload.kind === "long" && !fivexx && !nativeInvalid) {
-    const verdict = classifyOutcome({ beforeText: before, afterText: after, visibleErrors: [], nativeInvalid, statuses: w.statuses, exceptions: w.exceptions.length, urlChanged: canonicalUrl(urlBefore) !== canonicalUrl(s.currentUrl) });
+    const verdict = classifyOutcome({ beforeText: before, afterText: after, visibleErrors: [], nativeInvalid, statuses: w.statuses, exceptions: w.ownExceptions.length, exceptionText: w.ownExceptions[0], urlChanged: canonicalUrl(urlBefore) !== canonicalUrl(s.currentUrl) });
     const unlimited = filled.filter((f) => (lengths[f.id] ?? 0) >= 5000 && f.maxLength < 0);
     // Accepted means the form's own save went through: a write answered 2xx and none was refused. Background reads
     // that happen to succeed meanwhile say nothing about the long value.
     const saved = w.writes.some((x) => x >= 200 && x < 300) && !w.writes.some((x) => x >= 400);
     if (verdict.outcome === "accepted" && saved && unlimited.length) {
-      s.addFinding({ severity: "minor", kind: "no-length-limit", title: `Form "${job.name}" accepts 5,000 characters in the ${fieldName(unlimited[0]!)}`, detail: `The ${unlimited.map((f) => fieldName(f)).join(" and ")} on ${shortUrl(job.page)} have no maxlength and the form accepted a 5,000-character value (${verdict.why}). Unbounded input invites storage abuse and layout breakage.`, expectation: `Observe the form is accepted (${verdict.why}).` });
+      s.addFinding({ focus: [unlimited.map((f) => `[data-netras-id="${f.id}"]`).join(", "), ...fieldTargets(unlimited[0]!)], severity: "minor", kind: "no-length-limit", title: `Form "${job.name}" accepts 5,000 characters in the ${fieldName(unlimited[0]!)}`, detail: `The ${unlimited.map((f) => fieldName(f)).join(" and ")} on ${shortUrl(job.page)} have no maxlength and the form accepted a 5,000-character value (${verdict.why}). Unbounded input invites storage abuse and layout breakage.`, expectation: `Observe the form is accepted (${verdict.why}).` });
     }
   }
 }

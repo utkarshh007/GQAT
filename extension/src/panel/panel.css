@@ -65,12 +65,13 @@ legend, .field > label:not(.check) { display: block; font-weight: 600; color: va
 [hidden] { display: none !important; }
 .hint { font-weight: 400; color: var(--muted); }
 .small { font-size: 11.5px; }
-input[type=text], input[type=email], input[type=url], input[type=number], input[type=password], textarea {
+input[type=text], input[type=email], input[type=url], input[type=number], input[type=password], textarea, select {
   width: 100%; font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--field-line); border-radius: var(--radius); padding: 6px 8px;
 }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 textarea { resize: vertical; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
-input:focus, textarea:focus { border-color: var(--red); box-shadow: 0 0 0 2px var(--red-soft); outline: none; }
+input:focus, textarea:focus, select:focus { border-color: var(--red); box-shadow: 0 0 0 2px var(--red-soft); outline: none; }
+hr.sep { border: 0; border-top: 1px solid var(--field-line); margin: 16px 0 14px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .inline { display: flex; gap: 6px; }
 

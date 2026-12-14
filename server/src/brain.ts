@@ -383,8 +383,11 @@ export function ruleJudge(page: PageDigest, _expectation?: string): JudgeIssue[]
 }
 
 /** Security findings lead the summary: the VAPT and HTTPS/security-header categories, and anything the security mode found. */
+/** The security categories: the VAPT check, HTTPS and headers, and the WSTG areas that roll up under VAPT. */
+const SECURITY_CATEGORIES = new Set(["vapt", "https-headers", "injection", "client-side", "session", "authn", "authz", "logic", "crypto", "error-handling"]);
+
 export function isSecurityFinding(f: Pick<ReportRequest["findings"][number], "mode" | "category">): boolean {
-  return f.mode === "security" || f.category === "vapt" || f.category === "https-headers";
+  return f.mode === "security" || SECURITY_CATEGORIES.has(f.category ?? "");
 }
 
 const SEV_RANK: Record<string, number> = { critical: 0, major: 1, minor: 2, info: 3 };

@@ -58,3 +58,31 @@ test("canonical URLs and patterns", () => {
   assert.equal(canonicalUrl("https://a.test/x?y=1#frag"), "https://a.test/x?y=1");
   assert.equal(urlPattern("https://a.test/orders/123/items/4?x=1"), "/orders/:n/items/:n");
 });
+
+test("one page has one canonical URL, however it was linked", () => {
+  const same = (a: string, b: string) => assert.equal(canonicalUrl(a), canonicalUrl(b), `${a} and ${b} are one page`);
+  // The four ways the same page gets linked twice and counted twice.
+  same("https://a.test/about/", "https://a.test/about");
+  same("https://a.test/about?utm_source=news&utm_campaign=spring", "https://a.test/about");
+  same("https://a.test/about?b=2&a=1", "https://a.test/about?a=1&b=2");
+  same("https://a.test/about#section", "https://a.test/about");
+  same("https://a.test/about?", "https://a.test/about");
+  same("https://A.TEST/about", "https://a.test/about");
+  same("https://a.test:443/about", "https://a.test/about");
+  // Several at once, which is what a real campaign link looks like.
+  same("https://a.test/about/?utm_medium=cpc&ref=1&gclid=xyz#top", "https://a.test/about?ref=1");
+
+  const differ = (a: string, b: string) => assert.notEqual(canonicalUrl(a), canonicalUrl(b), `${a} and ${b} are different pages`);
+  // Conservative: these can genuinely serve different responses, and the audit tests some of them on purpose.
+  differ("http://a.test/about", "https://a.test/about");
+  differ("https://www.a.test/about", "https://a.test/about");
+  differ("https://a.test/About", "https://a.test/about");
+  differ("https://a.test/item?id=1", "https://a.test/item?id=2");
+  differ("https://a.test/a", "https://a.test/b");
+  // The root keeps its slash rather than becoming an empty path.
+  assert.equal(canonicalUrl("https://a.test/"), "https://a.test/");
+  assert.equal(canonicalUrl("https://a.test"), "https://a.test/");
+  // Not a URL at all: handed back untouched rather than thrown away.
+  assert.equal(canonicalUrl("javascript:void(0)"), "javascript:void(0)");
+  assert.equal(canonicalUrl("not a url"), "not a url");
+});

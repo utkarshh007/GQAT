@@ -54,7 +54,16 @@ export type Finding = {
   impact?: string; // what can go wrong if it is not fixed
   remediation?: string; // how to fix it
   references?: string[]; // OWASP / CWE / MDN / WCAG links
+  /** A second opinion on a security finding from the AI brain, which judged the recorded evidence. Never changes the severity. */
+  aiReview?: FindingReview;
 };
+
+/**
+ * "confirmed": the recorded evidence proves the issue. "likely": it points to a real issue but does not prove it.
+ * "doubtful": the evidence is weak or has a harmless explanation, so check it by hand before acting on it.
+ */
+export type ReviewVerdict = "confirmed" | "likely" | "doubtful";
+export type FindingReview = { verdict: ReviewVerdict; note: string; model?: string };
 
 /** The 16 site checks, in report order. Each finding belongs to one check or to one of the extra categories. */
 export type CheckId =
@@ -129,6 +138,8 @@ export type RunConfig = {
   seed: number;
   /** Draw the spider on the tested page (walks to what it presses, spins its web, pops up findings). Default on. */
   showSpider?: boolean;
+  /** Who the report is prepared for (a company or team), shown on its Document Control table. Defaults to the site. */
+  preparedFor?: string;
 };
 
 export type RunStatus = {
@@ -159,7 +170,8 @@ export type DecideRequest = {
 export type DecideResponse = { action: Action; reason: string };
 
 export type JudgeRequest = { runId: string; page: PageDigest; screenshot?: string; expectation?: string };
-export type JudgeIssue = { severity: Severity; title: string; detail: string };
+/** `where`: a few words copied exactly from the page at the problem, so its screenshot can box them in red. */
+export type JudgeIssue = { severity: Severity; title: string; detail: string; where?: string };
 export type JudgeResponse = { issues: JudgeIssue[] };
 
 export type RunStats = {
@@ -185,6 +197,8 @@ export type MeResponse = {
 // ---- Extension-internal additions (not part of the service contract) ----
 
 /** What a stored run looks like (chrome.storage.local "report:<id>", and the JSON export). Passwords are never stored. */
+export type ModeActivity = { actions: number; pages: number; seconds: number };
+
 export type RunRecord = {
   id: string;
   tool: "SpiderNetra";
@@ -192,11 +206,15 @@ export type RunRecord = {
   startedAt: string;
   endedAt: string;
   config: Omit<RunConfig, "accounts"> & { accounts: { role: string; loginUrl: string; username: string }[] };
-  brain: "netras" | "local";
+  brain: "netras" | "local" | "claude";
+  /** The Claude model, when the run used the tester's own Anthropic key. */
+  brainModel?: string;
   summary: string;
   stats: RunStats;
   coverage: { pages: string[]; endpoints: string[]; externalLinks: string[]; skippedRisky: string[]; buttons?: ButtonResult[] };
   checks?: CheckResult[]; // the 16 checks and their outcome, in CHECKS order
+  /** What each test mode did (absent on older records): actions taken, distinct pages visited and seconds spent. */
+  modeActivity?: Partial<Record<Mode, ModeActivity>>;
   findings: Finding[];
   /** The run's log lines (what was tested, skipped or not finished); absent on older records. */
   log?: string[];
@@ -217,13 +235,36 @@ export type Settings = {
   serviceUrl: string;
   licenceKey: string;
   offline: boolean;
+  /** The tester's own Anthropic API key. When set, the brain calls Claude directly from this browser. */
+  anthropicKey: string;
+  /** The Claude model used with that key. */
+  anthropicModel: string;
 };
 
 // The SpiderNetra service this build talks to: the production address in store builds (npm run release), the local
 // development server otherwise.
 export const BUILT_IN_SERVICE_URL = typeof __SERVICE_URL__ === "string" && __SERVICE_URL__ ? __SERVICE_URL__ : "http://127.0.0.1:8787";
 
-export const DEFAULT_SETTINGS: Settings = { serviceUrl: BUILT_IN_SERVICE_URL, licenceKey: "", offline: false };
+export const DEFAULT_SETTINGS: Settings = { serviceUrl: BUILT_IN_SERVICE_URL, licenceKey: "", offline: false, anthropicKey: "", anthropicModel: "claude-opus-5-5" };
+
+/**
+ * Stored settings with defaults filled in. An Anthropic key saved in the licence field (before there was a field
+ * for it, that was the only box to paste one into) is moved to where it belongs.
+ */
+export function normalizeSettings(stored: unknown): Settings {
+  const s: Settings = { ...DEFAULT_SETTINGS, ...((stored as Partial<Settings> | undefined) ?? {}) };
+  if (/^sk-ant-/.test(s.licenceKey.trim())) {
+    if (!s.anthropicKey) s.anthropicKey = s.licenceKey.trim();
+    s.licenceKey = "";
+  }
+  return s;
+}
+
+/** How a run names its brain, in the log and the report. */
+export function brainLabel(brain: RunRecord["brain"], model?: string): string {
+  if (brain === "claude") return `Claude${model ? ` (${model})` : ""}, with your Anthropic key`;
+  return brain === "netras" ? "Netras service" : "built-in rules (offline)";
+}
 
 export const ALL_MODES: Mode[] = ["explore", "functional", "ui", "monkey", "api", "audit", "security"];
 export const SEVERITIES: Severity[] = ["critical", "major", "minor", "info"];
