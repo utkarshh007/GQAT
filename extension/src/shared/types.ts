@@ -1,4 +1,4 @@
-// Shared types: the contract between the side panel, the background worker, the engine and the Netras service.
+// Shared types: the contract between the side panel, the background worker, the engine and the GQAT service.
 // The first block mirrors ARCHITECTURE.md exactly ("extension/src/shared/types.ts is the source of truth").
 
 export type Mode = "explore" | "functional" | "ui" | "monkey" | "api" | "audit" | "security";
@@ -152,7 +152,7 @@ export type RunStatus = {
   log: string[];
 };
 
-// ---- Brain API (Netras service) ----
+// ---- Brain API (GQAT service) ----
 
 /** One past action as the service sees it, e.g. { action: "click n4 “Pricing”", url, outcome: "navigated" }. */
 export type ActionSummary = { action: string; url?: string; outcome?: string; at?: string };
@@ -201,12 +201,12 @@ export type ModeActivity = { actions: number; pages: number; seconds: number };
 
 export type RunRecord = {
   id: string;
-  tool: "SpiderNetra";
+  tool: "GQAT";
   version: string;
   startedAt: string;
   endedAt: string;
   config: Omit<RunConfig, "accounts"> & { accounts: { role: string; loginUrl: string; username: string }[] };
-  brain: "netras" | "local" | "claude";
+  brain: "gqat" | "local" | "claude";
   /** The Claude model, when the run used the tester's own Anthropic key. */
   brainModel?: string;
   summary: string;
@@ -241,7 +241,7 @@ export type Settings = {
   anthropicModel: string;
 };
 
-// The SpiderNetra service this build talks to: the production address in store builds (npm run release), the local
+// The GQAT service this build talks to: the production address in store builds (npm run release), the local
 // development server otherwise.
 export const BUILT_IN_SERVICE_URL = typeof __SERVICE_URL__ === "string" && __SERVICE_URL__ ? __SERVICE_URL__ : "http://127.0.0.1:8787";
 
@@ -263,7 +263,7 @@ export function normalizeSettings(stored: unknown): Settings {
 /** How a run names its brain, in the log and the report. */
 export function brainLabel(brain: RunRecord["brain"], model?: string): string {
   if (brain === "claude") return `Claude${model ? ` (${model})` : ""}, with your Anthropic key`;
-  return brain === "netras" ? "Netras service" : "built-in rules (offline)";
+  return brain === "gqat" ? "GQAT service" : "built-in rules (offline)";
 }
 
 export const ALL_MODES: Mode[] = ["explore", "functional", "ui", "monkey", "api", "audit", "security"];
@@ -284,7 +284,7 @@ export type PanelMessage =
   /** Firefox: the print page (print.html) has the report on screen and ready to save as PDF. */
   | { type: "print-ready"; tabId?: number; reportId: string; ok: boolean };
 
-/** A scan running in this browser, in any tab (the answer to "runs"). `scanId` is its id on the SpiderNetra server. */
+/** A scan running in this browser, in any tab (the answer to "runs"). `scanId` is its id on the GQAT server. */
 export type ActiveRun = { tabId: number; title: string; url: string; state: RunStatus["state"]; scanId: string; startedAt: string };
 
 /** `data`: the PDF itself (Chrome). `saved`: Firefox saved it through its own Save dialog; `false` if cancelled. */

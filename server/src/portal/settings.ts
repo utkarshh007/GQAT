@@ -60,7 +60,7 @@ export const MAIL_BLANK: MailSettings = {
   user: "",
   pass: "",
   authMethod: "auto",
-  fromName: "SpiderNetra",
+  fromName: "GQAT",
   fromEmail: "",
   replyTo: "",
   rejectUnauthorized: true,
@@ -289,7 +289,7 @@ function keyFromSecret(secret: string): Buffer {
   if (/^[0-9a-f]{64}$/i.test(s)) return Buffer.from(s, "hex");
   const b = Buffer.from(s, "base64");
   if (b.length === 32 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(s)) return b;
-  return scryptSync(s, "spidernetra/settings", 32, { N: 16384, r: 8, p: 1 });
+  return scryptSync(s, "gqat/settings", 32, { N: 16384, r: 8, p: 1 });
 }
 
 /** The rules the portal and the API both enforce. Messages say what to do, not just what is wrong. */

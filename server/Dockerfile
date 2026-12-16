@@ -1,7 +1,7 @@
-# The SpiderNetra service (API + operations portal). Node runs the TypeScript sources directly.
+# The GQAT service (API + operations portal). Node runs the TypeScript sources directly.
 FROM node:24-alpine
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 DATABASE_PATH=/data/netras.db
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 DATABASE_PATH=/data/gqat.db
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY src ./src

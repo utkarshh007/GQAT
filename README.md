@@ -1,4 +1,4 @@
-# SpiderNetra
+# GQAT
 
 An AI QA tester for any web application. Open your app, click the spider in the toolbar, choose what to test,
 and watch it work in a side panel: it visits every reachable page, fills forms with good and bad data, checks
@@ -10,7 +10,7 @@ It tests only the sites you name, and only to the depth you allow.
 
 ```
 ┌─────────────────────┐        ┌──────────────────────┐        ┌───────────────┐
-│  Browser extension  │──────▶ │   Netras service     │──────▶ │  Claude API   │
+│  Browser extension  │──────▶ │   GQAT service     │──────▶ │  Claude API   │
 │  runs the tests     │ ◀──────│  decides, judges,    │ ◀──────│               │
 │  in your browser    │        │  writes the report   │        └───────────────┘
 └─────────────────────┘        └──────────────────────┘
@@ -26,7 +26,7 @@ think with (though a rule-based fallback keeps it working when the service is un
 | Folder | What it is |
 |---|---|
 | [`extension/`](extension/) | The browser extension — Chrome, Edge, Brave, Opera, Vivaldi, and Firefox. TypeScript, no framework, built with esbuild |
-| [`server/`](server/) | The Netras service: the AI brain, licences, usage metering, and the operations portal. Node 24, `node:http`, `node:sqlite`, no build step |
+| [`server/`](server/) | The GQAT service: the AI brain, licences, usage metering, and the operations portal. Node 24, `node:http`, `node:sqlite`, no build step |
 | [`bridge/`](bridge/) | A companion program for Firefox, which does not let extensions use a debugger. Drives a dedicated Firefox window over WebDriver BiDi |
 | [`demo-app/`](demo-app/) | A deliberately buggy shop for proving the tester finds real defects. Its known faults are listed in [DEFECTS.md](demo-app/DEFECTS.md) |
 | [`deploy/`](deploy/) | Dockerfile, compose file and a Caddyfile that fetches an HTTPS certificate for you |
@@ -54,7 +54,7 @@ npm run build                             # writes dist/
 ```
 
 Open `chrome://extensions`, switch on **Developer mode**, click **Load unpacked** and choose `extension/dist`.
-Pin SpiderNetra to the toolbar.
+Pin GQAT to the toolbar.
 
 ```sh
 # 3. Something to test, in a third terminal
@@ -92,7 +92,7 @@ This is a testing tool pointed at live applications, so the limits are not optio
 
 ## The operations portal
 
-The service also serves an operations portal at `/portal` for running SpiderNetra as a product: organizations and
+The service also serves an operations portal at `/portal` for running GQAT as a product: organizations and
 members with role-based permissions, plans and subscriptions, self-serve sign-up and payment, usage quotas,
 assessment history, outgoing email (SMTP), and an append-only audit trail. See [server/PORTAL.md](server/PORTAL.md).
 
@@ -111,8 +111,8 @@ belong in [ARCHITECTURE.md](ARCHITECTURE.md) in the same commit.
 
 ```sh
 cd extension
-SERVICE_URL=https://api.yourdomain.com npm run release       # Chromium zip
-SERVICE_URL=https://api.yourdomain.com npm run zip:firefox   # Firefox zip
+SERVICE_URL=https://gqat.trever.si npm run release       # Chromium zip
+SERVICE_URL=https://gqat.trever.si npm run zip:firefox   # Firefox zip
 ```
 
 `SERVICE_URL` is the public address of your deployed service, and it is baked into the build — without it the
@@ -126,4 +126,4 @@ launch. In short you need a domain, a small always-on host, and the environment 
 
 ## Licence
 
-Private. © Netras.
+Private. © GQAT.

@@ -20,7 +20,7 @@ import { listUrls } from "../siteaudit.ts";
 import { bodyText, knownPages } from "./common.ts";
 import { login } from "../login.ts";
 
-const PROBE_ORIGIN = "https://netras-cors-probe.example";
+const PROBE_ORIGIN = "https://gqat-cors-probe.example";
 const OFFSITE = "https://example.org/";
 const MAX_PARAM_PROBES = 24;
 const ACCOUNTISH = /\/(account|profile|me|user|users|admin|settings|orders|billing)(\/|$|\?|\.)/i;
@@ -523,7 +523,7 @@ async function trace(c: Ctx): Promise<void> {
     return;
   }
   const r = await s.probe(root, { overrideMethod: "TRACE", keepBody: 4000 });
-  if (r.status === 200 && traceEchoes(r.body, "X-Netras-Replay")) {
+  if (r.status === 200 && traceEchoes(r.body, "X-GQAT-Replay")) {
     s.addFinding({ severity: "minor", kind: "trace-enabled", title: `HTTP TRACE is enabled on ${new URL(root).host}`, detail: `A TRACE request to ${root} answered HTTP 200 and echoed the request back (including its headers). TRACE can help attackers read headers such as cookies (cross-site tracing).`, url: root, steps: [`Run: curl -i -X TRACE "${root}"`, "Observe HTTP 200 with the request echoed in the body"], screenshot: false });
   } else if (!r.status) s.noteCheck("vapt", `The TRACE request could not be sent (${r.error ?? "no answer"}).`);
 }
@@ -612,8 +612,8 @@ async function attempt(s: Session, job: FormJob, round: number): Promise<void> {
   if (!filled.length) return;
   // A field that did not take its value (no focus, or the page rewrote it) makes the attempt meaningless.
   if (s.typeFailures > failuresBefore) return;
-  const formSel = `[data-netras-id="${form.id}"]`;
-  const lengths = payload.kind === "long" ? await s.evaluate<Record<string, number>>(`(() => { const o = {}; for (const id of ${JSON.stringify(filled.map((f) => f.id))}) { const e = document.querySelector('[data-netras-id="' + id + '"]'); if (e) o[id] = (e.value || '').length; } return o; })()`).catch(() => ({}) as Record<string, number>) : {};
+  const formSel = `[data-gqat-id="${form.id}"]`;
+  const lengths = payload.kind === "long" ? await s.evaluate<Record<string, number>>(`(() => { const o = {}; for (const id of ${JSON.stringify(filled.map((f) => f.id))}) { const e = document.querySelector('[data-gqat-id="' + id + '"]'); if (e) o[id] = (e.value || '').length; } return o; })()`).catch(() => ({}) as Record<string, number>) : {};
   const before = await bodyText(s);
   const urlBefore = s.currentUrl;
   const sub = info.raw.controls.find((x) => x.id === form.submitId);
@@ -644,7 +644,7 @@ async function attempt(s: Session, job: FormJob, round: number): Promise<void> {
     // that happen to succeed meanwhile say nothing about the long value.
     const saved = w.writes.some((x) => x >= 200 && x < 300) && !w.writes.some((x) => x >= 400);
     if (verdict.outcome === "accepted" && saved && unlimited.length) {
-      s.addFinding({ focus: [unlimited.map((f) => `[data-netras-id="${f.id}"]`).join(", "), ...fieldTargets(unlimited[0]!)], severity: "minor", kind: "no-length-limit", title: `Form "${job.name}" accepts 5,000 characters in the ${fieldName(unlimited[0]!)}`, detail: `The ${unlimited.map((f) => fieldName(f)).join(" and ")} on ${shortUrl(job.page)} have no maxlength and the form accepted a 5,000-character value (${verdict.why}). Unbounded input invites storage abuse and layout breakage.`, expectation: `Observe the form is accepted (${verdict.why}).` });
+      s.addFinding({ focus: [unlimited.map((f) => `[data-gqat-id="${f.id}"]`).join(", "), ...fieldTargets(unlimited[0]!)], severity: "minor", kind: "no-length-limit", title: `Form "${job.name}" accepts 5,000 characters in the ${fieldName(unlimited[0]!)}`, detail: `The ${unlimited.map((f) => fieldName(f)).join(" and ")} on ${shortUrl(job.page)} have no maxlength and the form accepted a 5,000-character value (${verdict.why}). Unbounded input invites storage abuse and layout breakage.`, expectation: `Observe the form is accepted (${verdict.why}).` });
     }
   }
 }

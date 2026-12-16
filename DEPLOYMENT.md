@@ -1,9 +1,9 @@
-# Deploying SpiderNetra
+# Deploying GQAT
 
 A complete path from an empty server to users running scans: the service on your own host behind HTTPS, the
 extension in the browser stores, and the Bridge on each Firefox user's machine.
 
-Read [README.md](README.md) first if you have not run SpiderNetra locally — this guide assumes you know what the
+Read [README.md](README.md) first if you have not run GQAT locally — this guide assumes you know what the
 three pieces are. For what the service does internally see [server/README.md](server/README.md); for the portal's
 roles, plans and metering see [server/PORTAL.md](server/PORTAL.md).
 
@@ -13,13 +13,13 @@ roles, plans and metering see [server/PORTAL.md](server/PORTAL.md).
 
 | Piece | Where it runs | Who installs it | Deployed how |
 |---|---|---|---|
-| **Netras service** | One Linux host you own | You, once | Docker Compose, behind Caddy (§1) |
+| **GQAT service** | One Linux host you own | You, once | Docker Compose, behind Caddy (§1) |
 | **Browser extension** | Each user's browser | Each user, from a store | Built with your service address baked in, uploaded to each store (§4) |
-| **SpiderNetra Bridge** | Each Firefox user's machine | Each Firefox user, by hand | A script in `bridge/` (§5) |
+| **GQAT Bridge** | Each Firefox user's machine | Each Firefox user, by hand | A script in `bridge/` (§5) |
 
 ```
   Chrome / Edge / Brave / Opera ──┐
-                                   ├──▶  https://api.yourdomain.com  ──▶  Claude API
+                                   ├──▶  https://gqat.trever.si  ──▶  Claude API
   Firefox ──▶ Bridge (local) ─────┘       (service + /portal)              (optional)
 ```
 
@@ -32,7 +32,7 @@ cache to run.
 
 | | What you need | If you skip it |
 |---|---|---|
-| **Domain** | A hostname you control, e.g. `api.yourdomain.com`, pointing at the host | The extension cannot be released at all — `npm run release` refuses anything but a public `https://` origin |
+| **Domain** | A hostname you control, e.g. `gqat.trever.si`, pointing at the host | The extension cannot be released at all — `npm run release` refuses anything but a public `https://` origin |
 | **Host** | A small always-on Linux box with ports 80 and 443 open | — |
 | **AI brain** | An `ANTHROPIC_API_KEY` | Everything still works, answered by the deterministic rule-based brain, with less insightful findings |
 | **Email** | An SMTP account (e.g. Gmail with an app password) | No welcome mail, no sign-in alerts, no password-reset links; invitations must be copied by hand |
@@ -62,14 +62,14 @@ Point an `A` (and `AAAA`, if you have IPv6) record at the host and let it propag
 certificate request against a hostname that does not resolve yet fails and backs off.
 
 ```sh
-dig +short api.yourdomain.com     # must print your host's IP
+dig +short gqat.trever.si     # must print your host's IP
 ```
 
 ### 1.3 Get the code
 
 ```sh
-git clone <your-remote> spidernetra
-cd spidernetra
+git clone <your-remote> gqat
+cd gqat
 ```
 
 ### 1.4 The environment file
@@ -103,9 +103,9 @@ deployment.
 
 | Variable | Set it to | Why |
 |---|---|---|
-| `DOMAIN` | `api.yourdomain.com` | Caddy's site address. Used by Compose for `${DOMAIN}` substitution |
-| `ACME_EMAIL` | `ops@yourdomain.com` | Let's Encrypt expiry notices |
-| `PORTAL_ORIGIN` | `https://api.yourdomain.com` | The CSRF origin check compares against this. https also turns on `Secure` session cookies, and makes password-reset links absolute |
+| `DOMAIN` | `gqat.trever.si` | Caddy's site address. Used by Compose for `${DOMAIN}` substitution |
+| `ACME_EMAIL` | `ops@trever.si` | Let's Encrypt expiry notices |
+| `PORTAL_ORIGIN` | `https://gqat.trever.si` | The CSRF origin check compares against this. https also turns on `Secure` session cookies, and makes password-reset links absolute |
 | `COOKIE_SECURE` | `1` | Belt and braces alongside the above |
 | `NODE_ENV` | `production` | Refuses the `dev` payment provider, ignores `ALLOW_PRIVATE_TARGETS`, and is required for live Razorpay keys |
 | `HOST` | `0.0.0.0` | Already set by the Dockerfile and the compose file — the container must bind all interfaces for Caddy to reach it |
@@ -114,16 +114,16 @@ deployment.
 
 | Variable | Set it to | Why |
 |---|---|---|
-| `DATABASE_PATH` | `/data/netras.db` | Already set by the compose file. `/data` is the `spider-data` volume — the only state you must back up |
+| `DATABASE_PATH` | `/data/gqat.db` | Already set by the compose file. `/data` is the `spider-data` volume — the only state you must back up |
 
 **The AI brain** (optional)
 
 | Variable | Set it to | Why |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | your key | Unset: the rule-based brain answers everything. Never logged |
-| `NETRAS_MODEL` | `claude-opus-5-5` | Used for `judge` and `report` |
-| `NETRAS_DECIDE_MODEL` | `claude-sonnet-5-5` | `decide` runs on every single step — a cheaper model here is the single biggest cost lever |
-| `NETRAS_MODEL_TIMEOUT_MS` | `25000` | Each call is retried once. Keep the proxy's read timeout above twice this |
+| `GQAT_MODEL` | `claude-opus-5-5` | Used for `judge` and `report` |
+| `GQAT_DECIDE_MODEL` | `claude-sonnet-5-5` | `decide` runs on every single step — a cheaper model here is the single biggest cost lever |
+| `GQAT_MODEL_TIMEOUT_MS` | `25000` | Each call is retried once. Keep the proxy's read timeout above twice this |
 
 **Outgoing email** — see §2 for the whole story
 
@@ -167,10 +167,10 @@ docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.producti
 ### 1.8 Check it
 
 ```sh
-curl -s https://api.yourdomain.com/health
+curl -s https://gqat.trever.si/health
 # {"ok":true,"version":"0.1.0","brain":"claude"}
 
-curl -s -o /dev/null -w '%{http_code}\n' https://api.yourdomain.com/      # 302 -> /portal/
+curl -s -o /dev/null -w '%{http_code}\n' https://gqat.trever.si/      # 302 -> /portal/
 docker compose -f deploy/docker-compose.prod.yml logs -f spider
 ```
 
@@ -190,10 +190,10 @@ There is **no public admin sign-up**. The first super admin is created on the ho
 
 ```sh
 docker compose -f deploy/docker-compose.prod.yml exec spider \
-  npm run create-admin -- you@yourdomain.com "Your Name" super_admin
+  npm run create-admin -- you@trever.si "Your Name" super_admin
 ```
 
-It prints a generated password **once**. Sign in at `https://api.yourdomain.com/portal`, change it, and create the
+It prints a generated password **once**. Sign in at `https://gqat.trever.si/portal`, change it, and create the
 rest of your team from inside the portal. Roles: `super_admin`, `operations_admin`, `billing_admin`,
 `security_auditor` — the permission matrix is in [server/PORTAL.md](server/PORTAL.md).
 
@@ -207,7 +207,7 @@ docker compose -f deploy/docker-compose.prod.yml exec spider \
   npm run issue-licence -- "Acme QA" team
 ```
 
-The key (`ns_live_…`) is printed once; only its SHA-256 hash and first 12 characters are stored.
+The key (`gq_live_…`) is printed once; only its SHA-256 hash and first 12 characters are stored.
 
 | Plan | Runs / month | Actions / month |
 |---|---|---|
@@ -258,7 +258,7 @@ Two guards you should know about, because they fail loudly at start-up:
 Configure the webhook in the Razorpay dashboard:
 
 ```
-URL:    https://api.yourdomain.com/api/v1/billing/webhooks/razorpay
+URL:    https://gqat.trever.si/api/v1/billing/webhooks/razorpay
 Events: payment.captured, order.paid, payment.failed, refund.processed
 Secret: the same value as RAZORPAY_WEBHOOK_SECRET
 ```
@@ -275,8 +275,8 @@ browser returning from checkout, or the webhook — activates the subscription; 
 ```sh
 cd extension
 npm install
-SERVICE_URL=https://api.yourdomain.com npm run release        # Chromium stores
-SERVICE_URL=https://api.yourdomain.com npm run zip:firefox    # Firefox
+SERVICE_URL=https://gqat.trever.si npm run release        # Chromium stores
+SERVICE_URL=https://gqat.trever.si npm run zip:firefox    # Firefox
 ```
 
 `SERVICE_URL` is compiled into the bundle as the default service address. Without it the extension looks for the
@@ -331,8 +331,8 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 sh install.sh
 ```
 
-The installer copies the Bridge to `%LOCALAPPDATA%\SpiderNetra\bridge` or `~/.spidernetra/bridge` and registers it
-with Firefox as a native-messaging host for the add-on `spidernetra@netras.io` **only**. Firefox must be restarted
+The installer copies the Bridge to `%LOCALAPPDATA%\GQAT\bridge` or `~/.gqat/bridge` and registers it
+with Firefox as a native-messaging host for the add-on `gqat@trever.si` **only**. Firefox must be restarted
 afterwards. Uninstall with `install.ps1 -Uninstall` or `install.sh --uninstall`.
 
 This is a real adoption cost: it needs Node 24 on the user's machine, a terminal, and on Windows an execution-policy
@@ -343,7 +343,7 @@ bypass. Budget for support questions, and ship the Chromium build to anyone who 
 
 ## 6. Before you call it live
 
-- [ ] `https://api.yourdomain.com/health` answers over a valid certificate, and `brain` is what you expect.
+- [ ] `https://gqat.trever.si/health` answers over a valid certificate, and `brain` is what you expect.
 - [ ] `NODE_ENV=production` is set — verify `privateTargets:false` in the start-up line.
 - [ ] `PORTAL_ORIGIN` is the exact public https origin, and portal writes succeed (a mismatch gives 403 on every
       write, not at start-up).
@@ -354,7 +354,7 @@ bypass. Budget for support questions, and ship the Chromium build to anyone who 
       password is not a lockout.
 - [ ] A test email arrived, and the portal's mail log shows it.
 - [ ] A payment webhook has been delivered at least once (use the dashboard's test delivery).
-- [ ] An automated backup of `/data/netras.db` runs, and **you have restored one**.
+- [ ] An automated backup of `/data/gqat.db` runs, and **you have restored one**.
 - [ ] You have read §8 — especially the reverse-proxy rate-limit issue, which will bite a self-serve launch.
 
 ---
@@ -372,7 +372,7 @@ blocking writers:
 docker compose -f deploy/docker-compose.prod.yml exec spider node -e '
   const { DatabaseSync } = require("node:sqlite");
   const out = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`;
-  const db = new DatabaseSync("/data/netras.db", { readOnly: true });
+  const db = new DatabaseSync("/data/gqat.db", { readOnly: true });
   db.exec(`VACUUM INTO '${out}'`);
   db.close();
   console.log(out);
@@ -393,7 +393,7 @@ node -e 'const { DatabaseSync } = require("node:sqlite");
          console.log(db.prepare("PRAGMA integrity_check").get());' ./backup-2026-12-08.db
 ```
 
-**Restore:** stop the service, replace `netras.db`, delete any `-wal` and `-shm` files beside it, start the service.
+**Restore:** stop the service, replace `gqat.db`, delete any `-wal` and `-shm` files beside it, start the service.
 Migrations already applied are skipped. Test this on a scratch host regularly — an untested backup is not a backup.
 
 ### Upgrades
@@ -488,7 +488,7 @@ HTML or JSON from the panel. There is no server-side report archive to point an 
 |---|---|---|
 | `403 origin not allowed` from the extension | `ALLOWED_EXTENSION_IDS` does not contain this install's id — on Firefox it never can | §4.3. Confirm with `corsExtensionIds` in the start-up log |
 | `429 too many sign-ups from this address` with few users | Per-address limits behind the proxy | §8 |
-| Caddy never gets a certificate | DNS not resolving yet, or port 80 blocked | `dig +short api.yourdomain.com`; open 80; read `docker compose logs caddy` |
+| Caddy never gets a certificate | DNS not resolving yet, or port 80 blocked | `dig +short gqat.trever.si`; open 80; read `docker compose logs caddy` |
 | Caddy serves nothing, logs an empty site address | `--env-file` was omitted, so `${DOMAIN}` was empty | §1.7 |
 | Portal sign-in works, every save returns 403 | `PORTAL_ORIGIN` does not match the address in the browser's bar | Set it to the exact origin, restart |
 | Signed out on every page load | Cookie not `Secure`-able over plain http, or origin mismatch | Serve over https; set `COOKIE_SECURE=1` and `PORTAL_ORIGIN` |
@@ -499,4 +499,4 @@ HTML or JSON from the panel. There is no server-side report archive to point an 
 | `402` from the API | The licence is out of monthly runs or actions | `npm run revoke-licence` lists usage; issue a larger plan |
 | "Another scan is still running" | A previous run was lost without finishing | It clears itself on the next worker start, or cancel the assessment in the portal |
 | `413 request body too large` | A screenshot above `BODY_LIMIT_BYTES` | Raise it **and** Caddy's `request_body max_size` together |
-| Model calls time out behind the proxy | Proxy read timeout below ~60 s | The shipped Caddyfile uses 90 s; keep it above twice `NETRAS_MODEL_TIMEOUT_MS` |
+| Model calls time out behind the proxy | Proxy read timeout below ~60 s | The shipped Caddyfile uses 90 s; keep it above twice `GQAT_MODEL_TIMEOUT_MS` |

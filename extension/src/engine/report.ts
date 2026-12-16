@@ -56,7 +56,7 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
     ? ` Of the ${checks.length} site checks, ${checks.filter((c) => c.status === "passed").length} passed, ${checks.filter((c) => c.status === "issues").length} found issues, ${checks.filter((c) => c.status === "partial").length} were only partly done and ${checks.filter((c) => c.status === "not-run").length} did not run.`
     : "";
   if (!findings.length) {
-    return `SpiderNetra tested ${where} for ${plural(mins, "minute")}, visiting ${plural(stats.pages, "page")} and performing ${stats.actions} actions. No defects were found in the areas it could reach.${checkLine} Coverage is limited to what was reachable within the time budget and safety level.`;
+    return `GQAT tested ${where} for ${plural(mins, "minute")}, visiting ${plural(stats.pages, "page")} and performing ${stats.actions} actions. No defects were found in the areas it could reach.${checkLine} Coverage is limited to what was reachable within the time budget and safety level.`;
   }
   const bySev = (a: Finding, b: Finding) => SEV_RANK[a.severity] - SEV_RANK[b.severity];
   const security = findings.filter(isSecurityFinding).sort(bySev);
@@ -80,7 +80,7 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
   const top = worst.length ? ` ${security.length ? "Other important issues" : "The most important"}: ${worst.map((f) => f.title).join("; ")}.` : "";
   // Paragraphs (blank lines): the verdict, then security, then everything else.
   const rest = `${top}${checkLine} Findings by area: ${areas}.`.trim();
-  return [`SpiderNetra tested ${where} for ${plural(mins, "minute")}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.`, securityLine.trim(), rest].filter(Boolean).join("\n\n");
+  return [`GQAT tested ${where} for ${plural(mins, "minute")}, visiting ${stats.pages} pages, performing ${stats.actions} actions and exercising ${stats.endpoints} API endpoints. It found ${findings.length} distinct issues (${s.critical} critical, ${s.major} major, ${s.minor} minor, ${s.info} informational); ${lead}.`, securityLine.trim(), rest].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -90,7 +90,7 @@ export function localSummary(findings: Finding[], stats: RunStats, scope: string
 export function reportFileName(rec: Pick<RunRecord, "config" | "startedAt" | "coverage">): string {
   const entry = parseScopeEntry(rec.config.scope[0] ?? rec.coverage.pages[0] ?? "");
   const site = entry ? `${entry.host.replace(/^www\./, "")}${entry.port ? "-" + entry.port : ""}` : "";
-  const safe = site.replace(/[^a-z0-9.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 80) || "spidernetra-report";
+  const safe = site.replace(/[^a-z0-9.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "").slice(0, 80) || "gqat-report";
   const d = new Date(rec.startedAt);
   if (Number.isNaN(d.getTime())) return safe;
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -110,7 +110,7 @@ export function richText(s: string): string {
     .replace(/\r?\n/g, "<br>");
 }
 
-/** The scanner's four severities as the report grades them (the Netras scale). */
+/** The scanner's four severities as the report grades them (the GQAT scale). */
 export const GRADE: Record<Severity, string> = { critical: "CRITICAL", major: "HIGH", minor: "MEDIUM", info: "LOW" };
 const SEV_COLOR: Record<Severity, string> = { critical: "#b00020", major: "#d4380d", minor: "#b7791f", info: "#4a6785" };
 const SEV_WORDS: Record<Severity, { when: string; meaning: string }> = {
@@ -202,7 +202,7 @@ export function standardsOf(f: Finding & { category?: Category }): string[] {
 /** The report's numbered test-mode sections, in template order. */
 type SectionDef = { mode: Mode; no: string; title: string; prefix: string; covered: string; scope: string };
 const MODE_SECTIONS: SectionDef[] = [
-  { mode: "explore", no: "02", title: "Exploratory QA", prefix: "EXP", covered: "Navigation, links and buttons", scope: "Autonomous exploration of the application: Netras follows links, presses buttons and watches every page it reaches for errors, broken links, failed requests and crashes." },
+  { mode: "explore", no: "02", title: "Exploratory QA", prefix: "EXP", covered: "Navigation, links and buttons", scope: "Autonomous exploration of the application: GQAT follows links, presses buttons and watches every page it reaches for errors, broken links, failed requests and crashes." },
   { mode: "functional", no: "03", title: "Functional Testing", prefix: "FNC", covered: "Forms, inputs and core flows", scope: "Forms and core user flows: whether each form accepts valid input, refuses invalid or harmful input and tells the user clearly what happened." },
   { mode: "ui", no: "04", title: "UI/UX & Cross-Viewport Audit", prefix: "UIX", covered: "Layout, accessibility, viewports", scope: "Layout, accessibility and responsiveness: each page is checked at phone, tablet and desktop widths for overlapping or cut-off content, horizontal scrolling and accessibility barriers." },
   { mode: "monkey", no: "05", title: "Monkey Testing (Seeded Chaos)", prefix: "MNK", covered: "Seeded random interaction", scope: "Random but reproducible interaction — clicks, typing and navigation — to find crashes and states the design did not anticipate. The sequence is driven by a seed, so the same choices can be replayed." },
@@ -237,12 +237,12 @@ function initials(name: string): string {
   return s.padEnd(2, "X");
 }
 
-/** The report's reference ID, e.g. "NTR-2026-1209-MF": the assessment date and the client's initials. */
+/** The report's reference ID, e.g. "GQT-2026-1209-MF": the assessment date and the client's initials. */
 export function reportReference(r: Pick<RunRecord, "startedAt" | "config">): string {
   const d = new Date(r.startedAt);
   const pad = (n: number) => String(n).padStart(2, "0");
   const date = Number.isNaN(d.getTime()) ? "0000-0000" : `${d.getFullYear()}-${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-  return `NTR-${date}-${initials(clientName(r))}`;
+  return `GQT-${date}-${initials(clientName(r))}`;
 }
 
 /** Who the report is for: the name given when the scan started, else the tested site's host. */
@@ -395,7 +395,7 @@ export function buildHtmlReport(r: RunRecord): string {
       : `<p class="none">${none}</p>`;
   const scopeLine = (m: Mode, text: string) => {
     const a = activity(m);
-    const did = a ? ` Netras spent ${plural(Math.max(1, Math.round(a.seconds / 60)), "minute")} in this mode, took ${plural(a.actions, "action")} and visited ${plural(a.pages, "page")}.` : "";
+    const did = a ? ` GQAT spent ${plural(Math.max(1, Math.round(a.seconds / 60)), "minute")} in this mode, took ${plural(a.actions, "action")} and visited ${plural(a.pages, "page")}.` : "";
     return `<p class="scope"><b>Scope:</b> ${e(text)}${e(did)}</p>`;
   };
   const modeSections = MODE_SECTIONS.map((s) => {
@@ -465,7 +465,7 @@ ${shotOf(f)}
 </article>`;
   };
   const securitySection = `<section class="part page" id="sec-08"><h2><span class="n">08</span> Security Assessment</h2>
-<p class="scope"><b>Scope:</b> ${e(ran.has("security") ? "Safe, non-destructive probes for the OWASP Top 10 and the OWASP Web Security Testing Guide areas: transport and headers, injection, client-side weaknesses, sessions, authentication, authorization, business logic, cryptography and error handling. Probes stop at proof that a weakness exists; they never exploit it, guess passwords or overload the site." : "The Security mode was not selected; the findings below are the security issues other modes observed (for example headers seen by the site audit).")}${activity("security") ? e(` Netras spent ${plural(Math.max(1, Math.round(activity("security")!.seconds / 60)), "minute")} on security testing and took ${plural(activity("security")!.actions, "action")}.`) : ""} Safety level: <b>${e(r.config.safety)}</b>.</p>
+<p class="scope"><b>Scope:</b> ${e(ran.has("security") ? "Safe, non-destructive probes for the OWASP Top 10 and the OWASP Web Security Testing Guide areas: transport and headers, injection, client-side weaknesses, sessions, authentication, authorization, business logic, cryptography and error handling. Probes stop at proof that a weakness exists; they never exploit it, guess passwords or overload the site." : "The Security mode was not selected; the findings below are the security issues other modes observed (for example headers seen by the site audit).")}${activity("security") ? e(` GQAT spent ${plural(Math.max(1, Math.round(activity("security")!.seconds / 60)), "minute")} on security testing and took ${plural(activity("security")!.actions, "action")}.`) : ""} Safety level: <b>${e(r.config.safety)}</b>.</p>
 ${secFindings.length ? `<table class="grid"><thead><tr><th class="idc">ID</th><th>Finding</th><th class="sevc">Severity</th><th>CVSS</th></tr></thead><tbody>${secFindings.map((f) => `<tr><td class="idc">${idLink(f)}</td><td>${e(f.title)} ${aiTag(f)}</td><td class="sevc">${grade(f.severity)}</td><td>${typicalCvss(f.kind)?.score.toFixed(1) ?? "–"}</td></tr>`).join("")}</tbody></table>\n${secFindings.map(secCard).join("\n")}` : `<p class="none">${ran.has("security") ? "No security weaknesses were found by the probes that ran." : "No security findings."}</p>`}
 ${secOther.length ? `<h3>Other observations during security testing</h3>\n${findingTable(secOther, "")}` : ""}
 </section>`;
@@ -555,7 +555,7 @@ ${secOther.length ? `<h3>Other observations during security testing</h3>\n${find
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Netras by Assurex — Autonomous QA &amp; Security Report: ${e(client)}</title>
+<title>GQAT by Assurex — Autonomous QA &amp; Security Report: ${e(client)}</title>
 <style>
 :root{--red:#d0021b;--ink:#111318;--muted:#5b6270;--line:#d9dce2;--soft:#f5f6f8}
 *{box-sizing:border-box}body{margin:0;font:14.5px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:#fff}
@@ -640,7 +640,7 @@ pre.log{white-space:pre-wrap;font-size:11.5px;background:var(--soft);padding:10p
 
 <section class="cover">
 <div class="logo">${logo}</div>
-<p class="word">NETRAS</p>
+<p class="word">GQAT</p>
 <p class="by">by <span>Assurex</span></p>
 <p class="tagline">Autonomous Quality Assurance, Resilience &amp; Security Intelligence</p>
 <p class="what">Autonomous QA &amp; Security Report</p>
@@ -652,11 +652,11 @@ pre.log{white-space:pre-wrap;font-size:11.5px;background:var(--soft);padding:10p
 <h2>Document Control</h2>
 <table class="doc"><thead><tr><th>Document Control</th><th>Specification</th></tr></thead><tbody>
 <tr><th>Prepared For</th><td>${e(client)}${r.config.preparedFor?.trim() ? `<div class="sub">Target: ${e(r.config.scope.join(", "))}</div>` : ""}</td></tr>
-<tr><th>Prepared By</th><td>Netras Security Engineering Team — Assurex ( <a href="https://assurex.co">https://assurex.co</a> )</td></tr>
+<tr><th>Prepared By</th><td>GQAT Security Engineering Team — Assurex ( <a href="https://assurex.co">https://assurex.co</a> )</td></tr>
 <tr><th>Report Reference ID</th><td><span class="chip">${e(ref)}</span></td></tr>
 <tr><th>Assessment Window</th><td>${e(when(r.startedAt))} – ${e(when(r.endedAt))} (${plural(mins, "minute")})</td></tr>
 <tr><th>Delivery Date</th><td>${e(day(r.endedAt))}</td></tr>
-<tr><th>Document Version</th><td><span class="chip">v1.0</span> <span class="muted">· SpiderNetra ${e(r.version)} · run ${e(r.id)}</span></td></tr>
+<tr><th>Document Version</th><td><span class="chip">v1.0</span> <span class="muted">· GQAT ${e(r.version)} · run ${e(r.id)}</span></td></tr>
 <tr><th>Assessment Engine</th><td>${e(brainLabel(r.brain, r.brainModel))} · safety level ${e(r.config.safety)} · ended: ${e(r.stoppedBy)}</td></tr>
 <tr><th>Classification</th><td class="classif">STRICTLY CONFIDENTIAL — CLIENT &amp; ASSUREX EYES ONLY</td></tr>
 </tbody></table>
@@ -666,9 +666,9 @@ pre.log{white-space:pre-wrap;font-size:11.5px;background:var(--soft);padding:10p
 
 <section class="part page" id="sec-01">
 <h2><span class="n">01</span> Executive Summary</h2>
-<p>Netras performed an autonomous assessment of <b>${e(r.config.scope.join(", "))}</b> covering ${e(modesText)}. Over ${plural(mins, "minute")} it visited ${plural(r.stats.pages, "page")}, performed ${plural(r.stats.actions, "action")} and exercised ${plural(r.stats.endpoints, "API endpoint")}, and recorded ${plural(total, "distinct finding")}.</p>
+<p>GQAT performed an autonomous assessment of <b>${e(r.config.scope.join(", "))}</b> covering ${e(modesText)}. Over ${plural(mins, "minute")} it visited ${plural(r.stats.pages, "page")}, performed ${plural(r.stats.actions, "action")} and exercised ${plural(r.stats.endpoints, "API endpoint")}, and recorded ${plural(total, "distinct finding")}.</p>
 <div class="callout"><div class="score">Overall Release Readiness Score: <b>${readiness.score}</b> / 100 (${e(readiness.band)} — ${e(readiness.verdict)})</div>
-<p class="muted" style="margin:6px 0 0">${sev.critical ? `${plural(sev.critical, "critical finding")} must be fixed before release. ` : ""}${sev.major ? `${plural(sev.major, "high-severity finding")} should be fixed before release. ` : ""}${!sev.critical && !sev.major ? "No critical or high-severity issues were found in what Netras could reach. " : ""}The score is calculated from the findings' severities (see Appendix E); it measures what was found, not what was out of reach.</p></div>
+<p class="muted" style="margin:6px 0 0">${sev.critical ? `${plural(sev.critical, "critical finding")} must be fixed before release. ` : ""}${sev.major ? `${plural(sev.major, "high-severity finding")} should be fixed before release. ` : ""}${!sev.critical && !sev.major ? "No critical or high-severity issues were found in what GQAT could reach. " : ""}The score is calculated from the findings' severities (see Appendix E); it measures what was found, not what was out of reach.</p></div>
 <div class="cards">${SEVERITIES.map((s) => `<div class="card" style="border-top-color:${SEV_COLOR[s]}"><div class="v" style="color:${SEV_COLOR[s]}">${sev[s]}</div><div class="l">${GRADE[s]}</div><div class="w">${SEV_WORDS[s].when}</div></div>`).join("")}</div>
 <h3>Assessment narrative</h3>
 <div class="narrative">${e(r.summary || "No summary was written for this run.")
@@ -694,10 +694,10 @@ ${roadmapRows ? `<table class="grid"><thead><tr><th>Phase &amp; Window</th><th>A
 
 <section class="part attest" id="sec-10">
 <h2><span class="n">10</span> Formal Attestation &amp; Sign-Off</h2>
-<p>This report records the results of an autonomous assessment of <b>${e(r.config.scope.join(", "))}</b> carried out by Netras (SpiderNetra ${e(r.version)}) between ${e(when(r.startedAt))} and ${e(when(r.endedAt))}, at the <b>${e(r.config.safety)}</b> safety level. The findings describe the application as observed during that window, within the reach of the selected test modes and time budget; an absence of findings in an area is not a guarantee that no issues exist there.</p>
+<p>This report records the results of an autonomous assessment of <b>${e(r.config.scope.join(", "))}</b> carried out by GQAT (GQAT ${e(r.version)}) between ${e(when(r.startedAt))} and ${e(when(r.endedAt))}, at the <b>${e(r.config.safety)}</b> safety level. The findings describe the application as observed during that window, within the reach of the selected test modes and time budget; an absence of findings in an area is not a guarantee that no issues exist there.</p>
 <p>Security testing was non-destructive: probes stopped at proof that a weakness exists and did not exploit it, guess passwords or overload the service. CVSS v3.1 scores are typical base scores for each weakness class and should be confirmed against the client's environment.${r.config.authorized ? " The client confirmed it owns the target or is authorised to test it." : ""}</p>
 <table class="grid sign"><thead><tr><th>Role</th><th>Name</th><th>Signature</th><th>Date</th></tr></thead><tbody>
-<tr><td>Assessment performed by<div class="sub">Netras Security Engineering Team — Assurex</div></td><td>Netras autonomous engine</td><td class="muted">Electronically generated</td><td>${e(day(r.endedAt))}</td></tr>
+<tr><td>Assessment performed by<div class="sub">GQAT Security Engineering Team — Assurex</div></td><td>GQAT autonomous engine</td><td class="muted">Electronically generated</td><td>${e(day(r.endedAt))}</td></tr>
 <tr><td>Reviewed by<div class="sub">Assurex</div></td><td></td><td></td><td></td></tr>
 <tr><td>Accepted by<div class="sub">${e(client)}</div></td><td></td><td></td><td></td></tr>
 </tbody></table>
@@ -735,13 +735,13 @@ ${list(r.coverage.endpoints, "None recorded")}
 <table class="grid"><tbody>${sevScale}</tbody></table>
 <p><b>Finding IDs.</b> EXP, FNC, UIX, MNK, API and AUD findings belong to sections 02–07; SEC findings to the Security Assessment (section 08), whichever mode found them. IDs link to the full details.</p>
 <p><b>Release Readiness Score.</b> 100 minus a deduction for each severity: ${e(scoreRules)}. 90 or more with no critical finding is a Pass; 70–89 a Conditional Pass; 50–69 At Risk; below 50 a Fail.</p>
-<p><b>CVSS v3.1.</b> The typical base score of each security weakness class (for example 9.8 for SQL injection), calculated with the official CVSS v3.1 formula. Netras observes a weakness on one site and cannot know your exposure, so treat it as a starting point and adjust it with your environment. Hardening and informational items are not scored.</p>
+<p><b>CVSS v3.1.</b> The typical base score of each security weakness class (for example 9.8 for SQL injection), calculated with the official CVSS v3.1 formula. GQAT observes a weakness on one site and cannot know your exposure, so treat it as a starting point and adjust it with your environment. Hardening and informational items are not scored.</p>
 <p><b>Check status.</b> ✓ Passed: the check ran and found no problems. ⚠ Issues found: see the findings in that area. ◐ Partly done: the check ran but did not finish (time ran out, or the safety level limited it), so it is not counted as passed. – Not run: the check's test mode was not selected, or it could not run.</p>
 <p class="muted">Some probes (TRACE, form payloads) run only at the Standard or Full safety level. The browser check imitates other browsers' identity (user agent) in Chrome: it finds browser-specific server behaviour, not differences in how each browser draws pages. If the site is behind a web application firewall (WAF), it may have blocked some security checks, so their results are incomplete; for a full assessment, allowlist the scan on a site you own or are authorised to test.</p>
 </section>
 
 ${r.log?.length ? `<section id="app-log"><h2>Appendix F — Run log</h2>\n<p class="muted">What the spider did, in order: what it tested, and what it skipped or could not finish, and why.</p>\n<pre class="log">${e(r.log.join("\n"))}</pre></section>` : ""}
 
-<p class="colophon">Generated by Netras (SpiderNetra ${e(r.version)}) · ${e(ref)} · Test accounts: ${r.config.accounts.map((a) => e(`${a.role} (${a.username})`)).join(", ") || "none"}. Passwords are never stored in reports.</p>
+<p class="colophon">Generated by GQAT (GQAT ${e(r.version)}) · ${e(ref)} · Test accounts: ${r.config.accounts.map((a) => e(`${a.role} (${a.username})`)).join(", ") || "none"}. Passwords are never stored in reports.</p>
 </div></body></html>`;
 }

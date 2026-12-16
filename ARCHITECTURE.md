@@ -1,19 +1,19 @@
-# SpiderNetra — architecture (v1)
+# GQAT — architecture (v1)
 
 An AI QA tester for any web application, shipped as a **Chrome extension** with a toolbar toggle (like Gemini's).
 A QA engineer opens their app, clicks the spider, picks what to test, and watches it work in a side panel. The
-"brain" runs on the **Netras service** (hosted by Netras), which holds the AI key, authenticates each client by
+"brain" runs on the **GQAT service** (hosted by GQAT), which holds the AI key, authenticates each client by
 licence key and meters usage.
 
 ```
-netras-spider/
+gqat-spider/
   extension/          Chrome extension, Manifest V3, plain TypeScript built with esbuild (no framework)
     manifest.json
     src/background.ts   service worker: toggle, runs, chrome.debugger (CDP) control of the tested tab
     src/engine/         the tester: explore, functional, ui, monkey, api (component + API checks)
     src/panel/          side panel UI (start/stop, live findings, settings, reports)
     src/shared/         types and messages shared by the parts above (the contract in this file)
-  server/             Netras service: Node + TypeScript, HTTP API, SQLite for licences and usage
+  server/             GQAT service: Node + TypeScript, HTTP API, SQLite for licences and usage
     src/index.ts        HTTP server (node:http, no framework)
     src/brain.ts        calls Claude (Anthropic Messages API); a rule-based fallback when no key is set
     src/licences.ts     licence keys (hashed), usage metering, rate limits
@@ -53,10 +53,10 @@ netras-spider/
   - `standard`: may submit forms and replay POST/PUT/PATCH, never DELETE or anything payment-like.
   - `full`: everything, for a dedicated test environment. Requires typing the origin to confirm.
 - The panel warns when the scope looks like production (no "test", "staging", "dev", "qa", "uat", "localhost").
-- Passwords are only typed into the login form of a configured test account; they are never sent to the Netras
+- Passwords are only typed into the login form of a configured test account; they are never sent to the GQAT
   service. Page text sent to the brain is truncated and has values of password/credit-card-like fields removed.
 
-## The Netras service API (the brain)
+## The GQAT service API (the brain)
 
 All requests: `POST`, JSON, header `Authorization: Bearer <licence key>`. Responses JSON. Errors:
 `{ "error": string }` with 401 (bad licence), 402 (plan limit), 429 (rate limit), 400 (bad input).

@@ -1,4 +1,4 @@
-// SpiderNetra checkout page. The link's fragment carries "<paymentId>.<one-time checkout token>" (fragments are never
+// GQAT checkout page. The link's fragment carries "<paymentId>.<one-time checkout token>" (fragments are never
 // sent to servers or logged). The page never decides that a payment succeeded: it forwards the provider's signed
 // result to the server, which verifies it before activating the plan.
 
@@ -25,7 +25,7 @@ async function post(path, body) {
 }
 
 const money = (minor, currency) => new Intl.NumberFormat(currency === "INR" ? "en-IN" : undefined, { style: "currency", currency }).format(minor / 100);
-const brand = () => h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Secure checkout")));
+const brand = () => h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "GQAT"), h("span", {}, "Secure checkout")));
 
 function show(...content) {
   box.replaceChildren(brand(), ...content);
@@ -43,7 +43,7 @@ function summary(s) {
 function done(p) {
   show(
     h("div", { class: "banner ok", role: "status" }, `Payment received. Your ${p.plan} plan is active.`),
-    h("p", {}, "Go back to the SpiderNetra extension and press Refresh: your new scans are ready."),
+    h("p", {}, "Go back to the GQAT extension and press Refresh: your new scans are ready."),
     h("p", { class: "small muted" }, `Payment reference: ${p.providerPaymentId ?? p.id}`),
   );
 }
@@ -101,7 +101,7 @@ async function main() {
   const sandbox = /^rzp_test_/.test(s.keyId ?? "")
     ? h("div", { class: "banner warn" }, "Test mode (Razorpay sandbox): no real money is charged. Pay with a test card such as 4111 1111 1111 1111, any future expiry date and any CVV, or the test UPI ID success@razorpay.")
     : null;
-  show(h("h2", {}, "Complete your purchase"), summary(s), ...(sandbox ? [sandbox] : []), err, pay, h("p", { class: "small muted", style: "margin-top:10px" }, "Payments are processed by Razorpay. SpiderNetra never sees your card or bank details."));
+  show(h("h2", {}, "Complete your purchase"), summary(s), ...(sandbox ? [sandbox] : []), err, pay, h("p", { class: "small muted", style: "margin-top:10px" }, "Payments are processed by Razorpay. GQAT never sees your card or bank details."));
   try {
     await loadScript("https://checkout.razorpay.com/v1/checkout.js");
   } catch (e) {
@@ -114,7 +114,7 @@ async function main() {
     order_id: s.orderId,
     amount: s.amount,
     currency: s.currency,
-    name: "SpiderNetra",
+    name: "GQAT",
     description: `${s.plan.name} plan`,
     prefill: { email: s.email, name: s.name },
     theme: { color: "#b3122e" },

@@ -202,7 +202,7 @@
       "http://localhost:4557/product?id=3",
       "http://localhost:4557/echo?msg=hello",
       "http://localhost:4557/wstg/inj/items?id=1%27+OR+%271%27%3D%271",
-      "http://localhost:4557/wstg/inj/account?user=demo&user%5B%24ne%5D=netras-nope",
+      "http://localhost:4557/wstg/inj/account?user=demo&user%5B%24ne%5D=gqat-nope",
       "http://localhost:4557/wstg/inj/ping?host=127.0.0.1",
       "http://localhost:4557/wstg/inj/download?file=..%2F..%2F..%2F..%2F..%2F..%2Fetc%2Fpasswd",
       "http://localhost:4557/wstg/inj/fetch?url=http%3A%2F%2Flocalhost%3A4557%2Fwstg%2Finj%2Fssrf-marker",
@@ -276,8 +276,8 @@
       "steps": [
         "Sign in as the \"member\" test account (demo@acme.test)",
         "Open http://localhost:4557/profile.html",
-        "Type a 5000-character text (\"SpiderNetra long input test. S…\") into the field \"Display name\"",
-        "Type \"This is a test message written by SpiderNetra.\" into the text area \"About you\"",
+        "Type a 5000-character text (\"GQAT long input test. S…\") into the field \"Display name\"",
+        "Type \"This is a test message written by GQAT.\" into the text area \"About you\"",
         "Click the button \"Save profile\"",
         "Observe the failed POST request (HTTP 500) in DevTools > Network."
       ],
@@ -304,8 +304,8 @@
       "steps": [
         "Sign in as the \"member\" test account (demo@acme.test)",
         "Open http://localhost:4557/profile.html",
-        "Type a 5000-character text (\"SpiderNetra long input test. S…\") into the field \"Display name\"",
-        "Type \"This is a test message written by SpiderNetra.\" into the text area \"About you\"",
+        "Type a 5000-character text (\"GQAT long input test. S…\") into the field \"Display name\"",
+        "Type \"This is a test message written by GQAT.\" into the text area \"About you\"",
         "Click the button \"Save profile\"",
         "Observe the failure: an uncaught JavaScript exception was thrown."
       ],
@@ -354,7 +354,7 @@
       "severity": "critical",
       "steps": [
         "Open http://localhost:4557/product?id=1",
-        "Send POST /api/profile with the body {\"displayName\":\"SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long … with the signed-in session (for example: curl -i -X POST -H \"Content-Type: application/json\" --data '{\"displayName\":\"SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetr…' \"http://localhost:4557/api/profile\")",
+        "Send POST /api/profile with the body {\"displayName\":\"GQAT long input test. GQAT long input test. GQAT long input test. GQAT long … with the signed-in session (for example: curl -i -X POST -H \"Content-Type: application/json\" --data '{\"displayName\":\"GQAT long input test. GQAT long input test. GQAT long input test. GQAT long input test. GQAT long input test. GQAT long input test. SpiderNetr…' \"http://localhost:4557/api/profile\")",
         "Observe HTTP 500 (expected a 4xx error with a clear message)."
       ],
       "title": "API POST /api/profile returns 500 when field \"displayName\" oversized",
@@ -410,7 +410,7 @@
     {
       "at": "2026-12-07T08:58:15.468Z",
       "category": "vapt",
-      "detail": "A request to http://localhost:4557/api/me with \"Origin: https://netras-cors-probe.example\" (a site that is not yours) got Access-Control-Allow-Origin: https://netras-cors-probe.example and Access-Control-Allow-Credentials: true. The endpoint reflects any Origin (https://netras-cors-probe.example) in Access-Control-Allow-Origin together with Access-Control-Allow-Credentials: true, so any website a signed-in user visits can read its answers.",
+      "detail": "A request to http://localhost:4557/api/me with \"Origin: https://gqat-cors-probe.example\" (a site that is not yours) got Access-Control-Allow-Origin: https://gqat-cors-probe.example and Access-Control-Allow-Credentials: true. The endpoint reflects any Origin (https://gqat-cors-probe.example) in Access-Control-Allow-Origin together with Access-Control-Allow-Credentials: true, so any website a signed-in user visits can read its answers.",
       "explanation": "The server's CORS rules (which decide whether other websites may read its data from a visitor's browser) let any site in, for example by echoing back whichever site is asking, sometimes together with the user's login cookies.",
       "id": "f63-y3du",
       "impact": "A malicious site visited by a logged-in user could read that user's private data from your API in the background.",
@@ -424,8 +424,8 @@
       "remediation": "Allow only a fixed list of trusted origins: check the `Origin` header against an allow-list and only then send `Access-Control-Allow-Origin: https://app.example.com`. Never reflect any origin together with `Access-Control-Allow-Credentials: true`, and do not use `*` for authenticated APIs.\nExpress: `cors({ origin: ['https://app.example.com'], credentials: true })`.",
       "severity": "critical",
       "steps": [
-        "Run: curl -i -H \"Origin: https://netras-cors-probe.example\" \"http://localhost:4557/api/me\"",
-        "Observe the response headers Access-Control-Allow-Origin: https://netras-cors-probe.example and Access-Control-Allow-Credentials: true"
+        "Run: curl -i -H \"Origin: https://gqat-cors-probe.example\" \"http://localhost:4557/api/me\"",
+        "Observe the response headers Access-Control-Allow-Origin: https://gqat-cors-probe.example and Access-Control-Allow-Credentials: true"
       ],
       "title": "CORS misconfiguration: /api/me trusts any website with credentials",
       "url": "http://localhost:4557/api/me"
@@ -500,11 +500,11 @@
       "severity": "critical",
       "steps": [
         "Open http://localhost:4557/wstg/inj/account?user=demo",
-        "Open http://localhost:4557/wstg/inj/account?user=demo&user%5B%24ne%5D=netras-nope",
+        "Open http://localhost:4557/wstg/inj/account?user=demo&user%5B%24ne%5D=gqat-nope",
         "Observe the operator variant returns a bypassed/expanded result"
       ],
       "title": "NoSQL injection: operator bypass via \"user\" on /wstg/inj/account",
-      "url": "http://localhost:4557/wstg/inj/account?user=demo&user%5B%24ne%5D=netras-nope"
+      "url": "http://localhost:4557/wstg/inj/account?user=demo&user%5B%24ne%5D=gqat-nope"
     },
     {
       "at": "2026-12-07T08:59:20.309Z",
@@ -872,8 +872,8 @@
       "steps": [
         "Sign in as the \"member\" test account (demo@acme.test)",
         "Open http://localhost:4557/profile.html",
-        "Type a 5000-character text (\"SpiderNetra long input test. S…\") into the field \"Display name\"",
-        "Type \"This is a test message written by SpiderNetra.\" into the text area \"About you\"",
+        "Type a 5000-character text (\"GQAT long input test. S…\") into the field \"Display name\"",
+        "Type \"This is a test message written by GQAT.\" into the text area \"About you\"",
         "Click the button \"Save profile\"",
         "Observe the uncaught (in promise) SyntaxError in the browser console (DevTools > Console)."
       ],
@@ -898,8 +898,8 @@
       "steps": [
         "Sign in as the \"member\" test account (demo@acme.test)",
         "Open http://localhost:4557/profile.html",
-        "Type a 5000-character text (\"SpiderNetra long input test. S…\") into the field \"Display name\"",
-        "Type \"This is a test message written by SpiderNetra.\" into the text area \"About you\"",
+        "Type a 5000-character text (\"GQAT long input test. S…\") into the field \"Display name\"",
+        "Type \"This is a test message written by GQAT.\" into the text area \"About you\"",
         "Click the button \"Save profile\"",
         "Observe the response body in DevTools > Network > Response."
       ],
@@ -994,7 +994,7 @@
       "severity": "major",
       "steps": [
         "Open http://localhost:4557/product?id=1",
-        "Send POST /api/profile with the body {\"displayName\":\"SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long … with the signed-in session (for example: curl -i -X POST -H \"Content-Type: application/json\" --data '{\"displayName\":\"SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetra long input test. SpiderNetr…' \"http://localhost:4557/api/profile\")",
+        "Send POST /api/profile with the body {\"displayName\":\"GQAT long input test. GQAT long input test. GQAT long input test. GQAT long … with the signed-in session (for example: curl -i -X POST -H \"Content-Type: application/json\" --data '{\"displayName\":\"GQAT long input test. GQAT long input test. GQAT long input test. GQAT long input test. GQAT long input test. GQAT long input test. SpiderNetr…' \"http://localhost:4557/api/profile\")",
         "Observe the response body contains \"at saveProfile (/srv/acme/routes/profile.js:42:11)\"."
       ],
       "title": "API POST /api/profile leaks a stack trace or internal error",
@@ -2580,7 +2580,7 @@
       "remediation": "Require authentication on every API route that returns non-public data and check on the server that the user may see that specific record (authorisation). Apply it centrally with middleware so new routes are protected by default.",
       "severity": "info",
       "steps": [
-        "Send POST /api/profile with the body {\"displayName\":\"Ada Tester\",\"bio\":\"This is a test message written by SpiderNetra.\"} without cookies (for example: curl -i -X POST -H \"Content-Type: application/json\" --data '{\"displayName\":\"Ada Tester\",\"bio\":\"This is a test message written by SpiderNetra.\"}' \"http://localhost:4557/api/profile\")",
+        "Send POST /api/profile with the body {\"displayName\":\"Ada Tester\",\"bio\":\"This is a test message written by GQAT.\"} without cookies (for example: curl -i -X POST -H \"Content-Type: application/json\" --data '{\"displayName\":\"Ada Tester\",\"bio\":\"This is a test message written by GQAT.\"}' \"http://localhost:4557/api/profile\")",
         "Observe HTTP 200 with data."
       ],
       "title": "API POST /api/profile answers without credentials",
@@ -2887,7 +2887,7 @@
     "14:28:54 [major] Form \"Your profile\" causes a server error on a 5,000-character text",
     "14:29:14 Page /wstg/inj/items?id=1%27+OR+%271%27%3D%271",
     "14:29:15 [critical] SQL injection: parameter \"id\" on /wstg/inj/items is boolean-testable",
-    "14:29:16 Page /wstg/inj/account?user=demo&user%5B%24ne%5D=netras-nope",
+    "14:29:16 Page /wstg/inj/account?user=demo&user%5B%24ne%5D=gqat-nope",
     "14:29:17 [critical] NoSQL injection: operator bypass via \"user\" on /wstg/inj/account",
     "14:29:19 Page /wstg/inj/ping?host=127.0.0.1",
     "14:29:20 [critical] Command injection (timing): parameter \"host\" on /wstg/inj/ping",
@@ -3007,7 +3007,7 @@
     "pages": 64
   },
   "stoppedBy": "complete",
-  "summary": "SpiderNetra tested http://localhost:4557 for 7 minutes, visiting 64 pages, performing 827 actions and exercising 13 API endpoints. It found 103 distinct issues (17 critical, 51 major, 25 minor, 10 informational); 17 critical issues need attention before release.\n\nSecurity first: 60 security issues were found (47 critical or major), most importantly: Sensitive file is publicly readable: /.env; Reflected XSS: parameter \"q\" on /find is echoed unescaped; CORS misconfiguration: /api/me trusts any website with credentials.\n\nOther important issues: API POST /api/profile returned 500; Form \"Your profile\" crashes on very long input (5000 characters) in the field \"Display name\"; API GET /api/search?q returns 500 when query parameter \"q\" set to a single quote. Findings by area: Security (50), Site audit (27), Exploratory QA (9), Functional (6), Component + API (6), UI/UX (5).",
-  "tool": "SpiderNetra",
+  "summary": "GQAT tested http://localhost:4557 for 7 minutes, visiting 64 pages, performing 827 actions and exercising 13 API endpoints. It found 103 distinct issues (17 critical, 51 major, 25 minor, 10 informational); 17 critical issues need attention before release.\n\nSecurity first: 60 security issues were found (47 critical or major), most importantly: Sensitive file is publicly readable: /.env; Reflected XSS: parameter \"q\" on /find is echoed unescaped; CORS misconfiguration: /api/me trusts any website with credentials.\n\nOther important issues: API POST /api/profile returned 500; Form \"Your profile\" crashes on very long input (5000 characters) in the field \"Display name\"; API GET /api/search?q returns 500 when query parameter \"q\" set to a single quote. Findings by area: Security (50), Site audit (27), Exploratory QA (9), Functional (6), Component + API (6), UI/UX (5).",
+  "tool": "GQAT",
   "version": "1.0.0"
 }

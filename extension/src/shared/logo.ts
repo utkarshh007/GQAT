@@ -1,4 +1,4 @@
-// The SpiderNetra logo as SVG text: a red cartoon spider at the centre of a black ring, over a network of red and
+// The GQAT logo as SVG text: a red cartoon spider at the centre of a black ring, over a network of red and
 // black nodes standing for the web it crawls. Used for the panel header and the operations portal (written to
 // icons/logo.svg by scripts/make-icons.mjs). The toolbar icons and the report cover use the line-art spider below.
 // `small` drops the node network and thickens the ring and legs so 16-32 px icons stay legible — at that size the
@@ -44,7 +44,7 @@ function network(): string {
   return `<g fill="none" stroke-width="9" stroke-linecap="round">${lines}</g><g>${dots}</g>`;
 }
 
-export function spiderNetraLogo(opts: { small?: boolean; idPrefix?: string } = {}): string {
+export function gqatLogo(opts: { small?: boolean; idPrefix?: string } = {}): string {
   const small = !!opts.small;
   const p = opts.idPrefix ?? "sn";
   const legW = small ? 32 : 24;
@@ -64,7 +64,7 @@ export function spiderNetraLogo(opts: { small?: boolean; idPrefix?: string } = {
     ? ""
     : `<g fill="#1a1a1a"><path d="M228 388q-10 30 6 50q14-22 10-48z"/><path d="M284 388q10 30-6 50q-14-22-10-48z"/></g>`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SpiderNetra logo">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="GQAT logo">
 <defs>
 <linearGradient id="${p}-leg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#0d0d0d"/></linearGradient>
 <radialGradient id="${p}-body" cx="42%" cy="34%" r="72%"><stop offset="0" stop-color="#e4344a"/><stop offset=".6" stop-color="#cc1122"/><stop offset="1" stop-color="#8d0a18"/></radialGradient>
@@ -102,7 +102,7 @@ const LINE_LEGS: LegPath[] = [
   (p) => `M${p([843, 1028])} Q${p([745, 1100])} ${p([684, 1208])} Q${p([700, 1350])} ${p([746, 1482])}`,
 ];
 
-export function spiderLineLogo(label = "Netras spider"): string {
+export function spiderLineLogo(label = "GQAT spider"): string {
   const left = (pt: Pt) => `${pt[0]} ${pt[1]}`;
   const right = (pt: Pt) => `${2 * LINE_MID - pt[0]} ${pt[1]}`;
   const legs = LINE_LEGS.map((d) => `<path d="${d(left)}"/><path d="${d(right)}"/>`).join("");

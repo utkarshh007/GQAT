@@ -13,7 +13,7 @@ import { ALL_MODES, normalizeSettings, SEVERITIES } from "./shared/types.ts";
 
 const runs = new Map<number, Session>();
 const finished = new Map<number, RunStatus>();
-/** The SpiderNetra server's id of the scan running in each tab. */
+/** The GQAT server's id of the scan running in each tab. */
 const scanIds = new Map<number, string>();
 let keepAlive: ReturnType<typeof setInterval> | undefined;
 
@@ -64,7 +64,7 @@ void chrome.storage.session
   })
   .catch(() => {});
 
-// Scans reserved on the SpiderNetra server and not yet reported finished. A fresh worker has no runs, so any scan
+// Scans reserved on the GQAT server and not yet reported finished. A fresh worker has no runs, so any scan
 // still listed here was lost (the extension was reloaded, the browser closed or crashed): tell the server, or it
 // counts the scan as running and refuses new ones ("Another scan is still running") until it times out.
 type OpenScan = { scanId: string; serverUrl: string };
@@ -158,7 +158,7 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     await chrome.tabs.update(tabId, { url: root });
     await new Promise((r) => setTimeout(r, 1500));
   }
-  // Firefox: the scan runs in a window the SpiderNetra Bridge opens; check it is installed before using up a scan.
+  // Firefox: the scan runs in a window the GQAT Bridge opens; check it is installed before using up a scan.
   let transport: CdpTransport | null = null;
   if (__FIREFOX__) {
     const startUrl = /^https?:/.test(url) && inScope(url, config.scope) ? url : scopeRoot(normalizeScope(config.scope));
@@ -166,10 +166,10 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
     try {
       transport = await bridgeTransport(startUrl);
     } catch (e) {
-      return { ok: false, error: e instanceof BridgeMissingError ? "Firefox scans need the SpiderNetra Bridge, a small companion program. Install it (run install.ps1 in the SpiderNetra bridge folder, or install.sh on macOS and Linux), restart Firefox and try again." : `The SpiderNetra Bridge could not open the scan window: ${(e as Error).message}` };
+      return { ok: false, error: e instanceof BridgeMissingError ? "Firefox scans need the GQAT Bridge, a small companion program. Install it (run install.ps1 in the GQAT bridge folder, or install.sh on macOS and Linux), restart Firefox and try again." : `The GQAT Bridge could not open the scan window: ${(e as Error).message}` };
     }
   }
-  // Every scan is reserved with the SpiderNetra server first: it checks the account, the plan, the remaining scans and
+  // Every scan is reserved with the GQAT server first: it checks the account, the plan, the remaining scans and
   // the target, and counts the scan. A refusal stops here, before anything is tested.
   const account = await getAccount();
   if (!account) {
@@ -230,7 +230,7 @@ async function start(config: RunConfig, tabId: number): Promise<StartReply> {
       const st = s.status();
       void report("events", { idempotencyKey: `p${++progressN}`, type: "progress", data: { pages: st.pages, actions: st.actions } }).then((r) => {
         if (r.ok && r.data.continue === false) {
-          s.say(`The SpiderNetra server asked this scan to stop (${r.data.reason ?? "not allowed"}).`);
+          s.say(`The GQAT server asked this scan to stop (${r.data.reason ?? "not allowed"}).`);
           s.stop("error");
         }
       });
@@ -307,7 +307,7 @@ const PDF_OPTIONS = {
   marginRight: 0.4,
   displayHeaderFooter: true,
   headerTemplate: "<span></span>",
-  footerTemplate: '<div style="width:100%;font-size:8px;color:#6b7280;padding:0 13mm;display:flex;justify-content:space-between"><span>Netras by Assurex · Autonomous QA &amp; Security Report</span><span>STRICTLY CONFIDENTIAL</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
+  footerTemplate: '<div style="width:100%;font-size:8px;color:#6b7280;padding:0 13mm;display:flex;justify-content:space-between"><span>GQAT by Assurex · Autonomous QA &amp; Security Report</span><span>STRICTLY CONFIDENTIAL</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
   // The report sets its own A4 margins (none on the cover page).
   preferCSSPageSize: true,
 };
@@ -355,7 +355,7 @@ async function firefoxPdf(reportId: string): Promise<PdfReply> {
       headerLeft: "",
       headerCenter: "",
       headerRight: "",
-      footerLeft: "Netras by Assurex · Autonomous QA & Security Report",
+      footerLeft: "GQAT by Assurex · Autonomous QA & Security Report",
       footerCenter: "STRICTLY CONFIDENTIAL",
       footerRight: "Page &PT", // "Page 3 of 73"
     });

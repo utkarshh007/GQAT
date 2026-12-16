@@ -7,7 +7,7 @@ services:
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
-      DATABASE_PATH: /data/netras.db
+      DATABASE_PATH: /data/gqat.db
     volumes:
       - spider-data:/data
   caddy:

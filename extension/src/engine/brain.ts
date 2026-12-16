@@ -1,5 +1,5 @@
 // The brain: decides the next action, judges whether a page looks broken and writes the executive summary.
-// RemoteBrain calls the Netras service (licence key); ClaudeBrain (claude.ts) calls Claude directly with the
+// RemoteBrain calls the GQAT service (licence key); ClaudeBrain (claude.ts) calls Claude directly with the
 // tester's own Anthropic key; LocalBrain is the built-in rule brain used offline and as the fallback whenever either
 // is unreachable or refuses.
 import type { Action, ActionSummary, DecideRequest, DecideResponse, Finding, FindingReview, JudgeRequest, JudgeResponse, MeResponse, ReportRequest, ReportResponse, RunStats } from "../shared/types.ts";
@@ -8,7 +8,7 @@ import { errorScreen } from "./outcome.ts";
 import { canonicalUrl, inScope } from "./scope.ts";
 
 export interface Brain {
-  readonly name: "netras" | "local" | "claude";
+  readonly name: "gqat" | "local" | "claude";
   /** The model, when the brain is Claude called with the tester's own key. */
   readonly model?: string;
   /** Calls the AI answered itself (not the built-in fallback); absent for the built-in rules. */
@@ -141,9 +141,9 @@ export class ServiceError extends Error {
   }
 }
 
-/** Calls the Netras service API. Any failure falls back to the local brain for that call and is reported. */
+/** Calls the GQAT service API. Any failure falls back to the local brain for that call and is reported. */
 export class RemoteBrain implements Brain {
-  readonly name = "netras" as const;
+  readonly name = "gqat" as const;
   /** Calls answered by the service (not the fallback), for the run log and tests. */
   readonly served = { decide: 0, judge: 0, report: 0 };
   private failures = 0;
@@ -178,13 +178,13 @@ export class RemoteBrain implements Brain {
     const msg = se ? `${se.status}: ${se.message}` : (e as Error).message;
     if (se && se.status === 429) {
       this.pausedUntil = Date.now() + Math.max(1, se.retryAfter || 5) * 1000;
-      this.onWarn(`Netras service rate limit (${what}); using the built-in rules for ${Math.round((this.pausedUntil - Date.now()) / 1000)} s.`);
+      this.onWarn(`GQAT service rate limit (${what}); using the built-in rules for ${Math.round((this.pausedUntil - Date.now()) / 1000)} s.`);
       return;
     }
     this.failures++;
     if (se && [401, 402, 403].includes(se.status)) this.failures = 3;
     const why = se?.status === 401 ? "licence invalid or revoked" : se?.status === 402 ? "plan limit reached" : se?.status === 403 ? "this extension is not allowed by the service" : msg;
-    this.onWarn(`Netras service ${what} failed (${why}); using the built-in rules${this.degraded ? " for the rest of this run" : ""}.`);
+    this.onWarn(`GQAT service ${what} failed (${why}); using the built-in rules${this.degraded ? " for the rest of this run" : ""}.`);
   }
 
   async decide(req: DecideRequest): Promise<DecideResponse> {

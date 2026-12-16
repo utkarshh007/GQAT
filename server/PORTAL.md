@@ -1,8 +1,8 @@
-# SpiderNetra Operations Portal
+# GQAT Operations Portal
 
-The control plane for SpiderNetra: organizations, users and roles, plans and subscriptions, usage and quotas,
+The control plane for GQAT: organizations, users and roles, plans and subscriptions, usage and quotas,
 projects and authorized origins, extension installations, assessments and an append-only audit log. It is part of
-the Netras service (`server/`): same process, same SQLite file, no extra dependencies.
+the GQAT service (`server/`): same process, same SQLite file, no extra dependencies.
 
 - Web app: `GET /portal` (plain HTML/CSS/JS in `portal-ui/`, no build step).
 - API: `/api/v1/*` (JSON). The older licence API `/v1/*` is unchanged.
@@ -64,7 +64,7 @@ internal-only hostnames are refused unless `ALLOW_PRIVATE_TARGETS=1` (developmen
   declined payment", signed and verified through the same path. No money moves.
 - unset — purchases answer `503 payments_unavailable`; the extension and portal say payment is not available yet.
 
-Card or bank details never reach SpiderNetra. Payment records keep amounts, status, provider ids and a copy of the plan.
+Card or bank details never reach GQAT. Payment records keep amounts, status, provider ids and a copy of the plan.
 
 **Forgot password**: no email service is configured. "Forgot password" records the request for admins; an admin
 creates a one-time, 24-hour reset link from the user's page in the portal (`#/reset/<token>`). Resetting signs the
@@ -139,7 +139,7 @@ instead of only being shown on screen.
 | Layer | Where | Responsibility |
 |---|---|---|
 | Control plane | `/portal` + `/api/v1/admin/*`, `/api/v1/orgs/*` | Administration, configuration, access control, quotas, reporting |
-| Execution plane | SpiderNetra Chrome extension | Runs the deterministic test engines in the user's browser |
+| Execution plane | GQAT Chrome extension | Runs the deterministic test engines in the user's browser |
 | Shared services | `src/portal/portal.ts` | Authorization, tenant isolation, quota reservation, assessment lifecycle, usage ledger, audit |
 
 ```
@@ -305,7 +305,7 @@ https origin (this also turns on `Secure` cookies), and `HOST=0.0.0.0` inside a 
 ### Backup and recovery
 
 The database is one SQLite file (`DATABASE_PATH`, WAL mode). Take consistent online backups with the SQLite CLI:
-`sqlite3 data/netras.db ".backup 'backup-YYYYMMDD.db'"` (or `VACUUM INTO`). Keep backups encrypted and off the host.
+`sqlite3 data/gqat.db ".backup 'backup-YYYYMMDD.db'"` (or `VACUUM INTO`). Keep backups encrypted and off the host.
 To restore: stop the service, replace the file (and remove any `-wal`/`-shm` files), start the service; migrations
 already applied are skipped. Test a restore regularly.
 

@@ -112,7 +112,7 @@ async function runAttempt(s: Session, job: FormJob, attempt: Attempt): Promise<v
     s.say(`Form "${name}": a field did not accept the typed value, so this attempt is not judged.`);
     return;
   }
-  const formSel = `[data-netras-id="${form.id}"]`;
+  const formSel = `[data-gqat-id="${form.id}"]`;
   if (!job.submittable) {
     const valid = await s.evaluate<boolean>(`(() => { const f = document.querySelector('${formSel}'); return f ? f.checkValidity() : true; })()`).catch(() => true);
     if (attempt.variant?.expect === "refuse" && valid && attempt.field) {
@@ -151,7 +151,7 @@ async function runAttempt(s: Session, job: FormJob, attempt: Attempt): Promise<v
   const what = attempt.variant && attempt.field ? `${attempt.variant.name} in the ${fieldName(attempt.field)}` : "valid data";
   s.say(`Form "${name}" with ${what}: ${verdict.outcome} (${verdict.why}).`);
   // The red box goes round the field that got the bad value, or else the form (when the page still shows it).
-  const formBox = [`form[data-netras-id="${form.id}"]`, ...(form.heading ? [`text:${form.heading}`] : [])];
+  const formBox = [`form[data-gqat-id="${form.id}"]`, ...(form.heading ? [`text:${form.heading}`] : [])];
   if (!attempt.variant) {
     if (verdict.outcome === "crashed") s.addFinding({ focus: formBox, severity: "critical", kind: "form-crash", title: `Form "${name}" fails with valid data`, detail: `Submitting the form on ${shortUrl(page)} with valid data failed: ${verdict.why}.`, expectation: `Observe the failure: ${verdict.why}.` });
     else if (verdict.outcome === "refused") s.addFinding({ focus: formBox, severity: "major", kind: "form-rejects-valid", title: `Form "${name}" rejects valid data`, detail: `Submitting the form on ${shortUrl(page)} with valid data was refused: ${verdict.why}.`, expectation: `Observe the refusal: ${verdict.why}.` });

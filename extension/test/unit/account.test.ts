@@ -3,10 +3,10 @@ import { test } from "node:test";
 import { BLOCK_REASONS, serverOrigin } from "../../src/shared/account.ts";
 
 test("server addresses: https anywhere, plain http only for this computer", () => {
-  assert.equal(serverOrigin("https://portal.spidernetra.example/portal#/x"), "https://portal.spidernetra.example");
+  assert.equal(serverOrigin("https://gqat.trever.si/portal#/x"), "https://gqat.trever.si");
   assert.equal(serverOrigin("http://127.0.0.1:8787"), "http://127.0.0.1:8787");
   assert.equal(serverOrigin("http://localhost:8787/"), "http://localhost:8787");
-  assert.equal(serverOrigin("http://portal.spidernetra.example"), null, "no plain http over the network");
+  assert.equal(serverOrigin("http://gqat.trever.si"), null, "no plain http over the network");
   assert.equal(serverOrigin("javascript:alert(1)"), null);
   assert.equal(serverOrigin("not a url"), null);
 });

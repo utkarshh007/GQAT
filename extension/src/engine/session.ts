@@ -99,7 +99,7 @@ export const VERSION = "1.0.0";
 const MAX_SCREENSHOTS = 120;
 // Security evidence shots (findings raised with `evidence`) get a higher ceiling so none are skipped (see addFinding).
 const MAX_EVIDENCE_SHOTS = 320;
-const REPLAY_HEADER = "X-Netras-Replay";
+const REPLAY_HEADER = "X-GQAT-Replay";
 /** Console messages that report the site's own security policy doing its job, not a defect. */
 /** Network errors from the scanning computer itself: sleep/suspend, no connection, a network change. */
 const OWN_NETWORK_DOWN = /ERR_NETWORK_IO_SUSPENDED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_ACCESS_DENIED/;
@@ -109,7 +109,7 @@ const SITE_UNREACHABLE = /ERR_CONNECTION_(TIMED_OUT|REFUSED|RESET|CLOSED|FAILED)
 /** How long the run waits for an unreachable site to come back before it ends with the results so far. */
 const SITE_WAIT_MS = 90_000;
 /** Test markers the spider puts in URLs it builds (probe payloads, lab paths). */
-const CRAFTED_MARK = /nsp-[a-z0-9]{4,}|data-nsp|netras-nope|\/wstg\//i;
+const CRAFTED_MARK = /nsp-[a-z0-9]{4,}|data-nsp|gqat-nope|\/wstg\//i;
 const BY_DESIGN_CONSOLE = /document.s frame is sandboxed and the .allow-scripts. permission is not set/i;
 
 const MODE_ORDER: Mode[] = ["explore", "functional", "ui", "api", "audit", "security", "monkey"];
@@ -375,7 +375,7 @@ export class Session {
     return this.finish();
   }
 
-  /** True when an AI brain (Claude with the tester's key, or the Netras service) is answering, not the built-in rules. */
+  /** True when an AI brain (Claude with the tester's key, or the GQAT service) is answering, not the built-in rules. */
   get usesAi(): boolean {
     return this.brain.name !== "local";
   }
@@ -443,7 +443,7 @@ export class Session {
     if (usage) this.say(usage);
     const record: RunRecord = {
       id: this.runId,
-      tool: "SpiderNetra",
+      tool: "GQAT",
       version: VERSION,
       startedAt: this.startedAt,
       endedAt,
@@ -579,7 +579,7 @@ export class Session {
     await this.send("Log.enable");
     await this.send("Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => {});
     await this.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: "try{window.__netrasCls=0;new PerformanceObserver(function(l){for(const e of l.getEntries()){if(!e.hadRecentInput)window.__netrasCls+=e.value}}).observe({type:'layout-shift',buffered:true})}catch(e){}",
+      source: "try{window.__gqatCls=0;new PerformanceObserver(function(l){for(const e of l.getEntries()){if(!e.hadRecentInput)window.__gqatCls+=e.value}}).observe({type:'layout-shift',buffered:true})}catch(e){}",
     });
     if (this.spiderOn) {
       const source = `(${SPIDER_OVERLAY.toString()})()`;
@@ -607,7 +607,7 @@ export class Session {
       case "Runtime.consoleAPICalled":
         if (p.type === "error" || p.type === "assert") {
           const text = (p.args || []).map((a: any) => a.value ?? a.description ?? "").join(" ").slice(0, 300);
-          if (text && !/netras/i.test(text)) this.addFinding({ mode: this.currentMode, severity: "minor", kind: "console-error", title: `Console error: ${firstLine(text)}`, detail: `The page logged an error to the console: ${text}`, screenshot: false });
+          if (text && !/gqat/i.test(text)) this.addFinding({ mode: this.currentMode, severity: "minor", kind: "console-error", title: `Console error: ${firstLine(text)}`, detail: `The page logged an error to the console: ${text}`, screenshot: false });
         }
         break;
       case "Log.entryAdded": {
@@ -1111,7 +1111,7 @@ export class Session {
       // What to box in red. Without a target of its own, a finding raised right after the spider used a control on
       // this page (an error on clicking, a form that crashed) is about that control.
       const recent = this.lastTarget && this.lastTarget.url === this.currentUrl && Date.now() - this.lastTarget.at < 8000 ? this.lastTarget.id : undefined;
-      const focus = f.focus ? [f.focus].flat() : recent ? [`[data-netras-id="${recent}"]`] : [];
+      const focus = f.focus ? [f.focus].flat() : recent ? [`[data-gqat-id="${recent}"]`] : [];
       const label = (f.label ?? focusLabel(finding.kind, finding.title)).slice(0, 90);
       const take = async () => {
         if (this.stopped) return;
@@ -1184,7 +1184,7 @@ export class Session {
     const height = Math.max(1, Math.round(Math.min(vv.clientHeight, 1400)));
     const scale = Math.min(1, maxWidth / width);
     // Evidence shows the page as visitors see it: the spider steps out of the picture.
-    if (this.spiderOn) await this.cdp.send("Runtime.evaluate", { expression: "window.__netrasSpider && window.__netrasSpider.hide(true)" }).catch(() => {});
+    if (this.spiderOn) await this.cdp.send("Runtime.evaluate", { expression: "window.__gqatSpider && window.__gqatSpider.hide(true)" }).catch(() => {});
     try {
       const r = await this.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 55, clip: { x: vv.pageX, y: vv.pageY, width, height, scale } });
       return r?.data ? "data:image/jpeg;base64," + r.data : undefined;
@@ -1196,7 +1196,7 @@ export class Session {
   /** The spider on the page (cfg.showSpider): fire-and-forget, never counted as an action, never waited for. */
   private spider(call: string): void {
     if (!this.spiderOn || this.stopped) return;
-    void this.cdp.send("Runtime.evaluate", { expression: `window.__netrasSpider && window.__netrasSpider.${call}` }).catch(() => {});
+    void this.cdp.send("Runtime.evaluate", { expression: `window.__gqatSpider && window.__gqatSpider.${call}` }).catch(() => {});
   }
 
   // ---------- reading ----------
@@ -1218,7 +1218,7 @@ export class Session {
   }
 
   mutations(): Promise<number> {
-    return this.evaluate<number>("(window.__netras && window.__netras.mut) || 0");
+    return this.evaluate<number>("(window.__gqat && window.__gqat.mut) || 0");
   }
 
   /** The digest as it may leave the browser: secrets and card numbers removed. */
@@ -1439,7 +1439,7 @@ export class Session {
   /** Scrolls a control into view and returns its centre, or why it cannot be clicked. */
   private async locate(id: string): Promise<{ x: number; y: number; rect?: { x: number; y: number; w: number; h: number } } | { error: string }> {
     const r = await this.evaluate<{ x: number; y: number; covered: string; rect: { x: number; y: number; w: number; h: number } } | null>(`(() => {
-      const el = document.querySelector('[data-netras-id="${id}"]');
+      const el = document.querySelector('[data-gqat-id="${id}"]');
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       const r = el.getBoundingClientRect();
@@ -1493,7 +1493,7 @@ export class Session {
     await this.boxedShotsTaken();
     if (c.type === "password" && !this.allowWrites) return false;
     const mode = await this.evaluate<string | null>(`(() => {
-      const el = document.querySelector('[data-netras-id="${c.id}"]');
+      const el = document.querySelector('[data-gqat-id="${c.id}"]');
       if (!el) return 'gone';
       if (el.matches(':disabled') || el.readOnly || el.closest('[inert], [aria-disabled="true"]')) return 'locked';
       el.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -1515,12 +1515,12 @@ export class Session {
     }
     const shown = text.length > 60 ? `a ${text.length}-character text ("${text.slice(0, 30)}…")` : `"${text}"`;
     this.step(stepText ?? `Type ${shown} into the ${fieldName(c)}`);
-    const setValue = `(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (!el) return; const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set; set ? set.call(el, ${JSON.stringify(text)}) : (el.value = ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`;
+    const setValue = `(() => { const el = document.querySelector('[data-gqat-id="${c.id}"]'); if (!el) return; const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set; set ? set.call(el, ${JSON.stringify(text)}) : (el.value = ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`;
     if (mode === "direct") await this.evaluate(setValue);
     else if (text) await this.send("Input.insertText", { text });
     // Read the value back: a field that formats, limits or resets its input may not hold what was typed. A shorter value
     // is fine when the field has a maxlength (that is the field doing its job).
-    const held = `(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (!el) return null; const v = 'value' in el ? String(el.value) : el.textContent || ''; return { v, max: el.maxLength > 0 ? el.maxLength : -1 }; })()`;
+    const held = `(() => { const el = document.querySelector('[data-gqat-id="${c.id}"]'); if (!el) return null; const v = 'value' in el ? String(el.value) : el.textContent || ''; return { v, max: el.maxLength > 0 ? el.maxLength : -1 }; })()`;
     const digits = (x: string) => x.replace(/\D/g, "");
     // Masked phone/number fields reformat what is typed; their digits must still match.
     const fits = (r: { v: string; max: number }) => r.v === text || (r.max > 0 && r.v === text.slice(0, r.max)) || (/^(tel|number)$/.test(c.type) && digits(r.v) === digits(text));
@@ -1532,13 +1532,13 @@ export class Session {
     }
     if (got && !fits(got)) this.typeFailures++;
     // Leave the field the way a user would, so change/blur validation runs.
-    await this.evaluate(`(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (el) { el.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
+    await this.evaluate(`(() => { const el = document.querySelector('[data-gqat-id="${c.id}"]'); if (el) { el.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     this.noteAction({ kind: "type", target: c.id, text: "" }, "ok", c.label);
     return true;
   }
 
   async selectOption(c: { id: string; label: string; type: string }, value: string): Promise<boolean> {
-    const ok = await this.evaluate<boolean>(`(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const ok = await this.evaluate<boolean>(`(() => { const el = document.querySelector('[data-gqat-id="${c.id}"]'); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     if (ok) {
       this.step(`Choose "${value}" in the ${fieldName(c)}`);
       this.noteAction({ kind: "select", target: c.id, value }, "selected");
@@ -1547,7 +1547,7 @@ export class Session {
   }
 
   async setChecked(c: { id: string; label: string; type: string }, checked: boolean): Promise<void> {
-    const changed = await this.evaluate<boolean>(`(() => { const el = document.querySelector('[data-netras-id="${c.id}"]'); if (!el || el.checked === ${checked}) return false; el.click(); return true; })()`);
+    const changed = await this.evaluate<boolean>(`(() => { const el = document.querySelector('[data-gqat-id="${c.id}"]'); if (!el || el.checked === ${checked}) return false; el.click(); return true; })()`);
     if (changed) {
       this.step(`${checked ? "Tick" : "Untick"} the ${fieldName(c)}`);
       this.actions++;
@@ -1797,7 +1797,7 @@ function IN_PAGE_PROBE(a: { url: string; id: string; method: string; credentials
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), a.timeout);
     try {
-      const r = await fetch(a.url, { method: a.method, credentials: a.credentials, redirect: a.redirect, cache: "no-store", headers: { "X-Netras-Replay": a.id }, signal: ctl.signal });
+      const r = await fetch(a.url, { method: a.method, credentials: a.credentials, redirect: a.redirect, cache: "no-store", headers: { "X-GQAT-Replay": a.id }, signal: ctl.signal });
       const headers: Record<string, string> = {};
       r.headers.forEach((v, k) => {
         headers[k] = v;
@@ -1855,7 +1855,7 @@ export function fieldTargets(f: { id: string; name?: string; placeholder?: strin
     ...(f.name ? [`${field}[name=${q(f.name)}]`] : []),
     ...(f.placeholder ? [`${field}[placeholder=${q(f.placeholder)}]`] : []),
     ...(f.label && f.label.length >= 3 ? [`${field}[aria-label=${q(f.label)}]`] : []),
-    `${field}[data-netras-id="${f.id}"]`,
+    `${field}[data-gqat-id="${f.id}"]`,
     ...(f.label && f.label.length >= 3 ? [`text:${f.label}`] : []),
   ];
 }
@@ -1924,10 +1924,10 @@ const MARK_FOR_SHOT = `(focus, label) => {
     if (els.length) break;
   }
   if (!els.length) return false;
-  window.__netrasShotScroll = [scrollX, scrollY];
+  window.__gqatShotScroll = [scrollX, scrollY];
   els[0].scroll.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   const layer = document.createElement('div');
-  layer.id = '__netras_shot_mark';
+  layer.id = '__gqat_shot_mark';
   layer.setAttribute('aria-hidden', 'true');
   layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
   const pad = 4, W = innerWidth, H = innerHeight;
@@ -1961,8 +1961,8 @@ const MARK_FOR_SHOT = `(focus, label) => {
 }`;
 
 const UNMARK_FOR_SHOT = `(() => {
-  const b = document.getElementById('__netras_shot_mark'); if (b) b.remove();
-  const p = window.__netrasShotScroll; if (p) { window.scrollTo({ left: p[0], top: p[1], behavior: 'instant' }); delete window.__netrasShotScroll; }
+  const b = document.getElementById('__gqat_shot_mark'); if (b) b.remove();
+  const p = window.__gqatShotScroll; if (p) { window.scrollTo({ left: p[0], top: p[1], behavior: 'instant' }); delete window.__gqatShotScroll; }
 })()`;
 
 /** The caption on a finding's red box: what is wrong, in words anyone understands. Kinds not listed use the title. */

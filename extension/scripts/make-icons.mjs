@@ -1,5 +1,5 @@
 // Writes the extension's images to icons/, rendered by headless Chrome's canvas:
-//   - logo.svg and logo-512.png: the SpiderNetra logo (src/shared/logo.ts), used by the panel, report and portal;
+//   - logo.svg and logo-512.png: the GQAT logo (src/shared/logo.ts), used by the panel, report and portal;
 //   - icon-16/32/48/128.png: the toolbar and extension-page icon, from the spider artwork in toolbar-source.webp
 //     (a 512px square already cropped tight round the spider, so it fills the icon). The artwork's light background
 //     is made transparent, so the icon sits on the toolbar like the browser's own, and the lines are drawn in the
@@ -8,18 +8,18 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spiderNetraLogo } from "../src/shared/logo.ts";
+import { gqatLogo } from "../src/shared/logo.ts";
 import { Browser } from "../test/e2e/chrome.ts";
 
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "icons");
 mkdirSync(out, { recursive: true });
 
-const full = spiderNetraLogo();
+const full = gqatLogo();
 writeFileSync(join(out, "logo.svg"), full);
 
 const toolbar = readFileSync(join(out, "toolbar-source.webp")).toString("base64");
 /** Toolbar sizes and how far (in master pixels) to thicken the lines before scaling down. */
-/** The icon's line colour: SpiderNetra red, legible on light (#f1f3f4) and dark (#35363a) toolbars. */
+/** The icon's line colour: GQAT red, legible on light (#f1f3f4) and dark (#35363a) toolbars. */
 const LINE = [228, 52, 74];
 const TOOLBAR = [
   { size: 16, thicken: 11 },

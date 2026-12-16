@@ -1,5 +1,5 @@
 // Builds the unpacked extension into dist/: bundles the worker and the panel with esbuild, copies static files.
-// --firefox builds the Firefox edition into dist-firefox/ (manifest.firefox.json; scans run through the SpiderNetra
+// --firefox builds the Firefox edition into dist-firefox/ (manifest.firefox.json; scans run through the GQAT
 // Bridge, see bridge/).
 import { build, context } from "esbuild";
 import { cpSync, mkdirSync, rmSync, existsSync } from "node:fs";

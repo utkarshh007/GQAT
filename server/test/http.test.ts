@@ -79,7 +79,7 @@ describe("endpoints with the rule brain", () => {
     const none = await call(app, "/v1/decide", { body: decideBody(), key: null });
     assert.equal(none.status, 401);
     assert.match(none.json.error, /missing licence key/);
-    const bad = await call(app, "/v1/me", { key: "ns_live_" + "x".repeat(32) });
+    const bad = await call(app, "/v1/me", { key: "gq_live_" + "x".repeat(32) });
     assert.equal(bad.status, 401);
     assert.equal(bad.json.error, "invalid licence key");
     const { key, licence } = app.store.issue("Revoked Co");

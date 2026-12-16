@@ -92,9 +92,9 @@ describe("rule brain: judge and report", () => {
 describe("privacy", () => {
   it("redacts passwords, card numbers and tokens from text", () => {
     const t = redactText(
-      "password: hunter2 card 4111 1111 1111 1111 token=abc123 Authorization: Bearer abcdefghijklmnop eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJlX2hlcmU sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV ns_live_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 session 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "password: hunter2 card 4111 1111 1111 1111 token=abc123 Authorization: Bearer abcdefghijklmnop eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.c2lnbmF0dXJlX2hlcmU sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV gq_live_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 session 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
     );
-    for (const secret of ["hunter2", "4111 1111 1111 1111", "abc123", "abcdefghijklmnop", "eyJhbGci", "sk-ant-api03", "ns_live_ABCD", "9f86d081884c"]) {
+    for (const secret of ["hunter2", "4111 1111 1111 1111", "abc123", "abcdefghijklmnop", "eyJhbGci", "sk-ant-api03", "gq_live_ABCD", "9f86d081884c"]) {
       assert.ok(!t.includes(secret), `${secret} leaked: ${t}`);
     }
   });
@@ -191,7 +191,7 @@ describe("Claude brain (mocked Messages API)", () => {
     const h = c.init.headers as Record<string, string>;
     assert.equal(h["x-api-key"], "test-key-not-real");
     assert.equal(h["anthropic-version"], "2023-06-01");
-    assert.equal(c.body.model, "claude-sonnet-5-5", "decide uses NETRAS_DECIDE_MODEL");
+    assert.equal(c.body.model, "claude-sonnet-5-5", "decide uses GQAT_DECIDE_MODEL");
     assert.equal(c.body.output_config.effort, "low");
     assert.equal(c.body.output_config.format.type, "json_schema");
     assert.equal(c.body.temperature, undefined);
@@ -299,8 +299,8 @@ describe("Claude brain (mocked Messages API)", () => {
     assert.equal(createBrain(loadConfig({})).name, "rules");
     assert.equal(createBrain(loadConfig({ ANTHROPIC_API_KEY: "x" })).name, "claude");
     assert.equal(loadConfig({}).model, "claude-opus-5-5");
-    assert.equal(loadConfig({ NETRAS_MODEL: "m1" }).decideModel, "m1");
-    assert.equal(loadConfig({ NETRAS_MODEL: "m1", NETRAS_DECIDE_MODEL: "m2" }).decideModel, "m2");
+    assert.equal(loadConfig({ GQAT_MODEL: "m1" }).decideModel, "m1");
+    assert.equal(loadConfig({ GQAT_MODEL: "m1", GQAT_DECIDE_MODEL: "m2" }).decideModel, "m2");
     assert.deepEqual(loadConfig({ ALLOWED_EXTENSION_IDS: " a , b ,," }).allowedExtensionIds, ["a", "b"]);
   });
 });

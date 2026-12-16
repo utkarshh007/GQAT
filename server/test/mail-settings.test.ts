@@ -120,7 +120,7 @@ const cfgFor = (port: number, over: Partial<MailConfig> = {}): MailConfig => ({
   user: "ops@example.com",
   pass: "secret-pass",
   authMethod: "login",
-  fromName: "SpiderNetra",
+  fromName: "GQAT",
   fromEmail: "no-reply@example.com",
   replyTo: "",
   rejectUnauthorized: true,
@@ -140,7 +140,7 @@ test("a message is delivered with AUTH LOGIN, a correct envelope and both body p
   assert.deepEqual(smtp.auths, [{ mechanism: "login", user: "ops@example.com", pass: "secret-pass" }]);
   assert.deepEqual(smtp.envelopes, [{ from: "no-reply@example.com", to: "user@example.com" }]);
   const msg = smtp.messages[0]!;
-  assert.match(msg, /^From: SpiderNetra <no-reply@example\.com>$/m);
+  assert.match(msg, /^From: GQAT <no-reply@example\.com>$/m);
   assert.match(msg, /^To: <user@example\.com>$/m);
   assert.match(msg, /^Subject: Hello$/m);
   assert.match(msg, /multipart\/alternative/);
@@ -233,9 +233,9 @@ test("with no saved settings the environment is in force; saving in the portal t
   assert.equal(cfg.pass, "saved-pass");
 
   // An update that leaves the password out keeps it; "" clears it and, with it, the ability to send.
-  portal.updateMailSettings(actor, { fromName: "Netras QA" });
+  portal.updateMailSettings(actor, { fromName: "GQAT QA" });
   assert.equal(portal.mailConfig()!.pass, "saved-pass");
-  assert.equal(portal.mailConfig()!.fromName, "Netras QA");
+  assert.equal(portal.mailConfig()!.fromName, "GQAT QA");
   portal.updateMailSettings(actor, { pass: "", enabled: false });
   assert.equal(portal.settings.mail().pass, "");
   assert.equal(portal.mailConfig(), undefined, "email is off once it is switched off");
@@ -333,7 +333,7 @@ test("only the right platform roles can read and change the email settings", asy
 test("the settings route answers without the password, saves changes and tests a real send", async () => {
   const smtp = await fakeSmtp();
   const cookie = await signIn("root@sn.test", "root-pass-12345");
-  const settings = { enabled: true, host: "127.0.0.1", port: smtp.port, security: "none", authMethod: "login", user: "ops@example.com", pass: "secret-pass", fromEmail: "no-reply@example.com", fromName: "SpiderNetra", notifyEmail: "ops@example.com" };
+  const settings = { enabled: true, host: "127.0.0.1", port: smtp.port, security: "none", authMethod: "login", user: "ops@example.com", pass: "secret-pass", fromEmail: "no-reply@example.com", fromName: "GQAT", notifyEmail: "ops@example.com" };
 
   const saved = await (await call(cookie, "/api/v1/admin/settings/email", { method: "PATCH", body: JSON.stringify(settings) })).json() as any;
   assert.equal(saved.pass, undefined);
@@ -348,7 +348,7 @@ test("the settings route answers without the password, saves changes and tests a
   assert.equal(sent.ok, true);
   assert.equal(sent.to, "someone@example.com");
   assert.equal(smtp.messages.length, 1);
-  assert.match(smtp.messages[0]!, /Subject: SpiderNetra test email/);
+  assert.match(smtp.messages[0]!, /Subject: GQAT test email/);
 
   const log = await (await call(cookie, "/api/v1/admin/settings/email/log")).json() as any[];
   assert.equal(log[0].status, "sent");
@@ -375,7 +375,7 @@ test("the settings route answers without the password, saves changes and tests a
   assert.equal(reset.emailed, true);
   assert.match(reset.url, /^http:\/\/127\.0\.0\.1:\d+\/portal\/#\/reset\/snr_/);
   await new Promise((r) => setTimeout(r, 500));
-  const resetMail = smtp.messages.find((m) => m.includes("Reset your SpiderNetra password"));
+  const resetMail = smtp.messages.find((m) => m.includes("Reset your GQAT password"));
   assert.ok(resetMail, "the reset link was emailed");
   assert.ok(decodeParts(resetMail!).some((part) => part.includes(reset.url)), "the email holds the absolute link");
 

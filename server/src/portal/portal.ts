@@ -1,4 +1,4 @@
-// SpiderNetra Operations Portal: the business rules. Every HTTP route goes through this class, so authorization,
+// GQAT Operations Portal: the business rules. Every HTTP route goes through this class, so authorization,
 // tenant isolation, quotas, the assessment lifecycle and the audit trail are enforced in one place. Multi-step
 // changes run in a single SQLite write transaction (BEGIN IMMEDIATE), which also serializes quota reservations.
 import type { DatabaseSync } from "node:sqlite";
@@ -944,7 +944,7 @@ export class Portal {
       this.run("INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)", orgId, user.id, at);
       const snap = this.toPlan(free);
       this.run("INSERT INTO subscriptions (org_id, plan_id, status, period_start, period_end, grace_days, billing, credits_total, plan_snapshot, created_at, updated_at, term_id) VALUES (?, ?, 'active', ?, ?, 0, 'free', ?, ?, ?, ?, ?)", orgId, free.id, at, this.iso(snap.validityDays * DAY), snap.scanQuota, JSON.stringify(snap), at, at, newId("term"));
-      this.run("INSERT INTO projects (id, org_id, name, description, environment, created_by, created_at) VALUES (?, ?, 'My scans', 'Sites scanned from the SpiderNetra extension.', 'qa', ?, ?)", newId("prj"), orgId, user.id, at);
+      this.run("INSERT INTO projects (id, org_id, name, description, environment, created_by, created_at) VALUES (?, ?, 'My scans', 'Sites scanned from the GQAT extension.', 'qa', ?, ?)", newId("prj"), orgId, user.id, at);
       this.audit({ kind: "user", user, role: "owner" }, { action: "account.register", resourceType: "user", resourceId: user.id, orgId, details: { source: input.source, plan: snap.name, scans: snap.scanQuota } });
       return user;
     });

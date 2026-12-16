@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SpiderNetra</title>
+  <title>GQAT</title>
   <link rel="stylesheet" href="panel.css">
 </head>
 <body>
   <header class="top">
     <img src="icons/logo.svg" width="30" height="30" alt="">
-    <h1>SpiderNetra</h1>
+    <h1>GQAT</h1>
     <span id="state-pill" class="pill pill-idle" role="status" aria-live="polite">Idle</span>
   </header>
 
@@ -39,7 +39,7 @@
       </div>
       <p id="signup-error" class="error" role="alert" hidden></p>
       <div class="actions"><button type="submit" class="btn btn-primary">Create free account</button></div>
-      <p class="hint small">The same account signs in to the SpiderNetra portal. Free plan: 1 URL scan. Paid plans: weekly, monthly or yearly.</p>
+      <p class="hint small">The same account signs in to the GQAT portal. Free plan: 1 URL scan. Paid plans: weekly, monthly or yearly.</p>
     </form>
     <form id="forgot-form" class="auth-form" novalidate hidden>
       <h2>Reset your password</h2>
@@ -50,7 +50,7 @@
     </form>
     <details class="server">
       <summary>Server</summary>
-      <div class="field"><label for="auth-server">SpiderNetra server address</label><input id="auth-server" type="url" spellcheck="false" placeholder="https://portal.spidernetra.example"></div>
+      <div class="field"><label for="auth-server">GQAT server address</label><input id="auth-server" type="url" spellcheck="false" placeholder="https://gqat.trever.si"></div>
     </details>
   </section>
 
@@ -166,7 +166,7 @@
         <span class="sev sev-minor"><b id="c-minor">0</b> minor</span>
         <span class="sev sev-info"><b id="c-info">0</b> info</span>
       </div>
-      <p id="scan-window-note" class="hint small" hidden>Firefox runs the scan in its own SpiderNetra window, and that is where the spider walks. If you can't see it, click the Firefox icon on the taskbar.</p>
+      <p id="scan-window-note" class="hint small" hidden>Firefox runs the scan in its own GQAT window, and that is where the spider walks. If you can't see it, click the Firefox icon on the taskbar.</p>
       <div class="actions live-actions">
         <button type="button" id="stop-live" class="btn btn-stop" hidden>Stop run</button>
       </div>
@@ -215,15 +215,15 @@
         <hr class="sep">
         <div class="field">
           <label for="service-url">AI service URL <span class="hint">optional, for the AI brain</span></label>
-          <input id="service-url" type="url" spellcheck="false" placeholder="https://api.netras.example">
+          <input id="service-url" type="url" spellcheck="false" placeholder="https://gqat.trever.si">
         </div>
         <div class="field">
           <label for="licence">Licence key</label>
           <div class="inline">
-            <input id="licence" type="password" autocomplete="off" spellcheck="false" placeholder="ns_live_…">
+            <input id="licence" type="password" autocomplete="off" spellcheck="false" placeholder="gq_live_…">
             <button type="button" id="show-licence" class="btn btn-ghost" aria-pressed="false">Show</button>
           </div>
-          <p class="hint small">A SpiderNetra licence key (ns_live_…) from your administrator, not an Anthropic key. Not needed when an Anthropic key is set above. Stored only in this browser (chrome.storage.local). Sent only to the service URL above.</p>
+          <p class="hint small">A GQAT licence key (gq_live_…) from your administrator, not an Anthropic key. Not needed when an Anthropic key is set above. Stored only in this browser (chrome.storage.local). Sent only to the service URL above.</p>
         </div>
         <label class="check"><input type="checkbox" id="offline"><span><b>Offline mode</b><small>Use the built-in rule brain and never contact Anthropic or the service. Used automatically when neither key is set.</small></span></label>
         <div class="actions">

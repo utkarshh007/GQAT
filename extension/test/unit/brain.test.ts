@@ -65,14 +65,14 @@ test("remote brain sends exactly the documented shapes with the licence key", as
   const calls = fakeFetch((url) =>
     url.endsWith("/v1/decide") ? { status: 200, body: { action: { kind: "click", target: "n2" }, reason: "r" } } : url.endsWith("/v1/judge") ? { status: 200, body: { issues: [] } } : { status: 200, body: { summary: "All good." } },
   );
-  const b = new RemoteBrain("https://svc.test/", "ns_live_x", new LocalBrain());
+  const b = new RemoteBrain("https://svc.test/", "gq_live_x", new LocalBrain());
   assert.deepEqual((await b.decide(req())).action, { kind: "click", target: "n2" });
   await b.judge({ runId: "r1", page });
   const f: Finding = { id: "f", mode: "ui", severity: "minor", kind: "k", title: "t", detail: "d", url: "u", at: "a", steps: ["s"], screenshot: "data:image/jpeg;base64,AA" };
   const stats = buildStats([f], { actions: 1, pages: 1, endpoints: 0, durationSeconds: 1 });
   assert.equal((await b.report("r1", [f], stats, ["https://a.test"])).summary, "All good.");
   assert.equal(calls[0]!.url, "https://svc.test/v1/decide");
-  assert.equal((calls[0]!.init.headers as Record<string, string>).Authorization, "Bearer ns_live_x");
+  assert.equal((calls[0]!.init.headers as Record<string, string>).Authorization, "Bearer gq_live_x");
   assert.deepEqual(Object.keys(JSON.parse(calls[0]!.init.body as string)).sort(), ["budget", "goal", "history", "mode", "page", "runId", "safety", "scope"]);
   const report = JSON.parse(calls[2]!.init.body as string);
   assert.deepEqual(Object.keys(report).sort(), ["findings", "runId", "stats"]);

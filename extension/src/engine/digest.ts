@@ -102,7 +102,7 @@ export function buildDigest(raw: RawPage, level: SafetyLevel): PageInfo {
 const CARD = /\b(?:\d[ -]?){13,19}\b/g;
 
 /**
- * Removes secrets before a digest leaves the browser for the Netras service: the configured passwords, anything shaped
+ * Removes secrets before a digest leaves the browser for the GQAT service: the configured passwords, anything shaped
  * like a card number, and the values of password/card-like fields (labels are kept). Text is truncated.
  */
 export function sanitizeDigest(d: PageDigest, secrets: string[]): PageDigest {
@@ -135,11 +135,11 @@ export function describeControl(c: Pick<RawControl, "tag" | "role" | "text" | "a
 
 /**
  * Runs inside the tested page. Must be self-contained (it is stringified). Marks every interactive element with a
- * stable data-netras-id and returns raw facts about controls, forms, links and visible errors.
+ * stable data-gqat-id and returns raw facts about controls, forms, links and visible errors.
  */
 export function PAGE_READER(): RawPage {
-  const w = window as unknown as { __netras?: { mut: number; next: number; cls: number; obs?: boolean } };
-  const st = (w.__netras = w.__netras || { mut: 0, next: 1, cls: 0 });
+  const w = window as unknown as { __gqat?: { mut: number; next: number; cls: number; obs?: boolean } };
+  const st = (w.__gqat = w.__gqat || { mut: 0, next: 1, cls: 0 });
   if (!st.obs && document.body) {
     st.obs = true;
     new MutationObserver((m) => {
@@ -154,10 +154,10 @@ export function PAGE_READER(): RawPage {
     return cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.05;
   };
   const idOf = (el: Element) => {
-    let id = el.getAttribute("data-netras-id");
+    let id = el.getAttribute("data-gqat-id");
     if (!id) {
       id = "n" + st.next++;
-      el.setAttribute("data-netras-id", id);
+      el.setAttribute("data-gqat-id", id);
     }
     return id;
   };

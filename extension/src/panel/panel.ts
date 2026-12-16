@@ -132,7 +132,7 @@ $("run-form").addEventListener("submit", async (e) => {
   // Host access for the scope only, asked at the moment of use (this handler runs in the click's user gesture).
   try {
     const granted = await chrome.permissions.request({ origins: permissionPatterns(cfg.scope) });
-    if (!granted) return runError("SpiderNetra needs permission for the scope's sites to test them.");
+    if (!granted) return runError("GQAT needs permission for the scope's sites to test them.");
   } catch (err) {
     return runError(`Permission request failed: ${(err as Error).message}`);
   }
@@ -228,7 +228,7 @@ function renderStatus(): void {
   $("stop").hidden = !running;
   $("stop-live").hidden = !running;
   $("scan-window-note").hidden = !(__FIREFOX__ && running);
-  if (__FIREFOX__) $("run-footnote").textContent = "Firefox runs the scan in its own SpiderNetra window (through the SpiderNetra Bridge). Closing the sidebar does not stop the run.";
+  if (__FIREFOX__) $("run-footnote").textContent = "Firefox runs the scan in its own GQAT window (through the GQAT Bridge). Closing the sidebar does not stop the run.";
   const lc = $("live-count");
   lc.hidden = !status.findings.length;
   lc.textContent = String(status.findings.length);
@@ -450,7 +450,7 @@ $("reports").addEventListener("click", async (e) => {
   // An older background still running after an update doesn't know this request (an unpacked extension keeps its
   // old background until it is reloaded).
   if (!r || (!r.ok && r.error === "unknown message")) {
-    return alert("SpiderNetra was updated but its background is still the old version. Reload SpiderNetra on your browser's extensions page, then try again.");
+    return alert("GQAT was updated but its background is still the old version. Reload GQAT on your browser's extensions page, then try again.");
   }
   if (!r.ok) return alert(r.error);
   // Firefox saved the PDF itself, through its own Save dialog (or the tester cancelled it).
@@ -503,14 +503,14 @@ function readSettings(): Settings {
 function brainInWords(s: Settings): string {
   if (s.offline) return "the built-in rule brain (offline mode is on)";
   if (s.anthropicKey) return `Claude (${CLAUDE_MODELS.find((m) => m.id === s.anthropicModel)?.label.split(" — ")[0] ?? s.anthropicModel}) with your Anthropic key`;
-  if (s.licenceKey) return "the Netras service";
+  if (s.licenceKey) return "the GQAT service";
   return "the built-in rule brain";
 }
 
 /** A key pasted into the wrong box: an Anthropic key as the licence, or a licence as the Anthropic key. */
 function misplacedKey(s: Settings): string | null {
-  if (s.licenceKey && looksLikeAnthropicKey(s.licenceKey)) return "That is an Anthropic key, not a SpiderNetra licence key. Put it in the Anthropic API key field at the top, and leave the licence key empty.";
-  if (s.anthropicKey && /^ns_(live|test)_/.test(s.anthropicKey)) return "That is a SpiderNetra licence key, not an Anthropic key. Put it in the Licence key field.";
+  if (s.licenceKey && looksLikeAnthropicKey(s.licenceKey)) return "That is an Anthropic key, not a GQAT licence key. Put it in the Anthropic API key field at the top, and leave the licence key empty.";
+  if (s.anthropicKey && /^ns_(live|test)_/.test(s.anthropicKey)) return "That is a GQAT licence key, not an Anthropic key. Put it in the Licence key field.";
   if (s.anthropicKey && !s.anthropicKey.startsWith("sk-ant-")) return "That does not look like an Anthropic API key: they start with sk-ant-. Copy it again from console.anthropic.com → API Keys.";
   return null;
 }

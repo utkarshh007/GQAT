@@ -16,7 +16,7 @@ test("only the extension's own pages may send commands", () => {
 });
 
 test("in Firefox the extension's address is moz-extension://<install UUID>/ and the id is the add-on id", () => {
-  const FID = "spidernetra@netras.io";
+  const FID = "gqat@trever.si";
   const BASE = "moz-extension://1b2c3d4e-0000-4abc-8def-0123456789ab/";
   assert.equal(trustedSender({ id: FID, url: `${BASE}panel.html` }, FID, BASE), true);
   // Another add-on's page, a web page, or our id from a different install's address.

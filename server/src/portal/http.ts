@@ -33,7 +33,7 @@ export type PortalHttpDeps = {
   portal: Portal;
   readJson: (req: IncomingMessage) => Promise<unknown>;
   isAllowedExtensionOrigin: (origin: string) => boolean;
-  /** The portal's public origin (e.g. https://portal.example.com); when unset it is taken from the Host header. */
+  /** The portal's public origin (e.g. https://gqat.trever.si); when unset it is taken from the Host header. */
   publicOrigin?: string;
   secureCookies?: boolean;
   /** Account emails after a sign-up or sign-in; unset: none. */
@@ -213,9 +213,9 @@ export function portalRoutes(deps: PortalHttpDeps) {
       deps.mailer.send({
         to: user.email,
         kind: "password_reset",
-        subject: "Reset your SpiderNetra password",
-        text: `Hi ${user.name},\n\nAn administrator started a password reset for your SpiderNetra account.\n\nSet a new password here (the link works once, within 24 hours):\n${url}\n\nIf you did not expect this, reply to this email.\n\nThe SpiderNetra team`,
-        html: mailLayout("Reset your password", `<p>Hi ${escapeHtml(user.name)}, an administrator started a password reset for your SpiderNetra account.</p><p><a href="${escapeHtml(url)}" style="display:inline-block;background:#e10600;color:#ffffff;text-decoration:none;font-weight:600;padding:9px 16px;border-radius:6px">Set a new password</a></p><p class="small" style="color:#617086;font-size:13px">The link works once, within 24 hours. If you did not expect this, reply to this email.</p>`),
+        subject: "Reset your GQAT password",
+        text: `Hi ${user.name},\n\nAn administrator started a password reset for your GQAT account.\n\nSet a new password here (the link works once, within 24 hours):\n${url}\n\nIf you did not expect this, reply to this email.\n\nThe GQAT team`,
+        html: mailLayout("Reset your password", `<p>Hi ${escapeHtml(user.name)}, an administrator started a password reset for your GQAT account.</p><p><a href="${escapeHtml(url)}" style="display:inline-block;background:#e10600;color:#ffffff;text-decoration:none;font-weight:600;padding:9px 16px;border-radius:6px">Set a new password</a></p><p class="small" style="color:#617086;font-size:13px">The link works once, within 24 hours. If you did not expect this, reply to this email.</p>`),
       });
     }
     return { ...r, url, emailed: !!(deps.mailer?.enabled && user), note: deps.mailer?.enabled ? "The link was emailed to the user. It works once, for 24 hours." : "Outgoing email is off (Settings -> Email): send this link to the user yourself. It works once, for 24 hours." };

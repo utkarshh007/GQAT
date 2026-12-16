@@ -71,8 +71,8 @@ test("CORS verdicts", () => {
 });
 
 test("TRACE echo and soft 404s", () => {
-  assert.equal(traceEchoes("TRACE / HTTP/1.1\r\nHost: a.test\r\nX-Netras-Replay: p1", "X-Netras-Replay"), true);
-  assert.equal(traceEchoes("<!doctype html><title>Home</title>", "X-Netras-Replay"), false);
+  assert.equal(traceEchoes("TRACE / HTTP/1.1\r\nHost: a.test\r\nX-GQAT-Replay: p1", "X-GQAT-Replay"), true);
+  assert.equal(traceEchoes("<!doctype html><title>Home</title>", "X-GQAT-Replay"), false);
   const base = { status: 200, size: 5000, type: "text/html; charset=utf-8" };
   assert.equal(isSoft404({ status: 200, size: 5010, type: "text/html" }, base), true);
   assert.equal(isSoft404({ status: 200, size: 60, type: "text/plain" }, base), false);

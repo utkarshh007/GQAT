@@ -32,9 +32,9 @@ export type MeterKind = "decide" | "judge" | "report";
 
 export type MeterResult = { ok: true } | { ok: false; error: string };
 
-const KEY_PREFIX = "ns_live_";
+const KEY_PREFIX = "gq_live_";
 const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-export const KEY_PATTERN = /^ns_live_[0-9A-Za-z]{32}$/;
+export const KEY_PATTERN = /^gq_live_[0-9A-Za-z]{32}$/;
 
 /** n uniformly random base62 characters (rejection sampling, no modulo bias). */
 export function randomBase62(n: number): string {

@@ -2,7 +2,7 @@
 <html lang="hi-Latn">
 <head>
 <meta charset="utf-8">
-<title>SpiderNetra — Deployment Guide (Hinglish)</title>
+<title>GQAT — Deployment Guide (Hinglish)</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
   @page :first { margin: 0; }
@@ -70,15 +70,15 @@
 <div class="cover">
   <div class="band"></div>
   <div class="inner">
-    <div class="brand">Netras by Assurex</div>
-    <h1>SpiderNetra<br><span>Deployment Kit</span></h1>
-    <div class="sub"><b style="color:#fff">https://spider.netras.ai</b> — Hostinger server se lekar Chrome Web Store tak, aur aam user ke "install karo, login karo, scan karo" tak. Simple Hinglish, step by step.</div>
+    <div class="brand">GQAT by Assurex</div>
+    <h1>GQAT<br><span>Deployment Kit</span></h1>
+    <div class="sub"><b style="color:#fff">https://gqat.trever.si</b> — Hostinger server se lekar Chrome Web Store tak, aur aam user ke "install karo, login karo, scan karo" tak. Simple Hinglish, step by step.</div>
     <div class="toc">
       <div><b>0</b>Kit aur team: kaun kya karega</div>
       <div><b>1</b>Pehle samjho: 3 hisse</div>
       <div><b>2</b>Poora safar ek nazar mein</div>
       <div><b>3</b>Hostinger server + DNS</div>
-      <div><b>4</b>Server pe SpiderNetra chalana</div>
+      <div><b>4</b>Server pe GQAT chalana</div>
       <div><b>5</b>Email, payment, AI (optional)</div>
       <div><b>6</b>Admin portal: user management</div>
       <div><b>7</b>Extension ko store pe daalna</div>
@@ -90,8 +90,8 @@
       <div><b>13</b>Final launch checklist</div>
     </div>
   </div>
-  <div class="spider" style="color:#e4344a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="SpiderNetra"><g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><path d="M840 862 Q752 785 706 662 L768 446"/><path d="M1092 862 Q1180 785 1226 662 L1164 446"/><path d="M856 944 Q735 912 632 850 L547 646"/><path d="M1076 944 Q1197 912 1300 850 L1385 646"/><path d="M862 966 Q735 988 614 1052 L526 1268"/><path d="M1070 966 Q1197 988 1318 1052 L1406 1268"/><path d="M843 1028 Q745 1100 684 1208 Q700 1350 746 1482"/><path d="M1089 1028 Q1187 1100 1248 1208 Q1232 1350 1186 1482"/><path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/><ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/><path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg></div>
-  <div class="meta"><b>Version:</b> December 2026 &nbsp;·&nbsp; <b>Kiske liye:</b> SpiderNetra project team</div>
+  <div class="spider" style="color:#e4344a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="390 392 1151 1151" role="img" aria-label="GQAT"><g fill="none" stroke="currentColor" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"><path d="M840 862 Q752 785 706 662 L768 446"/><path d="M1092 862 Q1180 785 1226 662 L1164 446"/><path d="M856 944 Q735 912 632 850 L547 646"/><path d="M1076 944 Q1197 912 1300 850 L1385 646"/><path d="M862 966 Q735 988 614 1052 L526 1268"/><path d="M1070 966 Q1197 988 1318 1052 L1406 1268"/><path d="M843 1028 Q745 1100 684 1208 Q700 1350 746 1482"/><path d="M1089 1028 Q1187 1100 1248 1208 Q1232 1350 1186 1482"/><path d="M886 772 Q862 722 905 684"/><path d="M1046 772 Q1070 722 1027 684"/><ellipse cx="966" cy="866" rx="115" ry="118"/><ellipse cx="966" cy="1136" rx="146" ry="171"/><path d="M1055 1086 Q1078 1172 1030 1222" stroke-width="16"/><path d="M993 1251 L1005 1244" stroke-width="16"/></g></svg></div>
+  <div class="meta"><b>Version:</b> December 2026 &nbsp;·&nbsp; <b>Kiske liye:</b> GQAT project team</div>
 </div>
 
 <!-- ============ 0 ============ -->
@@ -100,10 +100,10 @@
   <table>
     <tr><th style="width:38%">File</th><th>Kya hai</th></tr>
     <tr><td><code>README.txt</code></td><td>Shuru kahan se karein — 1 minute ka note</td></tr>
-    <tr><td><code>SpiderNetra-Deployment-Guide.pdf</code></td><td>Yeh guide — poora safar step by step</td></tr>
-    <tr><td><code>env.production.template</code></td><td>Server ki settings file, <code>spider.netras.ai</code> pehle se bhara. Isme secrets <b>nahi</b> hain — woh server pe bharne hain</td></tr>
+    <tr><td><code>GQAT-Deployment-Guide.pdf</code></td><td>Yeh guide — poora safar step by step</td></tr>
+    <tr><td><code>env.production.template</code></td><td>Server ki settings file, <code>gqat.trever.si</code> pehle se bhara. Isme secrets <b>nahi</b> hain — woh server pe bharne hain</td></tr>
     <tr><td><code>server-commands.txt</code></td><td>Server ki saari commands, sahi order mein, copy-paste ke liye</td></tr>
-    <tr><td><code>SpiderNetra-User-Guide.pdf</code></td><td>Ek page — aam users ko bhejne ke liye (install → login → scan)</td></tr>
+    <tr><td><code>GQAT-User-Guide.pdf</code></td><td>Ek page — aam users ko bhejne ke liye (install → login → scan)</td></tr>
   </table>
 
   <h3>Kaun kya karega</h3>
@@ -118,7 +118,7 @@
   <table>
     <tr><th style="width:38%">Cheez</th><th>Kisko</th></tr>
     <tr><td>Hostinger login / VPS root password</td><td>Sirf server owner</td></tr>
-    <tr><td>GitHub repo access (<code>MaRk-Evil/netras-spider</code>)</td><td>Server owner, developer, publisher</td></tr>
+    <tr><td>GitHub repo access (<code>MaRk-Evil/gqat-spider</code>)</td><td>Server owner, developer, publisher</td></tr>
     <tr><td>Gmail app password, Anthropic key, Razorpay keys</td><td>Server owner / portal admin — seedha server ya portal mein daalein</td></tr>
     <tr><td>Chrome Web Store / Edge / Firefox developer accounts</td><td>Extension publisher</td></tr>
   </table>
@@ -127,8 +127,8 @@
 
 <!-- ============ 1 ============ -->
 <section>
-  <div class="sec-head"><div class="sec-num">1</div><div><div class="kicker">Basics</div><h2>Pehle samjho: SpiderNetra ke 3 hisse</h2></div></div>
-  <p class="lead">SpiderNetra ek <b>browser extension</b> hai jo kisi website ko apne aap test karta hai — buttons dabata hai, forms bharta hai, security check karta hai, aur end mein ek PDF report deta hai. Isko logon tak pahunchane ke liye 3 cheezein chahiye:</p>
+  <div class="sec-head"><div class="sec-num">1</div><div><div class="kicker">Basics</div><h2>Pehle samjho: GQAT ke 3 hisse</h2></div></div>
+  <p class="lead">GQAT ek <b>browser extension</b> hai jo kisi website ko apne aap test karta hai — buttons dabata hai, forms bharta hai, security check karta hai, aur end mein ek PDF report deta hai. Isko logon tak pahunchane ke liye 3 cheezein chahiye:</p>
 
   <figure class="fig">
   <svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="13">
@@ -145,8 +145,8 @@
     <text x="110" y="226" text-anchor="middle" fill="#5d6170" font-size="11.5">liye, chhota helper</text>
     <!-- server -->
     <rect x="280" y="60" width="200" height="180" rx="14" fill="#16171d"/>
-    <text x="380" y="92" text-anchor="middle" font-weight="700" fill="#fff" font-size="14">① Netras Server</text>
-    <text x="380" y="116" text-anchor="middle" fill="#c9ccd6" font-size="11.5">spider.netras.ai</text>
+    <text x="380" y="92" text-anchor="middle" font-weight="700" fill="#fff" font-size="14">① GQAT Server</text>
+    <text x="380" y="116" text-anchor="middle" fill="#c9ccd6" font-size="11.5">gqat.trever.si</text>
     <rect x="300" y="132" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="154" text-anchor="middle" fill="#fff" font-size="12">Login · Plans · Limits</text>
     <rect x="300" y="174" width="160" height="34" rx="8" fill="#2a2b33"/><text x="380" y="196" text-anchor="middle" fill="#fff" font-size="12">Admin Portal (/portal)</text>
     <!-- ai -->
@@ -163,7 +163,7 @@
 
   <table>
     <tr><th style="width:22%">Hissa</th><th>Kya karta hai</th><th style="width:24%">Kaun lagata hai</th></tr>
-    <tr><td><b>① Netras Server</b></td><td>User ka login, account, plan, "kitne scan bache", admin portal. Ek hi chhota server, ek hi database file.</td><td>Aap — sirf <b>ek baar</b></td></tr>
+    <tr><td><b>① GQAT Server</b></td><td>User ka login, account, plan, "kitne scan bache", admin portal. Ek hi chhota server, ek hi database file.</td><td>Aap — sirf <b>ek baar</b></td></tr>
     <tr><td><b>② Extension</b></td><td>Asli kaam: website kholna, test karna, report banana. Test user ke browser mein hi chalta hai.</td><td>Har user — store se ek click</td></tr>
     <tr><td><b>③ Bridge</b></td><td>Firefox extension ko "browser chalane" ki permission nahi deta, isliye yeh chhota program wo kaam karta hai.</td><td>Sirf Firefox users</td></tr>
   </table>
@@ -208,8 +208,8 @@
   <p class="lead">Yeh sab pehle se ready ho toh poora kaam bina rukawat ho jayega. Laal wale <b>zaroori</b> hain, hare wale baad mein bhi kar sakte ho.</p>
   <table>
     <tr><th>Cheez</th><th>Kyun</th><th>Andaazan kharcha</th><th></th></tr>
-    <tr><td><b>Domain</b> — <code>netras.ai</code></td><td>Extension ko pata hona chahiye server kahan hai. Bina https domain ke release ban hi nahi sakta.</td><td>Pehle se hai ✓</td><td><span class="pill req">Zaroori</span></td></tr>
-    <tr><td><b>Server (VPS)</b> — Linux, 1 CPU, 1 GB RAM</td><td>Netras server 24×7 chalne ke liye. DigitalOcean, Hetzner, AWS Lightsail, koi bhi.</td><td>₹400–1,000 / mahina</td><td><span class="pill req">Zaroori</span></td></tr>
+    <tr><td><b>Domain</b> — <code>trever.si</code></td><td>Extension ko pata hona chahiye server kahan hai. Bina https domain ke release ban hi nahi sakta.</td><td>Pehle se hai ✓</td><td><span class="pill req">Zaroori</span></td></tr>
+    <tr><td><b>Server (VPS)</b> — Linux, 1 CPU, 1 GB RAM</td><td>GQAT server 24×7 chalne ke liye. DigitalOcean, Hetzner, AWS Lightsail, koi bhi.</td><td>₹400–1,000 / mahina</td><td><span class="pill req">Zaroori</span></td></tr>
     <tr><td><b>Chrome Web Store developer account</b></td><td>Chrome users tak extension pahunchane ke liye.</td><td>$5 ek baar</td><td><span class="pill req">Zaroori</span></td></tr>
     <tr><td><b>Microsoft Partner Center</b> (Edge Add-ons)</td><td>Edge users ke liye.</td><td>Free</td><td><span class="pill opt">Achha hai</span></td></tr>
     <tr><td><b>Firefox Add-ons (AMO) account</b></td><td>Firefox users ke liye.</td><td>Free</td><td><span class="pill opt">Optional</span></td></tr>
@@ -223,50 +223,50 @@
 
 <!-- ============ 3 ============ -->
 <section class="tight">
-  <div class="sec-head"><div class="sec-num">3</div><div><div class="kicker">Phase 1</div><h2>Server lena aur spider.netras.ai jodna</h2></div></div>
-  <p class="lead">Domain <code>netras.ai</code> pehle se hai aur uska DNS <b>Hostinger</b> pe hai (nameservers <code>ns1/ns2.dns-parking.com</code>). Isliye server bhi <b>Hostinger VPS</b> lo — sab ek hi account mein rahega.</p>
+  <div class="sec-head"><div class="sec-num">3</div><div><div class="kicker">Phase 1</div><h2>Server lena aur gqat.trever.si jodna</h2></div></div>
+  <p class="lead">Domain <code>trever.si</code> pehle se hai aur uska DNS <b>Hostinger</b> pe hai (nameservers <code>ns1/ns2.dns-parking.com</code>). Isliye server bhi <b>Hostinger VPS</b> lo — sab ek hi account mein rahega.</p>
 
-  <div class="box tip"><b class="t">1 CPU / 1 GB RAM kaafi hai — admin portal ke saath bhi</b>Scan ka bhaari kaam user ke <b>browser</b> mein hota hai, server pe nahi. Server sirf login, plans, limits aur admin portal chalata hai: OS + Docker + Caddy + Netras milake ~500 MB. Hostinger ka sabse chhota plan <b>KVM 1</b> (isme 4 GB RAM milti hai) aaram se chalega. Upgrade tab karo jab CPU lagataar 80% se upar rahe — hPanel mein ek click, data wahin rehta hai.</div>
+  <div class="box tip"><b class="t">1 CPU / 1 GB RAM kaafi hai — admin portal ke saath bhi</b>Scan ka bhaari kaam user ke <b>browser</b> mein hota hai, server pe nahi. Server sirf login, plans, limits aur admin portal chalata hai: OS + Docker + Caddy + GQAT milake ~500 MB. Hostinger ka sabse chhota plan <b>KVM 1</b> (isme 4 GB RAM milti hai) aaram se chalega. Upgrade tab karo jab CPU lagataar 80% se upar rahe — hPanel mein ek click, data wahin rehta hai.</div>
 
   <h3>A. Hostinger VPS khareedo</h3>
   <ol class="steps">
-    <li><code>hostinger.com</code> pe <b>usi account</b> se login karo jisme <code>netras.ai</code> hai → <b>VPS</b> → <b>KVM 1</b> → period chuno → payment.</li>
+    <li><code>hostinger.com</code> pe <b>usi account</b> se login karo jisme <code>trever.si</code> hai → <b>VPS</b> → <b>KVM 1</b> → period chuno → payment.</li>
     <li>Setup screen: <b>Location</b> = India (Mumbai) · <b>Operating system</b> = <b>Plain OS → Ubuntu 24.04</b> (CyberPanel/cPanel wala option <b>mat</b> lena) · <b>Root password</b> = strong password, password manager mein save karo.</li>
     <li>5–10 minute baad hPanel → <b>VPS → Overview</b> mein <b>IPv4 address</b> dikhega (jaise <code>82.25.xx.xx</code>). Note karo.</li>
     <li>hPanel → VPS → <b>Security → Firewall</b>: agar koi rule bana hai toh ports <b>22</b> (login), <b>80</b> (certificate), <b>443</b> (https) <b>allow</b> karo. Koi firewall nahi bana = sab khula hai, kuch nahi karna.</li>
     <li>Laptop ke PowerShell se test karo: <code>ssh root@82.25.xx.xx</code> → <code>yes</code> → root password. <code>root@...:~#</code> dikha = aap server ke andar ho.</li>
   </ol>
 
-  <h3>B. spider.netras.ai ko server se jodo (DNS)</h3>
+  <h3>B. gqat.trever.si ko server se jodo (DNS)</h3>
   <ol class="steps">
-    <li>hPanel → <b>Domains</b> → <code>netras.ai</code> → <b>DNS / Nameservers</b> → <b>Manage DNS records</b>.</li>
+    <li>hPanel → <b>Domains</b> → <code>trever.si</code> → <b>DNS / Nameservers</b> → <b>Manage DNS records</b>.</li>
     <li>Naya record add karo:
       <table style="margin-top:6px"><tr><th>Type</th><th>Name</th><th>Points to</th><th>TTL</th></tr><tr><td>A</td><td><code>spider</code></td><td>VPS ka IPv4</td><td>300</td></tr></table>
-      <b>Sirf yeh naya record add karo.</b> <code>netras.ai</code> ke purane records mat chhedo — main website unhi se chalti hai.</li>
+      <b>Sirf yeh naya record add karo.</b> <code>trever.si</code> ke purane records mat chhedo — main website unhi se chalti hai.</li>
     <li>10–30 minute baad laptop ke PowerShell mein check karo:
-<pre>Resolve-DnsName spider.netras.ai      <span class="c"># jawab mein VPS ka IP aana chahiye</span></pre></li>
+<pre>Resolve-DnsName gqat.trever.si      <span class="c"># jawab mein VPS ka IP aana chahiye</span></pre></li>
   </ol>
 
 
-  <div class="box warn"><b class="t">Dhyaan do</b>DNS lagne se <b>pehle</b> server start mat karna (https certificate fail hoga) · SpiderNetra <b>ek hi server</b> pe chalao · <b>root password</b> sirf server sambhalne wale 1–2 logon ke paas — chat/email/WhatsApp pe kabhi nahi.</div>
+  <div class="box warn"><b class="t">Dhyaan do</b>DNS lagne se <b>pehle</b> server start mat karna (https certificate fail hoga) · GQAT <b>ek hi server</b> pe chalao · <b>root password</b> sirf server sambhalne wale 1–2 logon ke paas — chat/email/WhatsApp pe kabhi nahi.</div>
 </section>
 
 <!-- ============ 4 ============ -->
 <section class="tight">
-  <div class="sec-head"><div class="sec-num">4</div><div><div class="kicker">Phase 2</div><h2>Server pe SpiderNetra chalana</h2></div></div>
+  <div class="sec-head"><div class="sec-num">4</div><div><div class="kicker">Phase 2</div><h2>Server pe GQAT chalana</h2></div></div>
   <p class="lead">Server pe login karo (Windows pe <b>PowerShell</b> se: <code>ssh root@82.25.xx.xx</code>) aur yeh commands ek-ek karke chalao. Har command ke saath likha hai woh kya karti hai.</p>
 
   <h3>Step 1 — Docker install karo (ek baar)</h3>
 <pre>curl -fsSL https://get.docker.com | sh       <span class="c"># Docker = woh dabba jisme app chalta hai</span></pre>
 
   <h3>Step 2 — Code laao</h3>
-<pre>git clone -b feat/operations-portal https://github.com/MaRk-Evil/netras-spider.git spidernetra
-cd spidernetra</pre>
+<pre>git clone -b feat/operations-portal https://github.com/MaRk-Evil/gqat-spider.git gqat
+cd gqat</pre>
   <p style="font-size:9.6pt">Repo private hai toh GitHub username aur ek <b>personal access token</b> maangega (password nahi). Branch <code>feat/operations-portal</code> mein latest code hai; <code>main</code> mein merge hone ke baad <code>-b ...</code> hata dena.</p>
 
   <h3>Step 3 — Settings file banao</h3>
-<p>Kit mein <code>env.production.template</code> hai — usme <code>spider.netras.ai</code> pehle se bhara hai. Laptop ke PowerShell se (kit folder mein) server pe bhejo:</p>
-<pre>scp env.production.template root@82.25.xx.xx:/root/spidernetra/deploy/.env.production</pre>
+<p>Kit mein <code>env.production.template</code> hai — usme <code>gqat.trever.si</code> pehle se bhara hai. Laptop ke PowerShell se (kit folder mein) server pe bhejo:</p>
+<pre>scp env.production.template root@82.25.xx.xx:/root/gqat/deploy/.env.production</pre>
 <p>Phir server pe:</p>
 <pre>chmod 600 deploy/.env.production              <span class="c"># sirf root padh sake</span>
 openssl rand -hex 32                          <span class="c"># lamba secret banega — SETTINGS_KEY mein daalo</span>
@@ -274,9 +274,9 @@ nano deploy/.env.production                   <span class="c"># ACME_EMAIL aur S
 
   <table>
     <tr><th style="width:30%">Setting</th><th style="width:35%">Kya likhna hai</th><th>Matlab</th></tr>
-    <tr><td><code>DOMAIN</code></td><td><code>spider.netras.ai</code></td><td>Server address <span class="pill opt">bhara hua</span></td></tr>
-    <tr><td><code>ACME_EMAIL</code></td><td><code>ops@netras.ai</code></td><td>Certificate expiry ki mail yahan aayegi</td></tr>
-    <tr><td><code>PORTAL_ORIGIN</code></td><td><code>https://spider.netras.ai</code></td><td>Exact wahi address jo browser mein dikhega</td></tr>
+    <tr><td><code>DOMAIN</code></td><td><code>gqat.trever.si</code></td><td>Server address <span class="pill opt">bhara hua</span></td></tr>
+    <tr><td><code>ACME_EMAIL</code></td><td><code>ops@trever.si</code></td><td>Certificate expiry ki mail yahan aayegi</td></tr>
+    <tr><td><code>PORTAL_ORIGIN</code></td><td><code>https://gqat.trever.si</code></td><td>Exact wahi address jo browser mein dikhega</td></tr>
     <tr><td><code>NODE_ENV</code></td><td><code>production</code></td><td>Live mode, safety on</td></tr>
     <tr><td><code>COOKIE_SECURE</code></td><td><code>1</code></td><td>Login cookie sirf https pe</td></tr>
     <tr><td><code>SETTINGS_KEY</code></td><td>upar wala lamba secret</td><td>Email password ko lock karke rakhta hai</td></tr>
@@ -289,21 +289,21 @@ nano deploy/.env.production                   <span class="c"># ACME_EMAIL aur S
   <p>Pehli baar 2–5 minute lagte hain. Yeh apne aap https certificate bhi le leta hai.</p>
 
   <h3>Step 5 — Check karo ki chal raha hai</h3>
-<pre>curl https://spider.netras.ai/health
+<pre>curl https://gqat.trever.si/health
 <span class="c"># Jawab: {"ok":true,"version":"0.1.0","brain":"rules"}   ← "ok":true matlab sab theek</span></pre>
 
   <div style="break-inside:avoid;page-break-inside:avoid">
   <h3>Step 6 — Pehla admin (aap khud) banao</h3>
 <pre>docker compose -f deploy/docker-compose.prod.yml exec spider \
-  npm run create-admin -- aap@netras.ai "Aapka Naam" super_admin</pre>
-  <div class="box stop"><b class="t">Password sirf ek baar dikhega</b>Turant copy karo. Phir <code>https://spider.netras.ai/portal</code> kholo, login karo, <b>password badlo</b>, aur ek <b>doosra admin</b> bhi bana do — taaki ek password bhoolne pe aap lock na ho jao.</div>
+  npm run create-admin -- aap@trever.si "Aapka Naam" super_admin</pre>
+  <div class="box stop"><b class="t">Password sirf ek baar dikhega</b>Turant copy karo. Phir <code>https://gqat.trever.si/portal</code> kholo, login karo, <b>password badlo</b>, aur ek <b>doosra admin</b> bhi bana do — taaki ek password bhoolne pe aap lock na ho jao.</div>
   </div>
 </section>
 
 <!-- ============ 5 ============ -->
 <section>
   <div class="sec-head"><div class="sec-num">5</div><div><div class="kicker">Phase 3 · Optional</div><h2>Email, payment aur AI jodna</h2></div></div>
-  <p class="lead">Yeh teeno optional hain — inke bina bhi SpiderNetra chalta hai. Par aam users ke liye <b>email</b> bahut kaam ka hai (password bhool gaye toh reset link).</p>
+  <p class="lead">Yeh teeno optional hain — inke bina bhi GQAT chalta hai. Par aam users ke liye <b>email</b> bahut kaam ka hai (password bhool gaye toh reset link).</p>
 
   <div class="grid3">
     <div class="card"><h4>📧 Email</h4><p style="font-size:9.6pt">Welcome mail, sign-in alert, password reset.</p><span class="pill opt">Suggested</span></div>
@@ -321,7 +321,7 @@ nano deploy/.env.production                   <span class="c"># ACME_EMAIL aur S
 
   <h3>Payment (Razorpay)</h3>
   <p><code>.env.production</code> mein <code>PAYMENT_PROVIDER=razorpay</code> aur teen keys daalo (<code>RAZORPAY_KEY_ID</code>, <code>RAZORPAY_KEY_SECRET</code>, <code>RAZORPAY_WEBHOOK_SECRET</code>). Razorpay dashboard mein webhook set karo:</p>
-<pre>URL:    https://spider.netras.ai/api/v1/billing/webhooks/razorpay
+<pre>URL:    https://gqat.trever.si/api/v1/billing/webhooks/razorpay
 Events: payment.captured, order.paid, payment.failed, refund.processed</pre>
 
   <h3>Claude AI</h3>
@@ -333,12 +333,12 @@ Events: payment.captured, order.paid, payment.failed, refund.processed</pre>
 <!-- ============ 6 ============ -->
 <section>
   <div class="sec-head"><div class="sec-num">6</div><div><div class="kicker">Admin portal</div><h2>User management — portal se sab kaise sambhalein</h2></div></div>
-  <p class="lead">Portal <code>https://spider.netras.ai/portal</code> pe khulta hai. Ismein do duniya hain: <b>aapki team</b> (platform admins) aur <b>customers</b> (organizations aur unke members).</p>
+  <p class="lead">Portal <code>https://gqat.trever.si/portal</code> pe khulta hai. Ismein do duniya hain: <b>aapki team</b> (platform admins) aur <b>customers</b> (organizations aur unke members).</p>
 
   <figure class="fig">
   <svg viewBox="0 0 720 210" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12">
     <rect x="200" y="8" width="320" height="58" rx="12" fill="#16171d"/>
-    <text x="360" y="32" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">Netras team (platform admins)</text>
+    <text x="360" y="32" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">GQAT team (platform admins)</text>
     <text x="360" y="52" text-anchor="middle" fill="#ff8a9a" font-size="11">super_admin · operations · billing · auditor</text>
     <line x1="360" y1="66" x2="360" y2="86" stroke="#5d6170" stroke-width="2"/>
     <line x1="120" y1="86" x2="600" y2="86" stroke="#5d6170" stroke-width="2"/>
@@ -427,10 +427,10 @@ Events: payment.captured, order.paid, payment.failed, refund.processed</pre>
 
   <h3>Step 1 — Release build banao (apne computer pe)</h3>
   <p>Pehle <code>extension/manifest.json</code> mein <code>"version"</code> badhao (jaise 1.0.2 → 1.0.3). Store same version dobara accept nahi karta. Phir PowerShell mein:</p>
-<pre>cd netras-spider\extension
+<pre>cd gqat-spider\extension
 npm install
-$env:SERVICE_URL="https://spider.netras.ai"; npm run release       <span class="c"># Chrome / Edge / Opera zip</span>
-$env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="c"># Firefox zip</span></pre>
+$env:SERVICE_URL="https://gqat.trever.si"; npm run release       <span class="c"># Chrome / Edge / Opera zip</span>
+$env:SERVICE_URL="https://gqat.trever.si"; npm run zip:firefox   <span class="c"># Firefox zip</span></pre>
   <p>Yeh zip ke andar aapka server address daal deta hai, aur khud check karta hai ki address galat (localhost, http) toh nahi. Agar galat hai toh ruk jaata hai — yeh achhi baat hai.</p>
 
   <h3>Step 2 — Chrome Web Store pe upload</h3>
@@ -487,7 +487,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
 
   <div class="box stop">
     <b class="t">Fix 2 — Sirf login karne se AI nahi milta</b>
-    <p>Abhi extension mein login se <b>scan chalta hai</b> (plan aur limit server check karta hai), lekin Claude AI wala smart brain tabhi chalta hai jab user Settings mein <b>licence key</b> (<code>ns_live_…</code>) ya apni <b>Anthropic key</b> daale. Sirf login kiya → built-in rules wala brain. Aam user yeh keys nahi samjhega.</p>
+    <p>Abhi extension mein login se <b>scan chalta hai</b> (plan aur limit server check karta hai), lekin Claude AI wala smart brain tabhi chalta hai jab user Settings mein <b>licence key</b> (<code>gq_live_…</code>) ya apni <b>Anthropic key</b> daale. Sirf login kiya → built-in rules wala brain. Aam user yeh keys nahi samjhega.</p>
     <p><b>Fix:</b> extension ko login token se hi server ka AI use karne do, taaki login ke baad kuch aur na daalna pade — yeh bhi code change hai.</p>
   </div>
 
@@ -507,7 +507,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
       <rect width="165" height="230" rx="12" fill="#fff" stroke="#e3e5ea"/>
       <rect width="165" height="26" rx="12" fill="#f1f2f5"/><circle cx="14" cy="13" r="4" fill="#e4344a"/><circle cx="26" cy="13" r="4" fill="#f5b400"/><circle cx="38" cy="13" r="4" fill="#15803d"/>
       <rect x="18" y="45" width="50" height="50" rx="10" fill="#fde7ea"/><text x="43" y="78" text-anchor="middle" font-size="24">🕷</text>
-      <text x="78" y="64" font-weight="700" font-size="12">SpiderNetra</text><text x="78" y="82" fill="#5d6170" font-size="10">Netras by Assurex</text>
+      <text x="78" y="64" font-weight="700" font-size="12">GQAT</text><text x="78" y="82" fill="#5d6170" font-size="10">GQAT by Assurex</text>
       <text x="18" y="118" fill="#5d6170" font-size="10">★★★★★ · QA &amp; Security</text>
       <rect x="18" y="140" width="129" height="34" rx="17" fill="#1d4ed8"/><text x="82" y="162" text-anchor="middle" fill="#fff" font-weight="700">Add to Chrome</text>
       <text x="82" y="210" text-anchor="middle" font-weight="700" font-size="13">1. Store se Add</text>
@@ -520,7 +520,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
       <rect x="95" y="9" width="22" height="22" rx="5" fill="#fff" stroke="#c9ccd6"/><text x="106" y="25" text-anchor="middle" font-size="13">🧩</text>
       <rect x="124" y="7" width="28" height="26" rx="6" fill="#fde7ea" stroke="#e4344a" stroke-width="2"/><text x="138" y="25" text-anchor="middle" font-size="14">🕷</text>
       <text x="20" y="80" fill="#5d6170" font-size="11">Puzzle 🧩 icon dabao</text>
-      <text x="20" y="100" fill="#5d6170" font-size="11">→ SpiderNetra ke aage</text>
+      <text x="20" y="100" fill="#5d6170" font-size="11">→ GQAT ke aage</text>
       <text x="20" y="120" fill="#5d6170" font-size="11">📌 pin dabao.</text>
       <text x="20" y="150" fill="#5d6170" font-size="11">Ab laal spider icon</text>
       <text x="20" y="170" fill="#5d6170" font-size="11">hamesha dikhega.</text>
@@ -555,8 +555,8 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
   <h3>User ke liye — simple instructions (copy-paste karke bhejo)</h3>
   <div class="box">
     <ol class="steps" style="margin:0">
-      <li><b>Install:</b> Chrome Web Store (ya Edge Add-ons) pe "SpiderNetra" kholo → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
-      <li><b>Pin karo:</b> browser ke upar puzzle 🧩 icon → SpiderNetra ke aage 📌. Ab laal spider icon toolbar pe dikhega.</li>
+      <li><b>Install:</b> Chrome Web Store (ya Edge Add-ons) pe "GQAT" kholo → <b>Add to Chrome</b> → <b>Add extension</b>.</li>
+      <li><b>Pin karo:</b> browser ke upar puzzle 🧩 icon → GQAT ke aage 📌. Ab laal spider icon toolbar pe dikhega.</li>
       <li><b>Account:</b> spider icon dabao → side panel khulega → <b>Create account</b> (naam, email, 12+ letters ka password) ya <b>Sign in</b>.</li>
       <li><b>Scan:</b> jis website ko test karna hai woh address daalo, kya test karna hai tick karo, time chuno (15 minute se 3 ghante), <b>Start</b> dabao.</li>
       <li><b>Report:</b> scan khatam hone pe <b>Download PDF</b> — har problem laal box mein highlight hoke dikhegi.</li>
@@ -569,7 +569,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
 <!-- ============ 10 ============ -->
 <section>
   <div class="sec-head"><div class="sec-num">10</div><div><div class="kicker">Firefox</div><h2>Firefox users ke liye</h2></div></div>
-  <p class="lead">Firefox mein ek extra step hai, kyunki Firefox extension ko khud browser chalane nahi deta. Iske liye user ko <b>SpiderNetra Bridge</b> install karna padta hai.</p>
+  <p class="lead">Firefox mein ek extra step hai, kyunki Firefox extension ko khud browser chalane nahi deta. Iske liye user ko <b>GQAT Bridge</b> install karna padta hai.</p>
 
   <figure class="fig">
   <svg viewBox="0 0 720 120" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial" font-size="12.5">
@@ -606,9 +606,9 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
   <div class="sec-head"><div class="sec-num">11</div><div><div class="kicker">Maintenance</div><h2>Roz ka kaam: backup, update, nigrani</h2></div></div>
 
   <div class="grid2">
-    <div class="card"><h4>💾 Backup (sabse zaroori)</h4><p style="font-size:9.6pt">Saara data <b>ek file</b> mein hai: <code>/data/netras.db</code>. Server kharab hua aur backup nahi hai = saare users, plans, history gaye. <b>Roz</b> backup lo, server ke <b>bahar</b> rakho, aur mahine mein ek baar <b>restore karke test</b> karo.</p></div>
+    <div class="card"><h4>💾 Backup (sabse zaroori)</h4><p style="font-size:9.6pt">Saara data <b>ek file</b> mein hai: <code>/data/gqat.db</code>. Server kharab hua aur backup nahi hai = saare users, plans, history gaye. <b>Roz</b> backup lo, server ke <b>bahar</b> rakho, aur mahine mein ek baar <b>restore karke test</b> karo.</p></div>
     <div class="card"><h4>🔄 Update</h4><p style="font-size:9.6pt">Naya code aaya? Pehle backup, phir:<br><code>git pull</code> aur Step 4 wali <code>docker compose ... up -d --build</code>. Kuch second ka downtime hoga.</p></div>
-    <div class="card"><h4>❤️ Health check</h4><p style="font-size:9.6pt"><code>https://spider.netras.ai/health</code> ko UptimeRobot (free) jaisi service se har 5 min check karwao. Down hua toh aapko mail aayegi.</p></div>
+    <div class="card"><h4>❤️ Health check</h4><p style="font-size:9.6pt"><code>https://gqat.trever.si/health</code> ko UptimeRobot (free) jaisi service se har 5 min check karwao. Down hua toh aapko mail aayegi.</p></div>
     <div class="card"><h4>👀 Portal pe nazar</h4><p style="font-size:9.6pt"><b>Audit</b> page: kisne kab login kiya, kaunse scan ruke. <b>Settings → Email</b> ka delivery log: mail ja rahi hai ya nahi.</p></div>
   </div>
 
@@ -616,9 +616,9 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
 <pre>docker compose -f deploy/docker-compose.prod.yml exec spider node -e '
   const { DatabaseSync } = require("node:sqlite");
   const out = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`;
-  const db = new DatabaseSync("/data/netras.db", { readOnly: true });
+  const db = new DatabaseSync("/data/gqat.db", { readOnly: true });
   db.exec(`VACUUM INTO &#39;${out}&#39;`); db.close(); console.log(out);'</pre>
-  <div class="box warn"><b class="t">Normal copy mat karna</b>Server chalte hue <code>netras.db</code> ko seedha copy karoge toh adhoori/kharab file milegi. Hamesha upar wali command se backup lo.</div>
+  <div class="box warn"><b class="t">Normal copy mat karna</b>Server chalte hue <code>gqat.db</code> ko seedha copy karoge toh adhoori/kharab file milegi. Hamesha upar wali command se backup lo.</div>
 
   <h3>Naya extension version kaise bhejein</h3>
   <ol class="steps">
@@ -635,15 +635,15 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
     <tr><th style="width:32%">Kya dikh raha hai</th><th style="width:34%">Kyun</th><th>Kya karo</th></tr>
     <tr><td>Extension: <b>"403 origin not allowed"</b></td><td><code>ALLOWED_EXTENSION_IDS</code> mein is extension ki ID nahi (Firefox mein kabhi nahi ho sakti)</td><td>ID add karo, ya Firefox chahiye toh setting khaali karo</td></tr>
     <tr><td><b>"Too many sign-ups"</b> jabki users kam hain</td><td>Caddy ke peeche sabka address ek dikhta hai</td><td>Section 8 ka Fix 1</td></tr>
-    <tr><td>https certificate nahi mila</td><td>DNS abhi nahi laga, ya port 80 band</td><td><code>ping spider.netras.ai</code> check karo, port 80 kholo, phir restart</td></tr>
+    <tr><td>https certificate nahi mila</td><td>DNS abhi nahi laga, ya port 80 band</td><td><code>ping gqat.trever.si</code> check karo, port 80 kholo, phir restart</td></tr>
     <tr><td>Site khulti hi nahi, khaali</td><td>Start command mein <code>--env-file</code> bhool gaye</td><td>Step 4 wali poori command dobara chalao</td></tr>
-    <tr><td>Portal login hota hai, par har save pe <b>403</b></td><td><code>PORTAL_ORIGIN</code> browser wale address se match nahi karta</td><td>Exact <code>https://spider.netras.ai</code> likho, restart</td></tr>
+    <tr><td>Portal login hota hai, par har save pe <b>403</b></td><td><code>PORTAL_ORIGIN</code> browser wale address se match nahi karta</td><td>Exact <code>https://gqat.trever.si</code> likho, restart</td></tr>
     <tr><td>Har page pe logout ho jaata hai</td><td>https nahi hai, ya cookie setting</td><td>https use karo, <code>COOKIE_SECURE=1</code></td></tr>
     <tr><td><code>/health</code> mein <code>"brain":"rules"</code></td><td>AI key server tak nahi pahunchi</td><td><code>.env.production</code> mein key daalo, restart</td></tr>
     <tr><td>Email nahi aa rahi</td><td>SMTP set nahi, ya Gmail ne mana kiya</td><td>Portal → Settings → Email → Test connection, delivery log padho</td></tr>
     <tr><td>Extension: <b>402</b> / "no scans left"</td><td>User ke plan ke scan khatam</td><td>Portal se plan badhao</td></tr>
     <tr><td>"Another scan is still running"</td><td>Pichla scan beech mein toot gaya</td><td>Apne aap clear hota hai, ya portal se cancel</td></tr>
-    <tr><td>Firefox: "needs the SpiderNetra Bridge"</td><td>Bridge install nahi, ya Firefox restart nahi kiya</td><td><code>install.ps1</code> chalao, Firefox poora band karke kholo</td></tr>
+    <tr><td>Firefox: "needs the GQAT Bridge"</td><td>Bridge install nahi, ya Firefox restart nahi kiya</td><td><code>install.ps1</code> chalao, Firefox poora band karke kholo</td></tr>
     <tr><td>Store ne extension reject kiya</td><td>Aksar permission ka reason ya privacy policy missing</td><td>Rejection mail padho, Section 7 ki table ke hisaab se reason likho, dobara bhejo</td></tr>
   </table>
   <div class="box tip"><b class="t">Logs dekhne ki command</b><code>docker compose -f deploy/docker-compose.prod.yml logs -f --tail=100 spider</code> — pehli line mein saari settings dikhti hain (brain, email, payments). Koi setting nahi lagi toh yahin pata chalega.</div>
@@ -656,7 +656,7 @@ $env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox   <span class="
 
   <div class="grid2">
     <div class="card"><h4>Server</h4><ul class="check">
-      <li><code>https://spider.netras.ai/health</code> pe <code>"ok":true</code>, aur lock 🔒 dikh raha hai</li>
+      <li><code>https://gqat.trever.si/health</code> pe <code>"ok":true</code>, aur lock 🔒 dikh raha hai</li>
       <li><code>NODE_ENV=production</code> set hai</li>
       <li><code>PORTAL_ORIGIN</code> exact https address hai</li>
       <li><code>SETTINGS_KEY</code> set hai aur kahin safe copy hai</li>

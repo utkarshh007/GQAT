@@ -1,6 +1,6 @@
-/* SpiderNetra Operations Portal.
-   Themed to match the Netras Tabletop platform: the tokens below are the same values as Tabletop's
-   app/globals.css (@theme block), which in turn come from netras.ai / assurex.co. Keep the two in step.
+/* GQAT Operations Portal.
+   Themed to match the GQAT Tabletop platform: the tokens below are the same values as Tabletop's
+   app/globals.css (@theme block), which in turn come from trever.si / assurex.co. Keep the two in step.
    Fonts are the Tabletop stack with local fallbacks: the portal's Content-Security-Policy is `default-src 'self'`
    and is deliberately NOT relaxed to reach Google Fonts, so Open Sans / Kumbh Sans apply when present and the
    system stack carries the rest. Self-host woff2 in this folder if exact type matters. */
@@ -25,7 +25,7 @@
   --muted: #617086;
   --faint: #94a3b8;
 
-  /* Brand — Assurex red, and the Netras navy used for the app chrome. */
+  /* Brand — Assurex red, and the GQAT navy used for the app chrome. */
   --brand: #e10600;
   --brand-hover: #b80500;
   --brand-ink: #ffffff;

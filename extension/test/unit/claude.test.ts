@@ -198,15 +198,15 @@ test("an Anthropic key saved in the licence field is moved to its own field", ()
   assert.equal(s.licenceKey, "");
   assert.equal(s.anthropicModel, "claude-opus-5-5");
   // A real licence key stays where it is, and a key already in its own field is not overwritten.
-  assert.equal(normalizeSettings({ licenceKey: "ns_live_abc12345" }).licenceKey, "ns_live_abc12345");
+  assert.equal(normalizeSettings({ licenceKey: "gq_live_abc12345" }).licenceKey, "gq_live_abc12345");
   assert.equal(normalizeSettings({ licenceKey: KEY, anthropicKey: "sk-ant-api03-other" + "y".repeat(30) }).anthropicKey, "sk-ant-api03-other" + "y".repeat(30));
   assert.equal(looksLikeAnthropicKey(KEY), true);
-  assert.equal(looksLikeAnthropicKey("ns_live_EXAMPLEexampleEXAMPLEexample0000"), false);
+  assert.equal(looksLikeAnthropicKey("gq_live_EXAMPLEexampleEXAMPLEexample0000"), false);
 });
 
 test("the report names the brain and model", () => {
   assert.equal(brainLabel("claude", "claude-sonnet-5-5"), "Claude (claude-sonnet-5-5), with your Anthropic key");
-  assert.equal(brainLabel("netras"), "Netras service");
+  assert.equal(brainLabel("gqat"), "GQAT service");
   assert.equal(brainLabel("local"), "built-in rules (offline)");
 });
 
@@ -271,7 +271,7 @@ test("the report shows the AI verdict on the finding, and keeps the scanner's se
   const f = secFinding({ aiReview: { verdict: "doubtful", note: "Echoed inside a JSON string <only>.", model: "claude-opus-5-5" } });
   const stats = buildStats([f], { actions: 1, pages: 1, endpoints: 0, durationSeconds: 60 });
   const rec: RunRecord = {
-    id: "run-1", tool: "SpiderNetra", version: "1.0.0", startedAt: "2026-12-09T00:00:00Z", endedAt: "2026-12-09T00:01:00Z",
+    id: "run-1", tool: "GQAT", version: "1.0.0", startedAt: "2026-12-09T00:00:00Z", endedAt: "2026-12-09T00:01:00Z",
     config: { scope: ["https://shop.test"], modes: ["security"], minutes: 1, safety: "safe", seed: 1, accounts: [] },
     brain: "claude", brainModel: "claude-opus-5-5", summary: "s", stats, coverage: { pages: [], endpoints: [], externalLinks: [], skippedRisky: [] }, findings: [f], stoppedBy: "time",
   };

@@ -1,4 +1,4 @@
-// "Acme Shop" demo: a deliberately buggy web app for proving SpiderNetra works. See DEFECTS.md.
+// "Acme Shop" demo: a deliberately buggy web app for proving GQAT works. See DEFECTS.md.
 // Static pages from public/ plus a small JSON API and a few server-rendered pages. Usage: node server.mjs [port]
 // (or PORT=4517). A second tiny "partner site" listens on port + 1 (target of a broken external link).
 import { createServer } from "node:http";

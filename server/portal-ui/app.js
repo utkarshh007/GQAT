@@ -1,4 +1,4 @@
-// SpiderNetra Operations Portal web app. No framework, no build step. All page content is built with DOM nodes and
+// GQAT Operations Portal web app. No framework, no build step. All page content is built with DOM nodes and
 // text nodes (never HTML strings), so data from the API cannot inject markup. Every action calls the API, which
 // enforces permissions; hiding a control here is only a convenience.
 
@@ -205,7 +205,7 @@ function shell(ctx, section, content) {
   return h("div", { class: "shell" },
     h("a", { class: "skip", href: "#main" }, "Skip to main content"),
     h("aside", { class: "side" },
-      h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Operations Portal"))),
+      h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "GQAT"), h("span", {}, "Operations Portal"))),
       options.length > 1 ? h("div", { class: "ctx" }, h("label", { for: "ctx" }, "Workspace"), h("select", { id: "ctx", onchange: (e) => (location.hash = e.target.value) }, options)) : null,
       h("nav", { class: "nav", "aria-label": "Sections" }, nav),
       h("div", { class: "who" }, h("b", {}, me.user.name), h("span", { class: "muted" }, me.user.email), h("div", {}, ctx.kind === "admin" ? pill("info", me.platform.role.replace(/_/g, " ")) : pill("info", ctx.org.role)), h("p", {}), h("button", { class: "btn btn-sm", onclick: logout }, "Sign out")),
@@ -246,7 +246,7 @@ function loginPage() {
       err.textContent = x.message;
     }
   });
-  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Operations Portal"))), h("h2", {}, "Sign in"), form, h("p", { class: "small muted", style: "margin-top:12px;text-align:center" }, "New to SpiderNetra? ", h("a", { href: "#/signup" }, "Create an account"), " (includes 1 free scan)")));
+  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "GQAT"), h("span", {}, "Operations Portal"))), h("h2", {}, "Sign in"), form, h("p", { class: "small muted", style: "margin-top:12px;text-align:center" }, "New to GQAT? ", h("a", { href: "#/signup" }, "Create an account"), " (includes 1 free scan)")));
 }
 
 function signupPage() {
@@ -275,14 +275,14 @@ function signupPage() {
       btn.disabled = false;
     }
   });
-  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Create your account"))), h("h2", {}, "Sign up"), h("p", { class: "small muted" }, "The same account works in the SpiderNetra extension. Your first URL scan is free."), form, h("p", { class: "small muted", style: "margin-top:12px;text-align:center" }, "Already have an account? ", h("a", { href: "#/login" }, "Sign in"))));
+  return h("div", { class: "auth" }, h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "GQAT"), h("span", {}, "Create your account"))), h("h2", {}, "Sign up"), h("p", { class: "small muted" }, "The same account works in the GQAT extension. Your first URL scan is free."), form, h("p", { class: "small muted", style: "margin-top:12px;text-align:center" }, "Already have an account? ", h("a", { href: "#/login" }, "Sign in"))));
 }
 
 function resetPage(token) {
   const err = h("p", { class: "error", role: "alert" });
   const password = h("input", { id: "password", type: "password", autocomplete: "new-password", required: true });
   const form = h("form", { novalidate: true }, h("div", { class: "field" }, h("label", { for: "password" }, "New password"), password, h("span", { class: "hint" }, "At least 12 characters, not only letters or only digits.")), err, h("button", { class: "btn btn-primary", type: "submit", style: "width:100%" }, "Set new password"));
-  const card = h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Reset password"))), h("h2", {}, "Choose a new password"), form);
+  const card = h("div", { class: "card" }, h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "GQAT"), h("span", {}, "Reset password"))), h("h2", {}, "Choose a new password"), form);
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     err.textContent = "";
@@ -325,7 +325,7 @@ async function acceptPage(token) {
     }
   });
   return h("div", { class: "auth" }, h("div", { class: "card" },
-    h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "SpiderNetra"), h("span", {}, "Operations Portal"))),
+    h("div", { class: "brand" }, h("img", { src: "/portal/logo.svg", alt: "" }), h("div", {}, h("b", {}, "GQAT"), h("span", {}, "Operations Portal"))),
     h("h2", {}, `Join ${info.orgName}`),
     h("dl", { class: "kv small", style: "margin-bottom:12px" }, h("dt", {}, "Email"), h("dd", {}, info.email), h("dt", {}, "Role"), h("dd", {}, info.role)),
     form,
@@ -892,7 +892,7 @@ async function adminEmail() {
   const sender = h("div", { class: "card" },
     h("h3", {}, "Sender"),
     h("div", { class: "grid g3" },
-      input("fromName", "From name", { value: s.fromName, placeholder: "SpiderNetra" }),
+      input("fromName", "From name", { value: s.fromName, placeholder: "GQAT" }),
       input("fromEmail", "From address", { value: s.fromEmail, placeholder: "no-reply@example.com", hint: "Also the envelope sender. Most providers require an address they have verified." }),
       input("replyTo", "Reply-To", { value: s.replyTo, placeholder: "optional" }),
     ),
@@ -1144,7 +1144,7 @@ function projectsBody(projects, ctx) {
       h("div", {}, h("h2", { style: "margin:0" }, p.name, " ", pill(p.environment === "production" ? "suspended" : "info", p.environment)), p.description ? h("p", { class: "muted small" }, p.description) : null),
       h("div", { class: "actions" },
         canScope ? h("button", { class: "btn btn-sm", onclick: async () => {
-          if (await ask({ title: `Authorize an origin for ${p.name}`, intro: "Only exact origins (scheme, host and port). SpiderNetra may test nothing else for this project.", fields: [
+          if (await ask({ title: `Authorize an origin for ${p.name}`, intro: "Only exact origins (scheme, host and port). GQAT may test nothing else for this project.", fields: [
             { name: "origin", label: "Origin", placeholder: "https://staging.example.com", required: true },
             { name: "includeSubdomains", label: "Also allow its subdomains", type: "checkbox", hint: "Only if every subdomain is yours and authorized for testing." },
             { name: "reason", label: "Why this origin may be tested", type: "textarea", required: true, hint: "For example: our QA environment, change ticket 1234." },
@@ -1189,7 +1189,7 @@ function usageBody(u) {
 
 async function orgPage(ctx, section, params) {
   const id = ctx.org.id;
-  const suspended = ctx.org.status !== "active" ? h("div", { class: "banner bad" }, "This organization is suspended: you can read its data, but changes and new assessments are not allowed. Contact SpiderNetra support.") : null;
+  const suspended = ctx.org.status !== "active" ? h("div", { class: "banner bad" }, "This organization is suspended: you can read its data, but changes and new assessments are not allowed. Contact GQAT support.") : null;
   const can = (p) => ctx.org.permissions.includes(p) && ctx.org.status === "active";
   if (section === "overview") {
     const d = await api(`/api/v1/orgs/${id}/overview`);
@@ -1204,14 +1204,14 @@ async function orgPage(ctx, section, params) {
         { name: "environment", label: "Environment", type: "select", value: "staging", options: ["development", "qa", "staging", "production"].map((e) => ({ value: e, label: e })) },
       ], submitLabel: "Create", submit: (v) => api(`/api/v1/orgs/${id}/projects`, { method: "POST", body: v }) })) route();
     } }, "New project") : null;
-    return [suspended, header("Projects", "Each project lists the origins SpiderNetra is authorized to test.", [create]), projectsBody(projects, ctx)];
+    return [suspended, header("Projects", "Each project lists the origins GQAT is authorized to test.", [create]), projectsBody(projects, ctx)];
   }
   if (section === "assessments") {
     const status = params.get("status") ?? "";
     const offset = Number(params.get("offset")) || 0;
     const data = await api(`/api/v1/orgs/${id}/assessments?${qs({ status, offset, limit: 25 })}`);
     const sel = h("select", { "aria-label": "Status", onchange: (e) => (location.hash = `#/org/${id}/assessments?${qs({ status: e.target.value })}`) }, ["", "running", "completed", "failed", "interrupted", "cancelled", "blocked"].map((s) => h("option", { value: s, selected: s === status }, s || "All statuses")));
-    return [suspended, header("Assessments", "Started from the SpiderNetra extension; results are reported here."), h("div", { class: "toolbar" }, sel), assessmentsTable(data.items, ctx), pager(data.total, offset, 25, (o) => `#/org/${id}/assessments?${qs({ status, offset: o })}`)];
+    return [suspended, header("Assessments", "Started from the GQAT extension; results are reported here."), h("div", { class: "toolbar" }, sel), assessmentsTable(data.items, ctx), pager(data.total, offset, 25, (o) => `#/org/${id}/assessments?${qs({ status, offset: o })}`)];
   }
   if (section === "team") {
     const [members, invitations] = await Promise.all([api(`/api/v1/orgs/${id}/members`), ctx.org.permissions.includes("members.invite") ? api(`/api/v1/orgs/${id}/invitations`) : Promise.resolve(null)]);
@@ -1237,13 +1237,13 @@ async function orgPage(ctx, section, params) {
   if (section === "installations") {
     const rows = await api(`/api/v1/orgs/${id}/installations`);
     const add = can("installations.manage") ? h("button", { class: "btn btn-primary", onclick: async () => {
-      const out = await ask({ title: "Register an extension installation", intro: "Creates a token for one SpiderNetra extension. Paste it into the extension's Settings.", fields: [{ name: "label", label: "Label", placeholder: "e.g. QA laptop – Priya", required: true }], submitLabel: "Create token", submit: (v) => api(`/api/v1/orgs/${id}/installations`, { method: "POST", body: v }) });
+      const out = await ask({ title: "Register an extension installation", intro: "Creates a token for one GQAT extension. Paste it into the extension's Settings.", fields: [{ name: "label", label: "Label", placeholder: "e.g. QA laptop – Priya", required: true }], submitLabel: "Create token", submit: (v) => api(`/api/v1/orgs/${id}/installations`, { method: "POST", body: v }) });
       if (out?.token) {
         await showSecret("Installation token", out.note, out.token);
         route();
       }
     } }, "Register installation") : null;
-    return [suspended, header("Extension installations", "Each SpiderNetra extension authenticates with its own revocable token.", [add]), installationsTable(rows, ctx)];
+    return [suspended, header("Extension installations", "Each GQAT extension authenticates with its own revocable token.", [add]), installationsTable(rows, ctx)];
   }
   if (section === "usage") return [suspended, header("Usage", "Current period and history, from the usage ledger."), usageBody(await api(`/api/v1/orgs/${id}/usage`))];
   if (section === "subscription") {
@@ -1264,7 +1264,7 @@ async function orgPage(ctx, section, params) {
       }
     };
     const paid = plans.filter((p) => !p.isFree);
-    return [suspended, header("Subscription", term ? "Your scan plan, what is left, and plans you can buy." : "Plan changes and renewals for organization plans are handled by SpiderNetra (manual billing)."),
+    return [suspended, header("Subscription", term ? "Your scan plan, what is left, and plans you can buy." : "Plan changes and renewals for organization plans are handled by GQAT (manual billing)."),
       h("div", { class: "grid g2" },
         h("div", { class: "card" }, h("h2", {}, sub?.planName ?? "No plan"), sub ? h("dl", { class: "kv" },
           h("dt", {}, "Status"), h("dd", {}, pill(sub.effectiveStatus)),
@@ -1286,7 +1286,7 @@ async function orgPage(ctx, section, params) {
       ),
       term && paid.length ? [
         h("h3", {}, "Plans"),
-        acc.canPurchase ? null : h("div", { class: "banner info" }, ctx.org.permissions.includes("organizations.update") ? "Online payment is not configured on this server yet. Contact SpiderNetra to change your plan." : "Only the workspace owner or an admin can buy a plan."),
+        acc.canPurchase ? null : h("div", { class: "banner info" }, ctx.org.permissions.includes("organizations.update") ? "Online payment is not configured on this server yet. Contact GQAT to change your plan." : "Only the workspace owner or an admin can buy a plan."),
         h("div", { class: "grid g3" }, paid.map((p) => h("div", { class: "card" },
           h("h2", {}, p.name),
           h("div", { class: "kpi", style: "border:0;padding:0" }, h("div", { class: "v" }, money(p.price, p.currency)), h("div", { class: "d" }, `for ${p.validityDays} days`)),
@@ -1294,7 +1294,7 @@ async function orgPage(ctx, section, params) {
           h("p", { class: "small muted" }, p.description),
           h("button", { class: "btn btn-primary", disabled: !acc.canPurchase, onclick: () => buy(p) }, sub?.planId === p.id ? "Renew" : "Buy"),
         ))),
-        h("p", { class: "small muted", style: "margin-top:8px" }, "Buying while a plan is active adds the new scans to your unused ones and extends from your current end date. Prices include applicable taxes as configured by SpiderNetra."),
+        h("p", { class: "small muted", style: "margin-top:8px" }, "Buying while a plan is active adds the new scans to your unused ones and extends from your current end date. Prices include applicable taxes as configured by GQAT."),
       ] : null,
       h("h3", {}, "Payments"),
       paymentsTable(pays.items, false),

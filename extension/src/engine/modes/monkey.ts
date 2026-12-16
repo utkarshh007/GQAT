@@ -160,7 +160,7 @@ export async function safeToPress(s: Session, risky: Map<string, string[]>, key:
   if (key !== "Enter" && key !== "Space" && key !== " ") return true;
   const f = await s
     .evaluate<{ id: string; tag: string; submit: string; pressable: boolean } | null>(
-      "(() => { const e = document.activeElement; if (!e || e === document.body) return null; const form = e.form || e.closest('form'); const sub = form && form.querySelector('button:not([type]), button[type=submit], input[type=submit]'); return { id: e.getAttribute('data-netras-id') || '', tag: e.tagName.toLowerCase(), submit: sub ? sub.getAttribute('data-netras-id') || '?' : '', pressable: /^(a|button|summary)$/i.test(e.tagName) || e.getAttribute('role') === 'button' || /^(submit|button|image|checkbox|radio)$/.test(e.type || '') }; })()",
+      "(() => { const e = document.activeElement; if (!e || e === document.body) return null; const form = e.form || e.closest('form'); const sub = form && form.querySelector('button:not([type]), button[type=submit], input[type=submit]'); return { id: e.getAttribute('data-gqat-id') || '', tag: e.tagName.toLowerCase(), submit: sub ? sub.getAttribute('data-gqat-id') || '?' : '', pressable: /^(a|button|summary)$/i.test(e.tagName) || e.getAttribute('role') === 'button' || /^(submit|button|image|checkbox|radio)$/.test(e.type || '') }; })()",
     )
     .catch(() => null);
   if (!f) return true;

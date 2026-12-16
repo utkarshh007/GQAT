@@ -3,10 +3,10 @@ import { describe, it } from "node:test";
 import { generateKey, hashKey, KEY_PATTERN, LicenceStore, PLANS, RateLimiter } from "../src/licences.ts";
 
 describe("licence keys", () => {
-  it("have the ns_live_ + 32 base62 format and are unique", () => {
+  it("have the gq_live_ + 32 base62 format and are unique", () => {
     const keys = new Set(Array.from({ length: 200 }, generateKey));
     assert.equal(keys.size, 200);
-    for (const k of keys) assert.match(k, /^ns_live_[0-9A-Za-z]{32}$/);
+    for (const k of keys) assert.match(k, /^gq_live_[0-9A-Za-z]{32}$/);
   });
 
   it("are stored only as a SHA-256 hash", () => {
@@ -27,7 +27,7 @@ describe("licence keys", () => {
     const store = new LicenceStore(":memory:");
     store.issue("Acme");
     assert.equal(store.findByKey(generateKey()), null);
-    assert.equal(store.findByKey("ns_live_short"), null);
+    assert.equal(store.findByKey("gq_live_short"), null);
     assert.equal(store.findByKey(""), null);
     assert.ok(!KEY_PATTERN.test("ns_test_" + "a".repeat(32)));
     store.close();

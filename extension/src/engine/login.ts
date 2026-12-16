@@ -179,7 +179,7 @@ export async function login(s: Session, acct: Account, opts: LoginOptions = {}):
 async function submit(s: Session, f: LoginFields): Promise<void> {
   if (f.submit && (await s.click(f.submit, false))) return;
   const field = f.pw ?? f.user;
-  if (field) await s.evaluate(`document.querySelector('[data-netras-id="${field.id}"]')?.focus()`).catch(() => {});
+  if (field) await s.evaluate(`document.querySelector('[data-gqat-id="${field.id}"]')?.focus()`).catch(() => {});
   await s.key("Enter");
 }
 

@@ -1,4 +1,4 @@
-# SpiderNetra: Chrome extension
+# GQAT: Chrome extension
 
 An AI QA tester for any web application. Open your app, click the spider in the toolbar, choose what to test and
 watch it work in the side panel. It explores every reachable page, tests forms with good and bad data, checks the UI at
@@ -6,7 +6,7 @@ desktop, tablet and phone sizes, runs seeded chaos (monkey) testing and replays 
 Every finding comes with steps to reproduce and a screenshot, and every run produces a report to download as HTML or
 PDF.
 
-The contract with the Netras service is in [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+The contract with the GQAT service is in [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 ## Install (load unpacked)
 
@@ -18,14 +18,14 @@ npm run build        # writes the unpacked extension to dist/
 
 1. Open your browser's extensions page (table below) and switch on **Developer mode**.
 2. Click **Load unpacked** and choose `extension/dist`.
-3. Pin **SpiderNetra** to the toolbar. Clicking the icon opens SpiderNetra.
+3. Pin **GQAT** to the toolbar. Clicking the icon opens GQAT.
 
 ### Supported browsers
 
-SpiderNetra drives the tested tab through the browser's DevTools protocol (the `debugger` extension API), which every
+GQAT drives the tested tab through the browser's DevTools protocol (the `debugger` extension API), which every
 Chromium-based browser provides. Version 116 or later of the browser's Chromium engine is needed.
 
-| Browser | Extensions page | Where SpiderNetra opens | Store |
+| Browser | Extensions page | Where GQAT opens | Store |
 |---|---|---|---|
 | Google Chrome | `chrome://extensions` | Side panel | Chrome Web Store |
 | Microsoft Edge | `edge://extensions` | Side panel | Microsoft Edge Add-ons |
@@ -34,19 +34,19 @@ Chromium-based browser provides. Version 116 or later of the browser's Chromium 
 | Opera, Opera GX | `opera://extensions` | Its own window, next to the tab | Opera Add-ons, or Chrome Web Store |
 | Arc and other Chromium browsers | the browser's extensions page | Side panel if the browser has one, otherwise its own window | Chrome Web Store |
 
-In browsers without a side panel, clicking the icon opens SpiderNetra in a small window tied to the tab it was clicked
+In browsers without a side panel, clicking the icon opens GQAT in a small window tied to the tab it was clicked
 on; clicking again brings that window to the front.
 
-**Firefox and Safari are not supported.** Neither lets extensions use the DevTools protocol, which SpiderNetra needs to
+**Firefox and Safari are not supported.** Neither lets extensions use the DevTools protocol, which GQAT needs to
 click, type, capture network traffic and take evidence screenshots in the tested tab. To test a site that targets
-Firefox or Safari users, run SpiderNetra from any Chromium browser; the findings (forms, accessibility, security
+Firefox or Safari users, run GQAT from any Chromium browser; the findings (forms, accessibility, security
 headers, APIs) don't depend on the browser.
 
 ## Account and plans
 
-Scanning needs a SpiderNetra account (the same account as the Ops Portal; see `server/PORTAL.md`).
+Scanning needs a GQAT account (the same account as the Ops Portal; see `server/PORTAL.md`).
 
-- **Sign in / Create account** appear when the panel opens signed out. Under **Server**, set the SpiderNetra server
+- **Sign in / Create account** appear when the panel opens signed out. Under **Server**, set the GQAT server
   address (https; plain http only for a server on this computer). New accounts get the **Free** plan: 1 URL scan.
 - The **Run** tab shows the plan, the scans left and the expiry date. One run on one target URL is one scan, however
   many pages it visits. Before each run the extension reserves the scan with the server; the server decides whether
@@ -168,11 +168,11 @@ Always on, whatever the brain suggests:
 - `confirm()` dialogs are dismissed (except at Full); new tabs the page opens are closed.
 - The panel warns when the scope looks like production (no "test", "staging", "dev", "qa", "uat", "localhost"…).
 - **Passwords** are only typed into the login page of a configured test account, never anywhere else, never into
-  monkey input, never written to reports or logs and never sent to the Netras service. Page text sent to the
+  monkey input, never written to reports or logs and never sent to the GQAT service. Page text sent to the
   service is truncated to 4,000 characters, with configured passwords and card-like numbers removed.
 - Everything skipped for safety is listed in the report under "Skipped for safety".
 
-## Offline mode and the Netras service
+## Offline mode and the GQAT service
 
 The spider's "brain" chooses the next action when exploring freely, judges whether a page looks broken and writes the
 report's executive summary.
@@ -182,7 +182,7 @@ report's executive summary.
 - **Your own Anthropic key**: in **Settings**, paste an Anthropic API key (`sk-ant-…`, from console.anthropic.com →
   API Keys), choose a Claude model, press **Test key** (it looks the model up, spending no tokens), then **Save**. The
   extension then calls the Anthropic Messages API itself, from this browser: the key and the page never pass through
-  the Netras service, and usage is billed to that Anthropic account. It uses the service's prompts and safety checks,
+  the GQAT service, and usage is billed to that Anthropic account. It uses the service's prompts and safety checks,
   and removes secrets from page content before sending it (`engine/privacy.ts`). This takes priority over a licence
   key. A key Anthropic refuses, or an account out of credit, puts the rest of the run on the built-in rules, and the
   log says why.
@@ -193,7 +193,7 @@ addresses only; the probes do all typing and submitting), so the probes test mor
 also gives each security finding a second opinion after the scan — *Confirmed*, *Likely* or *Doubtful — check by
 hand* — judged from the recorded evidence and shown on the finding in the report. The review never adds, removes or
 re-grades a finding. It always writes the executive summary. The other modes run built-in checks.
-- **Netras service**: in **Settings**, set the service URL (default `https://api.netras.example`) and your licence key,
+- **GQAT service**: in **Settings**, set the service URL (default `https://gqat.trever.si`) and your licence key,
   then **Save**. **Test connection** calls `GET /v1/me` and shows your plan, this month's usage and limits. The key
   is stored only in this browser (`chrome.storage.local`) and is sent only to that URL as `Authorization: Bearer …`.
 
@@ -215,7 +215,7 @@ npm run typecheck   # tsc --noEmit
 npm test            # unit tests (node:test): risky controls, scope, digest, inputs, de-duplication, reports, brain
 npm run e2e         # builds, launches Chrome with the extension against ../demo-app, asserts the planted defects
 npm run icons       # redraw icons/ (red spider on white, 16/32/48/128 px)
-npm run zip         # builds and writes netras-spider-<version>.zip for the Chrome Web Store
+npm run zip         # builds and writes gqat-spider-<version>.zip for the Chrome Web Store
 ```
 
 Layout: `src/background.ts` (service worker: runs, `chrome.debugger`, reports), `src/engine/` (session, CDP actions,
@@ -230,13 +230,13 @@ ignores `--load-extension` since version 137), starts a 4-minute offline run fro
 all five modes at the Standard level and a test account, and asserts that it finds at least 8 of the 10 planted
 defects, that every finding has steps, that the password never appears in the report, and that the "Delete account"
 button, the "Sign out" link and the external link were never used. When `../server` is installed it also starts a
-local Netras service with a test licence, runs a short explore with it and checks the service metered the run and
+local GQAT service with a test licence, runs a short explore with it and checks the service metered the run and
 its decide/judge calls. Options: `E2E_MINUTES`, `E2E_MODES`, `DEMO_PORT`, `E2E_SKIP_SERVICE=1`. The report is written
 to `../docs/e2e/` and panel screenshots to `../docs/screenshots/`.
 
 ## Packaging
 
-`npm run zip` produces `netras-spider-<version>.zip` (the contents of `dist/`) ready to upload to the Chrome Web Store
+`npm run zip` produces `gqat-spider-<version>.zip` (the contents of `dist/`) ready to upload to the Chrome Web Store
 developer dashboard, Microsoft Edge Add-ons (Partner Center) and Opera Add-ons: the same zip works for all three. Bump `version` in `manifest.json` first. Permissions requested at install: `sidePanel`,
 `debugger`, `storage`, `tabs`. Site access is optional and requested at run time for the
 scope only.

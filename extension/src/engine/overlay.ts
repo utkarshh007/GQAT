@@ -1,6 +1,6 @@
 // The spider on the tested page (optional, "Show the spider on the page"): it hangs on a silk thread, walks to what it
 // is about to press, spins web lines between the places it has touched, rings its target, ripples on each click, pops
-// up each finding and keeps a small dashboard in the corner. Adapted from the first Netras spider's overlay.
+// up each finding and keeps a small dashboard in the corner. Adapted from the first GQAT spider's overlay.
 //
 // It must not change what the scan measures, so it lives in a CLOSED shadow root on <html> (outside <body>): page
 // queries, body text and markup do not see it; pointer-events are off and it is hidden from assistive technology; the
@@ -10,7 +10,7 @@
 /** Runs in the page (injected before page scripts on every document). Self-contained: no outer references. */
 export function SPIDER_OVERLAY(): void {
   const w = window as any;
-  if (w.__netrasSpider) return;
+  if (w.__gqatSpider) return;
   const NS = "http://www.w3.org/2000/svg";
   const CSS = `
   :host{all:initial}
@@ -79,7 +79,7 @@ export function SPIDER_OVERLAY(): void {
   function mount(): boolean {
     if (host && host.isConnected) return true;
     if (!document.documentElement) return false;
-    host = document.createElement("netras-spider");
+    host = document.createElement("gqat-spider");
     host.setAttribute("aria-hidden", "true");
     host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647";
     const shadow = host.attachShadow({ mode: "closed" });
@@ -161,7 +161,7 @@ export function SPIDER_OVERLAY(): void {
     const sev = s.sev || {};
     const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
     const head = el("div", "h");
-    head.append(el("span", "dot", "●"), document.createTextNode(" SpiderNetra "), el("span", "chip", s.mode || "starting"));
+    head.append(el("span", "dot", "●"), document.createTextNode(" GQAT "), el("span", "chip", s.mode || "starting"));
     const stats = el("div", "stats");
     for (const [n, label] of [[s.pages || 0, "pages"], [s.actions || 0, "actions"], [fmt(s.elapsed || 0), "elapsed"]] as [string | number, string][]) {
       const st = el("div", "stat");
@@ -177,7 +177,7 @@ export function SPIDER_OVERLAY(): void {
     hud.replaceChildren(head, stats, sv, bar);
   }
 
-  w.__netrasSpider = {
+  w.__gqatSpider = {
     /** Walk to (x, y), ringing the target rectangle if given. */
     point(x: number, y: number, rect?: { x: number; y: number; w: number; h: number }) {
       if (!mount()) return;

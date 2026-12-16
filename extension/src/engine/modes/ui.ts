@@ -6,11 +6,11 @@ import { SIZES } from "../inputs.ts";
 import { type Session, shortUrl } from "../session.ts";
 import { knownPages } from "./common.ts";
 
-/** `mark`: the issue's first example carries data-netras-mark="… <mark> …" in the page, so its screenshot can show it. */
+/** `mark`: the issue's first example carries data-gqat-mark="… <mark> …" in the page, so its screenshot can show it. */
 export type UiIssue = { kind: string; severity: Severity; title: string; detail: string; examples: string[]; mark?: string };
 
 /** The CSS selector for the element an issue marked (see UI_AUDIT). */
-export const markSelector = (mark: string) => `[data-netras-mark~="${mark}"]`;
+export const markSelector = (mark: string) => `[data-gqat-mark~="${mark}"]`;
 
 type SizeName = keyof typeof SIZES;
 
@@ -19,11 +19,11 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
   const out: UiIssue[] = [];
   const W = innerWidth;
   // Marks from an earlier pass (another window size) would point a screenshot at the wrong element.
-  for (const e of Array.from(document.querySelectorAll("[data-netras-mark]"))) e.removeAttribute("data-netras-mark");
+  for (const e of Array.from(document.querySelectorAll("[data-gqat-mark]"))) e.removeAttribute("data-gqat-mark");
   const push = (issue: UiIssue, el?: Element | null) => {
     if (el) {
-      const marks = (el.getAttribute("data-netras-mark") || "").split(" ").filter(Boolean);
-      el.setAttribute("data-netras-mark", [...marks, issue.kind].join(" "));
+      const marks = (el.getAttribute("data-gqat-mark") || "").split(" ").filter(Boolean);
+      el.setAttribute("data-gqat-mark", [...marks, issue.kind].join(" "));
       issue.mark = issue.kind;
     }
     out.push(issue);
@@ -222,7 +222,7 @@ export function UI_AUDIT(size: string, full: boolean): UiIssue[] {
   if (skips.length) out.push({ kind: "heading-order", severity: "minor", title: "Heading levels are skipped", detail: "Headings jump levels, which confuses screen-reader navigation.", examples: skips.slice(0, 3) });
   if (!document.documentElement.getAttribute("lang")) out.push({ kind: "missing-lang", severity: "minor", title: "Page language is not declared", detail: 'The <html> element has no lang attribute, so screen readers may use the wrong pronunciation.', examples: [] });
   if (!document.querySelector('meta[name="viewport"]')) out.push({ kind: "no-viewport-meta", severity: "minor", title: "Page has no mobile viewport tag", detail: 'Without <meta name="viewport" content="width=device-width, initial-scale=1"> phones render the page zoomed out.', examples: [] });
-  const cls = (window as unknown as { __netrasCls?: number }).__netrasCls || 0;
+  const cls = (window as unknown as { __gqatCls?: number }).__gqatCls || 0;
   if (cls > 0.1) out.push({ kind: "layout-shift", severity: "minor", title: `Layout shifts while loading (CLS ${cls.toFixed(2)})`, detail: "Content moves after it appears (cumulative layout shift above 0.1), so users mis-click.", examples: [] });
   return out;
 }
@@ -279,9 +279,9 @@ async function focusCheck(s: Session, page: string): Promise<void> {
     await s.key("Tab");
     const r = await s.evaluate<{ id: string; style: string } | null>(`(() => {
       const e = document.activeElement; if (!e || e === document.body) return null;
-      if (!e.getAttribute('data-netras-focus')) e.setAttribute('data-netras-focus', 'f' + Math.random().toString(36).slice(2, 8));
+      if (!e.getAttribute('data-gqat-focus')) e.setAttribute('data-gqat-focus', 'f' + Math.random().toString(36).slice(2, 8));
       const cs = getComputedStyle(e);
-      return { id: e.getAttribute('data-netras-focus'), style: [cs.outlineStyle, cs.outlineWidth, cs.outlineColor, cs.boxShadow, cs.borderColor, cs.backgroundColor, cs.textDecorationLine, cs.color].join('|') };
+      return { id: e.getAttribute('data-gqat-focus'), style: [cs.outlineStyle, cs.outlineWidth, cs.outlineColor, cs.boxShadow, cs.borderColor, cs.backgroundColor, cs.textDecorationLine, cs.color].join('|') };
     })()`);
     if (!r || seen.some((x) => x.id === r.id)) continue;
     seen.push(r);
@@ -290,7 +290,7 @@ async function focusCheck(s: Session, page: string): Promise<void> {
   await s.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()");
   const none: string[] = [];
   for (const f of seen) {
-    const rest = await s.evaluate<{ style: string; d: string } | null>(`(() => { const e = document.querySelector('[data-netras-focus="${f.id}"]'); if (!e) return null; const cs = getComputedStyle(e); return { style: [cs.outlineStyle, cs.outlineWidth, cs.outlineColor, cs.boxShadow, cs.borderColor, cs.backgroundColor, cs.textDecorationLine, cs.color].join('|'), d: e.tagName.toLowerCase() + ' "' + (e.innerText || e.getAttribute('aria-label') || e.getAttribute('name') || '').trim().slice(0, 30) + '"' }; })()`);
+    const rest = await s.evaluate<{ style: string; d: string } | null>(`(() => { const e = document.querySelector('[data-gqat-focus="${f.id}"]'); if (!e) return null; const cs = getComputedStyle(e); return { style: [cs.outlineStyle, cs.outlineWidth, cs.outlineColor, cs.boxShadow, cs.borderColor, cs.backgroundColor, cs.textDecorationLine, cs.color].join('|'), d: e.tagName.toLowerCase() + ' "' + (e.innerText || e.getAttribute('aria-label') || e.getAttribute('name') || '').trim().slice(0, 30) + '"' }; })()`);
     if (rest && rest.style === f.style) none.push(rest.d);
   }
   s.trail = [`Open ${page}`];

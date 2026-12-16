@@ -109,7 +109,7 @@ export function validValue(kind: FieldKind, f?: Partial<Pick<RawField, "min" | "
     case "card":
       return "4242 4242 4242 4242";
     case "textarea":
-      return "This is a test message written by SpiderNetra.";
+      return "This is a test message written by GQAT.";
     case "select":
       return f?.options?.find((o) => o) ?? "";
     case "color":
@@ -169,7 +169,7 @@ export function invalidVariants(kind: FieldKind, f: Pick<RawField, "required" | 
 }
 
 export function longText(n: number): string {
-  const base = "SpiderNetra long input test. ";
+  const base = "GQAT long input test. ";
   return base.repeat(Math.ceil(n / base.length)).slice(0, n);
 }
 

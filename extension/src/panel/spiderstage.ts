@@ -1,4 +1,4 @@
-// The spider in the Live tab: while an assessment runs, the SpiderNetra spider drops down on its silk thread, walks
+// The spider in the Live tab: while an assessment runs, the GQAT spider drops down on its silk thread, walks
 // its web and spins it bigger as pages are visited; each new finding makes it spit a strand that catches a dot in the
 // finding's severity colour. When the run ends it climbs back up and the finished web stays. It is drawn on a canvas
 // in the side panel only, never on the site being tested (so it cannot affect checks or evidence screenshots).

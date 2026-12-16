@@ -40,20 +40,20 @@ export type Config = {
 export const DEFAULT_MODEL = "claude-opus-5-5";
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const model = nonEmpty(env.NETRAS_MODEL) ?? DEFAULT_MODEL;
+  const model = nonEmpty(env.GQAT_MODEL) ?? DEFAULT_MODEL;
   return {
     port: intFrom(env.PORT, 8787),
     host: nonEmpty(env.HOST) ?? "127.0.0.1",
     anthropicApiKey: nonEmpty(env.ANTHROPIC_API_KEY),
     model,
-    decideModel: nonEmpty(env.NETRAS_DECIDE_MODEL) ?? model,
-    databasePath: nonEmpty(env.DATABASE_PATH) ?? "data/netras.db",
+    decideModel: nonEmpty(env.GQAT_DECIDE_MODEL) ?? model,
+    databasePath: nonEmpty(env.DATABASE_PATH) ?? "data/gqat.db",
     allowedExtensionIds: (env.ALLOWED_EXTENSION_IDS ?? "")
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
     bodyLimitBytes: intFrom(env.BODY_LIMIT_BYTES, 2 * 1024 * 1024),
-    modelTimeoutMs: intFrom(env.NETRAS_MODEL_TIMEOUT_MS, 25_000),
+    modelTimeoutMs: intFrom(env.GQAT_MODEL_TIMEOUT_MS, 25_000),
     anthropicBaseUrl: nonEmpty(env.ANTHROPIC_BASE_URL) ?? "https://api.anthropic.com",
     portalOrigin: nonEmpty(env.PORTAL_ORIGIN)?.replace(/\/+$/, ""),
     paymentProvider: nonEmpty(env.PAYMENT_PROVIDER),
@@ -94,7 +94,7 @@ function mailFrom(env: NodeJS.ProcessEnv): MailConfig | undefined {
     user,
     pass,
     authMethod,
-    fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "SpiderNetra",
+    fromName: nonEmpty(env.MAIL_FROM_NAME) ?? "GQAT",
     fromEmail,
     replyTo: nonEmpty(env.MAIL_REPLY_TO) ?? "",
     rejectUnauthorized: env.SMTP_TLS_REJECT_UNAUTHORIZED !== "0",

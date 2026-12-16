@@ -58,7 +58,7 @@ async function replay(s: Session, v: Replay): Promise<ReplayResult> {
   const init = {
     method: v.method,
     credentials: v.credentials,
-    headers: { "X-Netras-Replay": "1", ...(v.contentType ? { "Content-Type": v.contentType } : {}) },
+    headers: { "X-GQAT-Replay": "1", ...(v.contentType ? { "Content-Type": v.contentType } : {}) },
     ...(v.body !== undefined && v.method !== "GET" && v.method !== "HEAD" ? { body: v.body } : {}),
   };
   try {

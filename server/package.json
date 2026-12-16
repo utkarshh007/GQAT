@@ -1,8 +1,8 @@
 {
-  "name": "netras-spider-server",
+  "name": "gqat-spider-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Netras service: the brain behind the SpiderNetra Chrome extension (licences, metering, decide/judge/report).",
+  "description": "GQAT service: the brain behind the GQAT Chrome extension (licences, metering, decide/judge/report).",
   "type": "module",
   "engines": {
     "node": ">=24"

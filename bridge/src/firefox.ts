@@ -5,9 +5,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Where Firefox usually is; SPIDERNETRA_FIREFOX overrides (any Firefox 128 or newer, including Developer Edition). */
+/** Where Firefox usually is; GQAT_FIREFOX overrides (any Firefox 128 or newer, including Developer Edition). */
 export function findFirefox(): string | null {
-  const env = process.env.SPIDERNETRA_FIREFOX;
+  const env = process.env.GQAT_FIREFOX;
   if (env && existsSync(env)) return env;
   const candidates =
     process.platform === "win32"
@@ -63,7 +63,7 @@ const PREFS: Record<string, unknown> = {
 export type RunningFirefox = { wsUrl: string; stop(): void; exited: Promise<void> };
 
 export async function launchFirefox(binary: string): Promise<RunningFirefox> {
-  const profile = mkdtempSync(join(tmpdir(), "spidernetra-firefox-"));
+  const profile = mkdtempSync(join(tmpdir(), "gqat-firefox-"));
   writeFileSync(join(profile, "user.js"), Object.entries(PREFS).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
   const child: ChildProcess = spawn(binary, ["--remote-debugging-port", "0", "--profile", profile, "--no-remote", "--new-instance", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], windowsHide: false });
   const cleanup = () => {

@@ -1,4 +1,4 @@
-// Regression tests for false positives and stuck scans seen in real runs (Netras on a private host, Tabletop on
+// Regression tests for false positives and stuck scans seen in real runs (GQAT on a private host, Tabletop on
 // localhost): each case is a finding the spider reported that was not a defect, or a loop it got stuck in.
 import assert from "node:assert/strict";
 import { test } from "node:test";

@@ -42,7 +42,7 @@ export class Browser {
   }
 
   static async launch(opts: { headless?: boolean } = {}): Promise<Browser> {
-    const profile = mkdtempSync(join(tmpdir(), "netras-e2e-"));
+    const profile = mkdtempSync(join(tmpdir(), "gqat-e2e-"));
     const args = [
       ...(opts.headless === false ? [] : ["--headless=new"]),
       "--remote-debugging-pipe",

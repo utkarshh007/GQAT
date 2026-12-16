@@ -39,7 +39,7 @@ export async function runExplore(s: Session, deadline: number): Promise<void> {
     if (s.pages.has(next.key) && next.key !== first) continue;
     await explorePage(s, next.key, next.url, next.from, deadline);
   }
-  // Goal-directed phase: let the brain (Netras service or local rules) pick actions while time remains. It moves on
+  // Goal-directed phase: let the brain (GQAT service or local rules) pick actions while time remains. It moves on
   // step by step: a control is pressed once per page for the whole run (whatever the brain's short history says), and
   // the phase ends when several actions in a row reach nothing new, so the next mode gets the time.
   const pressed = new Map<string, Set<string>>();
@@ -196,7 +196,7 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
   let quiet = !moved && after === before && w.requests === 0 && w.exceptions.length === 0 && w.dialogs.length === 0 && w.popups.length === 0 && w.blocked.length === 0;
   // Printing, copying and downloading happen outside the page (a print dialog the spider's tab does not show, the
   // clipboard, a file): they leave no trace in the DOM, so count them from the hooks.
-  if (quiet && (await s.evaluate<number>("window.__netrasNative || 0").catch(() => 0)) > 0) quiet = false;
+  if (quiet && (await s.evaluate<number>("window.__gqatNative || 0").catch(() => 0)) > 0) quiet = false;
   if (quiet && (await liveSelected(s, c.id))) {
     // Pressing the option that is already chosen (a selected tab, filter or toggle) rightly changes nothing.
     s.recordButton(url, label, "worked");
@@ -215,7 +215,7 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
       return ok;
     });
     const after2 = await s.mutations().catch(() => after);
-    if (again.result && (again.w.navigated || after2 !== after || again.w.requests > 0 || again.w.dialogs.length > 0 || again.w.popups.length > 0 || (await s.evaluate<number>("window.__netrasNative || 0").catch(() => 0)) > 0)) quiet = false;
+    if (again.result && (again.w.navigated || after2 !== after || again.w.requests > 0 || again.w.dialogs.length > 0 || again.w.popups.length > 0 || (await s.evaluate<number>("window.__gqatNative || 0").catch(() => 0)) > 0)) quiet = false;
   }
   const fivexx = w.statuses.filter((x) => x >= 500);
   // Only the site's own new exceptions mean the button failed. A tag manager or chat widget throwing while the
@@ -229,7 +229,7 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
       kind: "button-error",
       title: `${capital(label)} on ${shortUrl(url)} fails with ${broke.length ? "a JavaScript error" : `HTTP ${fivexx[0]}`}`,
       detail: `Pressing the ${label} on ${shortUrl(url)} caused ${what}.${broke.length > 1 ? ` (${broke.length} errors in total.)` : ""}`,
-      focus: `[data-netras-id="${c.id}"]`,
+      focus: `[data-gqat-id="${c.id}"]`,
       expectation: broke.length ? `Observe the error "${broke[0]!.slice(0, 120)}" in DevTools > Console.` : `Observe the failed request (HTTP ${fivexx[0]}) in DevTools > Network.`,
     });
   } else if (quiet) {
@@ -239,20 +239,20 @@ export async function pressAndJudge(s: Session, c: RawControl, url: string): Pro
       kind: "dead-control",
       title: `${capital(label)} does nothing`,
       detail: `Pressing the ${label} on ${shortUrl(url)} caused no visible change, no navigation, no network request and no message. Either it is broken or it gives the user no feedback.`,
-      focus: `[data-netras-id="${c.id}"]`,
+      focus: `[data-gqat-id="${c.id}"]`,
       expectation: "Observe that nothing happens: the page does not change, nothing loads and no message appears.",
     });
   } else s.recordButton(url, label, "worked");
   return { clicked, moved, before, after };
 }
 
-/** Counts actions that leave the page (print, copy, file download) in window.__netrasNative. Printing is swallowed so
+/** Counts actions that leave the page (print, copy, file download) in window.__gqatNative. Printing is swallowed so
  * a native print dialog cannot block the scan. Installed once per document. */
 const NATIVE_HOOKS = `(() => {
-  if (window.__netrasHooks) { window.__netrasNative = 0; return; }
-  window.__netrasHooks = true;
-  window.__netrasNative = 0;
-  const bump = () => { window.__netrasNative = (window.__netrasNative || 0) + 1; };
+  if (window.__gqatHooks) { window.__gqatNative = 0; return; }
+  window.__gqatHooks = true;
+  window.__gqatNative = 0;
+  const bump = () => { window.__gqatNative = (window.__gqatNative || 0) + 1; };
   window.print = () => bump();
   try { const c = navigator.clipboard; if (c) { const w = c.writeText && c.writeText.bind(c); c.writeText = (t) => { bump(); return w ? w(t).catch(() => undefined) : Promise.resolve(); }; } } catch {}
   document.addEventListener('copy', bump, true);
@@ -263,14 +263,14 @@ const NATIVE_HOOKS = `(() => {
 /** Whether the control is disabled right now, including through a disabled fieldset, aria-disabled or inert. */
 async function liveDisabled(s: Session, id: string): Promise<boolean> {
   return s
-    .evaluate<boolean>(`(() => { const el = document.querySelector('[data-netras-id="${id}"]'); return !!el && (el.matches(':disabled') || !!el.closest('[aria-disabled="true"], [inert]')); })()`)
+    .evaluate<boolean>(`(() => { const el = document.querySelector('[data-gqat-id="${id}"]'); return !!el && (el.matches(':disabled') || !!el.closest('[aria-disabled="true"], [inert]')); })()`)
     .catch(() => false);
 }
 
 /** Whether the control is the currently chosen option: pressed, selected, checked or marked current. */
 async function liveSelected(s: Session, id: string): Promise<boolean> {
   return s
-    .evaluate<boolean>(`(() => { const el = document.querySelector('[data-netras-id="${id}"]'); return !!el && (el.matches('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"])')); })()`)
+    .evaluate<boolean>(`(() => { const el = document.querySelector('[data-gqat-id="${id}"]'); return !!el && (el.matches('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"])')); })()`)
     .catch(() => false);
 }
 

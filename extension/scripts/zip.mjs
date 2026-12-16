@@ -1,5 +1,5 @@
-// Packs dist/ into netras-spider-<version>.zip for the Chrome Web Store (no dependencies: deflate + CRC from zlib).
-// --firefox packs dist-firefox/ into netras-spider-firefox-<version>.zip for addons.mozilla.org or about:debugging.
+// Packs dist/ into gqat-spider-<version>.zip for the Chrome Web Store (no dependencies: deflate + CRC from zlib).
+// --firefox packs dist-firefox/ into gqat-spider-firefox-<version>.zip for addons.mozilla.org or about:debugging.
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,6 @@ end.writeUInt16LE(centrals.length / 2, 8);
 end.writeUInt16LE(centrals.length / 2, 10);
 end.writeUInt32LE(cdir.length, 12);
 end.writeUInt32LE(offset, 16);
-const out = join(root, `netras-spider-${firefox ? "firefox-" : ""}${version}.zip`);
+const out = join(root, `gqat-spider-${firefox ? "firefox-" : ""}${version}.zip`);
 writeFileSync(out, Buffer.concat([...locals, cdir, end]));
 console.log(`wrote ${relative(process.cwd(), out)} (${centrals.length / 2} files)`);

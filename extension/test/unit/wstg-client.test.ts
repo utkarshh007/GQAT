@@ -58,7 +58,7 @@ test("sensitive value classification (kind only; credentials excluded)", () => {
   // An identifier on its own is not personal data.
   assert.equal(classifySensitiveValue("ref", "ABCDEF0123456789ABCDEF0123456789"), null);
   // False positives seen in real scans: timestamps, dates and UI labels.
-  assert.equal(classifySensitiveValue("netras.lastServerContact", "1763475000000"), null);
+  assert.equal(classifySensitiveValue("gqat.lastServerContact", "1763475000000"), null);
   assert.equal(classifySensitiveValue("cacheVersion", "1763475012345"), null);
   assert.equal(classifySensitiveValue("updatedAt", "1763475012"), null);
   assert.equal(classifySensitiveValue("since", "2026-11-18T10:00:00Z"), null);

@@ -1,4 +1,4 @@
-SpiderNetra — server commands (https://spider.netras.ai)
+GQAT — server commands (https://gqat.trever.si)
 =========================================================
 Run these in order. Lines starting with "#" are explanations — do not run them.
 Replace 82.25.xx.xx with your Hostinger VPS IP. Full explanation: guide Sections 3 and 4.
@@ -7,7 +7,7 @@ Replace 82.25.xx.xx with your Hostinger VPS IP. Full explanation: guide Sections
 A. ON YOUR LAPTOP (Windows PowerShell) — check DNS first
 --------------------------------------------------------------------------
 # 10-30 minutes after creating the A record "spider" -> VPS IP in Hostinger DNS:
-Resolve-DnsName spider.netras.ai
+Resolve-DnsName gqat.trever.si
 # The answer must show the VPS IP. Do not continue until it does.
 
 --------------------------------------------------------------------------
@@ -18,20 +18,20 @@ curl -fsSL https://get.docker.com | sh
 
 # 2. Get the code (private repository: Git asks for a GitHub username + personal access token)
 cd /root
-git clone -b feat/operations-portal https://github.com/MaRk-Evil/netras-spider.git spidernetra
-cd spidernetra
+git clone -b feat/operations-portal https://github.com/MaRk-Evil/gqat-spider.git gqat
+cd gqat
 
 # No GitHub access? Skip the two lines above. Instead, from PowerShell on your laptop inside the kit folder:
-#   scp -r source\netras-spider root@82.25.xx.xx:/root/spidernetra
-# then on the server:  cd /root/spidernetra
+#   scp -r source\gqat-spider root@82.25.xx.xx:/root/gqat
+# then on the server:  cd /root/gqat
 
 --------------------------------------------------------------------------
 C. ON YOUR LAPTOP (PowerShell, inside the deploy-kit folder) — send the settings file
 --------------------------------------------------------------------------
-scp env.production.template root@82.25.xx.xx:/root/spidernetra/deploy/.env.production
+scp env.production.template root@82.25.xx.xx:/root/gqat/deploy/.env.production
 
 --------------------------------------------------------------------------
-D. BACK ON THE SERVER (cd /root/spidernetra)
+D. BACK ON THE SERVER (cd /root/gqat)
 --------------------------------------------------------------------------
 # 3. Lock the settings file and fill it in
 chmod 600 deploy/.env.production
@@ -44,14 +44,14 @@ nano deploy/.env.production
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d --build
 
 # 5. Check it
-curl https://spider.netras.ai/health
+curl https://gqat.trever.si/health
 # Answer: {"ok":true,...}   <- all good
 docker compose -f deploy/docker-compose.prod.yml logs --tail=20 spider
 # The first line lists the brain / payments / email settings.
 
 # 6. First super admin (the password is shown ONLY ONCE — copy it straight away)
-docker compose -f deploy/docker-compose.prod.yml exec spider npm run create-admin -- you@netras.ai "Your Name" super_admin
-# Then in a browser: https://spider.netras.ai/portal -> sign in -> change the password -> create a second super admin.
+docker compose -f deploy/docker-compose.prod.yml exec spider npm run create-admin -- you@trever.si "Your Name" super_admin
+# Then in a browser: https://gqat.trever.si/portal -> sign in -> change the password -> create a second super admin.
 
 --------------------------------------------------------------------------
 E. EVERYDAY TASKS
@@ -60,10 +60,10 @@ E. EVERYDAY TASKS
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d
 
 # Backup (daily) — NEVER copy the database with a plain cp
-docker compose -f deploy/docker-compose.prod.yml exec spider node -e 'const { DatabaseSync } = require("node:sqlite"); const out = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`; const db = new DatabaseSync("/data/netras.db", { readOnly: true }); db.exec(`VACUUM INTO '"'"'${out}'"'"'`); db.close(); console.log(out);'
+docker compose -f deploy/docker-compose.prod.yml exec spider node -e 'const { DatabaseSync } = require("node:sqlite"); const out = `/data/backup-${new Date().toISOString().slice(0, 10)}.db`; const db = new DatabaseSync("/data/gqat.db", { readOnly: true }); db.exec(`VACUUM INTO '"'"'${out}'"'"'`); db.close(); console.log(out);'
 # Copy the backup off the server (use the date it printed):
 docker compose -f deploy/docker-compose.prod.yml cp spider:/data/backup-2026-12-14.db ./
-# then from your laptop:  scp root@82.25.xx.xx:/root/spidernetra/backup-2026-12-14.db .
+# then from your laptop:  scp root@82.25.xx.xx:/root/gqat/backup-2026-12-14.db .
 
 # New code? Back up first, then:
 git pull
@@ -79,6 +79,6 @@ F. EXTENSION RELEASE (on the publisher's laptop, in the repository's extension f
 # For every later version, build again:
 # Raise "version" in manifest.json (and manifest.firefox.json for Firefox), then:
 npm install
-$env:SERVICE_URL="https://spider.netras.ai"; npm run release
-$env:SERVICE_URL="https://spider.netras.ai"; npm run zip:firefox
+$env:SERVICE_URL="https://gqat.trever.si"; npm run release
+$env:SERVICE_URL="https://gqat.trever.si"; npm run zip:firefox
 # Upload the zips to the Chrome Web Store / Edge Add-ons / Firefox AMO (guide Section 7).

@@ -1,4 +1,4 @@
-// Shared types and request validation for the Netras service.
+// Shared types and request validation for the GQAT service.
 // The TypeScript shapes mirror ARCHITECTURE.md ("Shared types"); extension/src/shared/types.ts is the
 // source of truth. Every request field is validated here with zod before it reaches the brain.
 import { z } from "zod";

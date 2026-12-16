@@ -125,11 +125,11 @@ const nosqlInjection: SecTest = {
       const orig = origValue(c.url, c.param) || "x";
       const base = await ctx.probe(withParam(c.url, c.param, orig), { credentials: "same-origin" });
       // Operator injection: add a sibling "<param>[$ne]" key (MongoDB "not equal").
-      const opUrl = addRawParam(c.url, `${c.param}[$ne]`, "netras-nope");
+      const opUrl = addRawParam(c.url, `${c.param}[$ne]`, "gqat-nope");
       const probe = await ctx.probe(opUrl, { credentials: "same-origin" });
       if (!bypassConfirms(base, probe)) continue;
       // Control: the same extra key without an operator. A page that only echoes its URL reacts to both alike.
-      const control = await ctx.probe(addRawParam(c.url, `${c.param}[nex]`, "netras-nope"), { credentials: "same-origin" });
+      const control = await ctx.probe(addRawParam(c.url, `${c.param}[nex]`, "gqat-nope"), { credentials: "same-origin" });
       if (!bypassConfirms(base, probe, control)) continue;
       // And it must repeat.
       const again = await ctx.probe(opUrl, { credentials: "same-origin" });
